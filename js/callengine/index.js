@@ -37,7 +37,11 @@ function emit(type, leg, extra = {}) {
 }
 const track = (meta) => { const l = { session: crypto.randomUUID(), startedAt: new Date().toISOString(), state: 'parked', ...meta }; legs.set(l.id, l); return l }
 const live = (id) => { const l = legs.get(id); return l && !l.ended ? l : null }
-const call = async (method, path, params, data) => { try { return (await M.ari().request({ method, url: path, params, data })).data || {} } catch (e) { log(`${method} ${path}: ${e.response?.status || ''} ${e.response?.data?.message || e.message}`); return null } }
+// Stopping something that never started (no id) or is already gone (404 on delete) is normal at hangup — not logged.
+const call = async (method, path, params, data) => {
+  if (/\/(undefined|null)(\/|$)/.test(path)) return null
+  try { return (await M.ari().request({ method, url: path, params, data })).data || {} } catch (e) { if (!(method === 'delete' && e.response?.status === 404)) log(`${method} ${path}: ${e.response?.status || ''} ${e.response?.data?.message || e.message}`); return null }
+}
 // With machine detection the app hears call.answered only once the verdict is in (the leg is busy in dialplan until then).
 function markAnswered(l) { if (l.answered) return; l.answered = true; l.answeredAt = Date.now(); l.state = 'answered'; if (l.amd) runAmd(l); else emit('call.answered', l) }
 // Answering-machine detection on the call itself: the leg visits dialplan [ce-amd] (Asterisk AMD(), then the end of the
@@ -107,9 +111,9 @@ function ttsMedia(text, voice, language) {
   }
   return `sound:http://127.0.0.1:8090/tts.wav?t=${b64u(text)}&g=${male ? 'male' : 'female'}&l=${String(language || 'en').slice(0, 2)}`
 }
-async function play(l, media, kind) {
+async function play(l, media, kind, retried = false) {
   const pid = crypto.randomUUID()
-  playbacks.set(pid, { leg: l, kind })
+  playbacks.set(pid, { leg: l, kind, media, retried })
   l.playback = pid
   const r = await call('post', `/channels/${raw(l.id)}/play/${pid}`, { media })
   if (!r) { playbacks.delete(pid); return null }
@@ -147,8 +151,10 @@ function onEvent(e) {
     case 'StasisEnd': if (l && !l.inDialplan) setTimeout(() => { if (!l.inDialplan) finish(l, l.cause) }, 300); break
     case 'PlaybackFinished': {
       const p = playbacks.get(e.playback?.id); playbacks.delete(e.playback?.id)
-      if (e.playback?.state === 'failed') log(`playback failed: ${String(e.playback.media_uri).slice(0, 80)}`)
+      if (e.playback?.state === 'failed') log(`playback failed: ${String(e.playback.media_uri).slice(0, 80)}${p && !p.leg.ended && !p.stopped && !p.retried ? ' — retrying once' : ''}`)
       if (!p || p.leg.ended || p.stopped) break
+      // A failed fetch/convert (e.g. a cold cache during a campaign burst) gets one more try before the flow moves on.
+      if (e.playback?.state === 'failed' && !p.retried) { setTimeout(() => { if (!p.leg.ended && !p.stopped) play(p.leg, p.media, p.kind, true) }, 500); break }
       const pl = p.leg
       if (p.kind === 'loop' && pl.loop && --pl.loop.left > 0) { play(pl, pl.loop.media, 'loop'); break }
       if (p.kind === 'prompt') { if (pl.gather && !pl.gather.digits.length) armGather(pl, pl.gather.timeout); break }
@@ -359,10 +365,11 @@ async function bridgeCalls(aId, bId) {
   emit('call.bridged', legs.get(aId)); emit('call.bridged', legs.get(bId))
   return { success: true }
 }
-// Hang-up causes that are the destination's real answer (busy, bad number) — not the carrier refusing us.
-const DEST_RESULT = new Set([1, 17, 28])
+// Hang-up causes that are the destination's real answer (busy, bad number, phone off / 480) — not the carrier refusing us:
+// no backup trunk, no "refused" re-queue (that redialed one person 6× in 30 s). Same list the failover uses.
+const DEST_RESULT = FO.NEUTRAL
 // If Bird refuses a call before it rings, the same call goes out once through the backup trunk (MultiTEL termination).
-const BACKUP_TRUNK = () => FO.MULTITEL()
+const BACKUP_TRUNK = () => (FO.birdOnly() ? null : FO.MULTITEL()) // BIRD_ONLY: no backup (it would just dial Bird again)
 const refusedEarly = (l) => l.ended && !l.answered && !DEST_RESULT.has(Number(l.cause))
 async function early(l, ms) {
   const until = Date.now() + Number(ms ?? process.env.CALL_ENGINE_EARLY_MS ?? 6000)
@@ -372,7 +379,8 @@ async function dialWithBackup(meta, from, to, timeout, earlyMs, trunk = null) {
   let l = await originate({ ...meta, held: [] }, from, to, timeout, trunk)
   await early(l, earlyMs)
   if (trunk) return l // a chosen trunk (caller-ID passthrough) has its own fallback in the caller
-  if (refusedEarly(l) && l.bird && BACKUP_TRUNK() && !/^sip:/i.test(String(to))) {
+  // Backup marked down → FO.route would send the "backup" straight back to Bird: skip it.
+  if (refusedEarly(l) && l.bird && BACKUP_TRUNK() && !FO.isDown(BACKUP_TRUNK()) && !/^sip:/i.test(String(to))) {
     log(`Bird refused ${from} → ${to} (cause ${l.cause ?? '?'}) — retrying via ${BACKUP_TRUNK()}`)
     const b = await originate({ ...meta, held: [], backupOf: l.id }, from, to, timeout, BACKUP_TRUNK()).catch(e => { log(`backup trunk: ${e.message}`); return null })
     if (b) { legs.delete(l.id); l = b; await early(l, earlyMs) }
