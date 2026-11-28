@@ -1530,6 +1530,10 @@ async function outageClock() {
 }
 async function expireStale(c) {
   const down = await outageClock()
+  // A send cut off by a restart/deploy (no result after 10 min) goes out again: Spenza's Idempotency-Key (message id) stops a double send.
+  const cut = new Date(Date.now() - 10 * MIN)
+  const r0 = await C('bsMessages').updateMany({ direction: 'out', $or: [{ status: 'submitted', submittedAt: { $lt: cut } }, { status: 'processing', processingAt: { $lt: cut } }] }, { $set: { status: 'queued', nextAt: new Date() }, $push: { history: { s: 'queued', at: new Date(), r: 'send_interrupted' } } })
+  if (r0.modifiedCount) S.log(`[BulkESIM] ${r0.modifiedCount} interrupted send(s) re-queued`)
   // 'processing'/'submitted' left behind by a crash: outcome unknown, counted as failed so the customer is refunded.
   for (const m of await C('bsMessages').find({ prepaid: true, status: { $in: down ? ['processing', 'submitted'] : ['queued', 'processing', 'submitted'] }, expireAt: { $lt: new Date() } }).limit(2000).toArray()) {
     const r = await C('bsMessages').updateOne({ _id: m._id, status: m.status }, { $set: { status: m.status === 'queued' ? 'expired' : 'failed', failureReason: m.status === 'queued' ? 'too_late' : 'stuck_unknown' } })
@@ -1597,7 +1601,7 @@ async function tick() {
     // Single texts never wait for quiet hours: release any long deferral (e.g. set by an older worker during a rolling deploy).
     await C('bsMessages').updateMany({ status: 'queued', direction: 'out', campaignId: null, sessionId: null, system: { $ne: true }, nextAt: { $gt: new Date(Date.now() + 10 * MIN) } }, { $set: { nextAt: new Date() } })
     while (openAccounts(c).length) {
-      const r = await C('bsMessages').findOneAndUpdate({ status: 'queued', direction: 'out', nextAt: { $lte: new Date() } }, { $set: { status: 'processing' } }, { sort: { priority: -1, nextAt: 1 }, returnDocument: 'after' })
+      const r = await C('bsMessages').findOneAndUpdate({ status: 'queued', direction: 'out', nextAt: { $lte: new Date() } }, { $set: { status: 'processing', processingAt: new Date() } }, { sort: { priority: -1, nextAt: 1 }, returnDocument: 'after' })
       const m = r?.value !== undefined ? r.value : r; if (!m) break
       const res = await processOne(m, c)
       if (res === 'starved') break // no line can take a new conversation → wait for the next tick
