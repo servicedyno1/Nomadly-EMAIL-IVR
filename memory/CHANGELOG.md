@@ -4035,3 +4035,9 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - WL overlay (/opt/nomadly/wl_redis_overlay.tgz, backup .bak-numsales) now also ships cloudivr-web/calls.js + numbers.js (Retell/2Chat caller IDs + 2Chat web purchase).
 - Deployed main dd6e770 + 3 WLs; all healthy. Verified in live WL releases: retell/infobip/2chat selling=true, multitel false, Retell US search + 2Chat GB search return numbers.
 - Note: 2Chat "set the forward" admin tasks on WL go to the WL admin Telegram chat (differs from main's).
+
+## 2026-11-28 17:40 UTC — BulkSMS campaign stuck "running" (no channel post)
+- RCA: cp_dfc371b2e7fa — 1 text (m_028cb05003bd) sat in 'submitted' from 16:17:01: the send worker (leader lock, any bot) was restarted by the WL deploy mid-send. Only recovery was expireStale at expireAt (+2 days) → campaign never completed → no customer report / @Hostbay channel post.
+- Fix bulk-esim/core.js: claim sets processingAt; expireStale (every min) re-queues 'submitted' >10 min / 'processing' >10 min (history r:'send_interrupted'); Spenza Idempotency-Key = message id prevents double sends.
+- Deployed main e78371b + WL overlay (core.js). Live: 17:37:19 re-queued 1 → Spenza 409 (idempotent, already in progress) → failed → campaign completed 17:38:19, customer report + @Hostbay post msg 1657 (498/499 sent); unsent part refunded.
+- Tests: bulk_esim automation 12/0, accounts 33/0, bot_flow 24/0.
