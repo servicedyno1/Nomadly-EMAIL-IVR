@@ -59,6 +59,7 @@ function singleton(label, fn) {
 // redis.wake(label) runs it right away on the active slot.
 const R = () => require('./redis')
 const STUCK_MIN_MS = 15 * 60000
+const CATCHUP_MS = 5 * 60000
 function singletonInterval(label, fn, ms, ...rest) {
   const run = async () => {
     if (!isActiveSlot()) { _logSkip(label); return }
@@ -75,6 +76,15 @@ function singletonInterval(label, fn, ms, ...rest) {
   }
   const go = () => { Promise.resolve().then(run).catch(e => console.log(`[Job] ${label}: ${e?.message || e}`)) }
   R().onWake(label, go)
+  // Deploys restart the timer, so a long-interval job could never fire: run it if its last run is overdue.
+  if (ms > CATCHUP_MS) {
+    const catchUp = setInterval(async () => {
+      if (!isActiveSlot() || !R().enabled()) return
+      const j = (await R().jobs())?.[label]
+      if (j && !j.running && Date.now() - (j.end || j.start) > ms + 60000) go()
+    }, CATCHUP_MS)
+    catchUp.unref?.()
+  }
   return setInterval(go, ms)
 }
 
