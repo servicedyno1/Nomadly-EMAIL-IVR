@@ -113,6 +113,8 @@ wait_healthy() {
 # callSessions (Mongo, TTL-indexed) let the NEW slot keep serving any still-live call's webhooks.
 DRAIN_MAX_SECONDS="${DRAIN_MAX_SECONDS:-1800}"
 DRAIN_POLL_SECONDS="${DRAIN_POLL_SECONDS:-10}"
+# Even with no live calls, the old slot gets this long after the flip to finish in-flight work (a purchase, a send).
+DRAIN_MIN_SECONDS="${DRAIN_MIN_SECONDS:-120}"
 drain_calls() {
   local port="$1" deadline=$((SECONDS + DRAIN_MAX_SECONDS)) live
   [ -n "$port" ] || return 0
@@ -141,7 +143,7 @@ retire_when_idle() {
   echo "$P old slot $name keeps its live calls; it stops by itself when they end (cap $((DRAIN_MAX_SECONDS/60))m)"
   # Close the deploy locks (fds 8/9) in this background watcher, or it holds them for up to DRAIN_MAX_SECONDS and
   # every queued deploy (GitHub) waits behind a deploy that already finished.
-  ( exec 8>&- 9>&-; trap '' HUP; deadline=$((SECONDS + DRAIN_MAX_SECONDS)); sleep 3
+  ( exec 8>&- 9>&-; trap '' HUP; t0=$SECONDS; deadline=$((SECONDS + DRAIN_MAX_SECONDS)); sleep 3
     while [ "$SECONDS" -lt "$deadline" ]; do
       live="$(curl -s -m 5 "http://127.0.0.1:$port/health" 2>/dev/null | python3 -c 'import sys,json
 try:
@@ -151,6 +153,11 @@ except Exception: print(0)' 2>/dev/null || echo 0)"
       [ "$live" -le 0 ] && break
       sleep "$DRAIN_POLL_SECONDS"
     done
+    rest=$((DRAIN_MIN_SECONDS - (SECONDS - t0)))
+    if [ "$rest" -gt 0 ]; then
+      curl -s -m 10 -X POST -H "x-dialer-token: $(cat "/tmp/bulk-dialer-$port.token" 2>/dev/null)" "http://127.0.0.1:$port/internal/bulk-dialer/release" >/dev/null 2>&1 || true
+      sleep "$rest"
+    fi
     # Only stop it if it is still the old slot (a newer deploy may already have reused the name).
     [ "$(readlink -f "$CURRENT" 2>/dev/null)" != "$(pm2 jlist 2>/dev/null | python3 -c 'import sys,json
 n=sys.argv[1]

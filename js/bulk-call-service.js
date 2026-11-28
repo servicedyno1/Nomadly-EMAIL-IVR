@@ -301,6 +301,12 @@ function registerRoutes(app) {
     res.json(resumeDialing())
   })
   app.get('/internal/bulk-dialer', (req, res) => (local(req) ? res.json(dialerStatus()) : res.sendStatus(403)))
+  // Deploy: the old slot's calls ended → hand the lease over now, while it finishes other in-flight work.
+  app.post('/internal/bulk-dialer/release', async (req, res) => {
+    if (!local(req)) return res.sendStatus(403)
+    await releaseDialer()
+    res.json(dialerStatus())
+  })
   const VoiceResponse = require('twilio').twiml.VoiceResponse
 
   // TwiML for the outbound call — plays the campaign audio + gathers DTMF

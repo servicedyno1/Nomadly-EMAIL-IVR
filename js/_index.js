@@ -5121,7 +5121,9 @@ const loadData = async () => {
   log('[EmailBlast] Service initialized with queue processor')
 
   // Initialize Email Validation Service
-  emailValidationService.initEmailValidationService(db, bot)
+  emailValidationService.initEmailValidationService(db, bot, {
+    refund: (chatId, amount) => safeRefund(atomicIncrement, walletOf, chatId, amount, 'USD', { reason: 'Email validation failed', service: 'emailValidation' }, bot),
+  })
 
   // Initialize Provider Balance Monitor (Telnyx + Twilio)
   const { initBalanceMonitor } = require('./balance-monitor.js')
