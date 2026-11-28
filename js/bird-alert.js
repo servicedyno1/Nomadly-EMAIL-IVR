@@ -5,17 +5,18 @@ let telegram = () => {}
 const setTelegram = (fn) => { if (typeof fn === 'function') telegram = fn }
 const last = new Map()
 
-// Bird turning one call away (e.g. cause 38) is retried by itself — only alert when it keeps happening
-// (3+ refusals within 5 minutes). Everything else alerts straight away.
+// Bird turning one call away (e.g. cause 21/38) is retried by itself, and one number that keeps refusing is failed on its own.
+// Only alert when 3+ DIFFERENT numbers are refused within 5 minutes (a real Bird problem). Everything else alerts straight away.
 const refusals = []
 function birdAlert(key, text) {
   if (/refused the call/i.test(String(text))) {
     const now = Date.now()
-    refusals.push(now)
-    while (refusals.length && now - refusals[0] > 5 * 60000) refusals.shift()
-    if (refusals.length < 3) { log(`${text} (retried automatically — alert only if it keeps happening)`); return }
+    refusals.push({ at: now, to: (String(text).match(/→\s*(\+?\d+)/) || [])[1] || `?${now}` })
+    while (refusals.length && now - refusals[0].at > 5 * 60000) refusals.shift()
+    const numbers = new Set(refusals.map(r => r.to)).size
+    if (numbers < 3) { log(`${text} (retried automatically — alert only if it keeps happening)`); return }
     key = 'bird-refusals'
-    text = `Bird refused ${refusals.length} calls in the last 5 minutes. Latest: ${text}`
+    text = `Bird refused calls to ${numbers} different numbers in the last 5 minutes (${refusals.length} attempts). Latest: ${text}`
   }
   if (Date.now() - (last.get(key) || 0) < 10 * 60000) return
   last.set(key, Date.now())

@@ -4088,3 +4088,7 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - Bug: syncAccount gave each new SIM to the "first provisioning line" → records shifted (ESIM-0099's order SIM landed on 0097, 0101's on 0100, 0102's on 0101; 0102 stuck provisioning → phantom 24 h reorder). 2 of 5 Spenza orders FAILED ("eSIM and plan purchase failed") → their SIMs never activated (correctly retired, ask Spenza refund).
 - Fix core.js: provisionCheck (every 2 min) reads each provisioning line's own v3 order: FAILED → line failed now + admin alert; COMPLETED → takes exactly that order's ICCID/number. syncAccount fallback only for untracked lines; new SIMs wait while a tracked order is pending (no duplicate lines). Data fix: ESIM-0102 → failed (duplicate).
 - Pool now 9 healthy lines (0088–0101). Tests: automation 12/0, accounts 32/0, bot_flow 24/0, linkcheck 29/0, never_activated 5/0, number_sync 4/0, spenza_failures 16/0; autoscale 5 pre-existing failures. Deployed main 9becb46 + WL overlay.
+
+## 2026-11-28 23:45 UTC — "Bird refused 3 calls" alert was one number retried
+- RCA: campaign 23b96079: 2 destinations refused (+19892842656 cause 21 ×6, +15733519304 cause 38 ×5) while 28+ calls connected/billed in the same window. Per-lead logic already fails a number after 3 refusals when others connect; the alert counted attempts.
+- bird-alert.js: refusal alert only when 3+ DIFFERENT numbers are refused within 5 min (shows numbers + attempts). Callengine failover 16/0, dest_causes 12/0. Deployed main 3862b5f + WL overlay (bird-alert.js).
