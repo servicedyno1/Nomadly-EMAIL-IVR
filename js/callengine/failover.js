@@ -6,7 +6,8 @@ const WINDOW_MS = 2 * 60000
 const PROBE_MS = () => Math.max(30000, Number(process.env.FAILOVER_PROBE_MS || 180000))
 // Hang-up causes that are the destination's answer, not the trunk refusing us: unallocated, busy, no answer, number changed,
 // invalid — and 88, which MultiTEL returns when it won't show that caller ID (a caller-ID problem, not an outage).
-const NEUTRAL = new Set([1, 16, 17, 18, 19, 22, 28, 31, 88])
+// 20 subscriber absent and 27 destination out of order are the destination too (phone off, out of coverage).
+const NEUTRAL = new Set([1, 16, 17, 18, 19, 20, 22, 27, 28, 31, 88])
 
 const state = new Map() // trunk → { fails: [ts], down: null | { since, reason, moved, nextProbe } }
 let alert = null
@@ -66,4 +67,4 @@ function result(trunk, { connected, cause, cancelled }) {
 const status = () => [...state.entries()].map(([t, s]) => ({ trunk: t, name: NAME(t), down: !!s.down, since: s.down?.since || null, reason: s.down?.reason || null, moved: s.down?.moved || 0, recentFails: s.fails.length }))
 const reset = () => state.clear()
 
-module.exports = { route, result, alt, isDown, status, reset, defaultTrunk, birdOnly, setAlert: (fn) => { alert = fn }, BIRD, MULTITEL }
+module.exports = { route, result, alt, isDown, status, reset, defaultTrunk, birdOnly, NEUTRAL, setAlert: (fn) => { alert = fn }, BIRD, MULTITEL }

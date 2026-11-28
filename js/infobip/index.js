@@ -271,12 +271,13 @@ async function refreshOwned() {
 // Production owns inbound calls: point every voice number at our calls config (a preview/dev buy can leave it on the dev config).
 let lastSync = 0
 async function syncVoiceRouting(list) {
-  // Main brand only: the Infobip account is shared, and only the 'nomadly' calls config exists.
+  // Main brand only. The Infobip account is shared: numbers on a white-label's production config (smadav, voodooland, proshop) stay theirs.
   if (process.env.BOT_ENVIRONMENT !== 'production' || configId() !== 'nomadly' || Date.now() - lastSync < 3600000) return
   lastSync = Date.now()
+  const devOrNone = (id) => !id || /-dev$|^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id)
   for (const n of list.filter(x => (x.capabilities || []).includes('VOICE'))) {
     const cur = (await M.http().get(`/numbers/2/numbers/${n.numberKey}/voice`).catch(() => ({ data: null }))).data
-    if (cur?.action?.callsConfigurationId === configId()) continue
+    if (cur?.action?.callsConfigurationId === configId() || (cur?.action && !devOrNone(cur.action.callsConfigurationId))) continue
     if (cur?.action) await M.http().delete(`/numbers/2/numbers/${n.numberKey}/voice`)
     await M.http().post(`/numbers/2/numbers/${n.numberKey}/voice`, { action: { type: 'FORWARD_TO_SUBSCRIPTION', callsConfigurationId: configId() } })
     log(`voice routing for +${n.number}: ${cur?.action?.callsConfigurationId || 'none'} → ${configId()}`)
