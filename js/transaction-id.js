@@ -35,6 +35,8 @@ async function logTransaction(db, transactionData) {
   }
 
   try {
+    if (transactionData.orderId) transaction.orderId = transactionData.orderId
+    else await require('./order-id').stamp('transactions', transaction)
     await db.collection('transactions').updateOne(
       { _id: transaction._id },
       { $set: transaction },

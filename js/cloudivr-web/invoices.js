@@ -44,11 +44,11 @@ function createInvoices({ db, h, adminRequire, log = console.log }) {
     const r = await counters.findOneAndUpdate({ _id: `cloudivr-invoice-${year}` }, { $inc: { seq: 1 } }, { upsert: true, returnDocument: 'after', includeResultMetadata: false })
     return `CIVR-${year}-${String(r.seq).padStart(6, '0')}`
   }
-  async function add(id, { chatId, at, kind, description, amount, paidWith: pw }) {
+  async function add(id, { chatId, at, kind, description, amount, paidWith: pw, orderId = null }) {
     if (await col.findOne({ _id: id }, { projection: { _id: 1 } })) return false
     const issuedAt = new Date(at || Date.now())
     const doc = { _id: id, number: await nextNumber(issuedAt.getUTCFullYear()), chatId: String(chatId), kind, issuedAt, seller: SELLER, billTo: await billTo(chatId),
-      items: [{ description, amount: round2(amount) }], total: round2(amount), currency: 'USD', paidWith: pw, status: kind === 'credit_note' ? 'refunded' : 'paid', createdAt: new Date() }
+      items: [{ description, amount: round2(amount) }], total: round2(amount), currency: 'USD', paidWith: pw, ...(orderId ? { orderId } : {}), status: kind === 'credit_note' ? 'refunded' : 'paid', createdAt: new Date() }
     try { await col.insertOne(doc); return true } catch (e) { if (e.code === 11000) return false; throw e }
   }
 
@@ -59,7 +59,7 @@ function createInvoices({ db, h, adminRequire, log = console.log }) {
     const todo = []
     for (const t of await db.collection('phoneTransactions').find({ action: { $in: Object.keys(PHONE) }, amount: { $gt: 0 }, $or: [{ timestamp: { $gte: from.toISOString() } }, { timestamp: { $gte: from } }] }).limit(5000).toArray()) {
       const pw = paidWith(t.paymentMethod); if (!pw || !t.chatId) continue
-      todo.push([`ptx:${t._id}`, { chatId: t.chatId, at: t.timestamp, kind: 'invoice', description: phoneLine(t), amount: Number(t.amount), paidWith: pw }])
+      todo.push([`ptx:${t._id}`, { chatId: t.chatId, at: t.timestamp, kind: 'invoice', description: phoneLine(t), amount: Number(t.amount), paidWith: pw, orderId: t.orderId || null }])
     }
     const types = [...Object.keys(TX), ...Object.keys(REFUND), 'wallet-topup']
     for (const t of await db.collection('transactions').find({ type: { $in: types }, createdAt: { $gte: from } }).limit(5000).toArray()) {
@@ -70,7 +70,7 @@ function createInvoices({ db, h, adminRequire, log = console.log }) {
         ? { kind: 'receipt', description: 'Wallet top-up', paidWith: t.metadata?.psp === 'mollie' ? 'Card / PayPal' : `Crypto${t.metadata?.coin ? ` (${String(t.metadata.coin).toUpperCase()})` : ''}` }
         : REFUND[t.type] ? { kind: 'credit_note', description: `${REFUND[t.type]}${ref ? ` · ${ref}` : ''}`, paidWith: 'Refunded to CloudIVR wallet' }
           : { kind: 'invoice', description: `${TX[t.type]}${ref ? ` · ${ref}` : ''}`, paidWith: paidWith(t.metadata?.paymentMethod || t.paymentMethod) || 'CloudIVR wallet' }
-      todo.push([`tx:${t._id}`, { chatId: t.chatId, at: t.createdAt, amount, ...doc }])
+      todo.push([`tx:${t._id}`, { chatId: t.chatId, at: t.createdAt, amount, orderId: t.orderId || null, ...doc }])
     }
     // Numbers follow the issue date.
     todo.sort((a, b) => new Date(a[1].at) - new Date(b[1].at))
@@ -100,7 +100,7 @@ function createInvoices({ db, h, adminRequire, log = console.log }) {
     r.get('/admin/invoices', adminRequire, h(async (req, res) => {
       await tick().catch(() => {})
       const q = String(req.query.q || '').trim(), esc = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      const filter = q ? { $or: [{ number: new RegExp(esc, 'i') }, { chatId: q }, { 'billTo.email': new RegExp(esc, 'i') }, { 'billTo.name': new RegExp(esc, 'i') }, { 'items.description': new RegExp(esc, 'i') }] } : {}
+      const filter = q ? { $or: [{ number: new RegExp(esc, 'i') }, { chatId: q }, { 'billTo.email': new RegExp(esc, 'i') }, { 'billTo.name': new RegExp(esc, 'i') }, { 'items.description': new RegExp(esc, 'i') }, { orderId: q.toUpperCase() }] } : {}
       const [list, total] = await Promise.all([col.find(filter).sort({ issuedAt: -1 }).limit(200).toArray(), col.countDocuments(filter)])
       res.json({ invoices: list.map(pub), total })
     }))

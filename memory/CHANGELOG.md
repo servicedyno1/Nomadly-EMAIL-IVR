@@ -4066,3 +4066,11 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - @flmzv2 3rd campaign cp_f65cd8cfe26d / bk_bc0a17c9c0d1 (595 SMS, "$375.21 was issued via eTransfer") — PAID $59.50 from wallet 21:02 (usdOut 1150→1209.5, balance $88.60). Kept sending through deploys (207/595 at 21:12).
 - core.js admin alerts now carry the campaign ID: Booking paid / Campaign started / Campaign completed (🆔 <code>cp_…</code>), link-flagged, refund-unsent, running-behind, line-lost, malware-gate held notice ([cp_…]).
 - test_bulk_esim_engine: new check passes; 4 pre-existing failures (2,000/day allowance expectations) unchanged. linkcheck 29/0, automation 12/0, bot_flow 24/0, accounts 33/0. Deployed main 16ba624 + WL overlay.
+
+## 2026-11-28 21:35 UTC — Unique order ID on every paid order (receipts + admin alerts)
+- js/order-id.js: ORD-XXXX-XXXX (Crockford base32, 40 bits), registry `orderIds` (unique _id, retry on collision). install(db, deps) in _index.js right after db connect: patches Collection.insertOne for `transactions`/`phoneTransactions` → stamp() adds orderId to every charge (not refunds/credits/bonus/admin/migrate); transaction-id.js logTransaction stamps too (BulkSMS etc.).
+- notifyGroup(msg, admin, buttons, { service, chatId }) on 53 paid-order sites (domains, hosting, subscriptions, Cloud IVR numbers/renewals/plans, eSIM, digital products, virtual cards, leads, bundles, marketplace, VPS/RDP deploy/upgrade/plan change, wallet top-ups): forOrder() reuses the charge's ID (same chat, ≤3 min, ≥$1) or mints; admin alert gets "🧾 Order ID", customer gets receipt (en/fr/zh/hi). A charge saved after the alert takes the alert's ID.
+- Sweep 'order-id-receipts' (60 s, singleton): orders no flow announced (≥$1, >90 s old) → customer receipt (bot Telegram / CloudIVR web inbox) + admin "🧾 Order …" line. Covers web purchases, BulkSMS, renewals, email tools, etc. Usage charges <$1 get IDs silently.
+- CloudIVR web invoices carry orderId (list shows "Order ORD-…"; admin invoice search by order ID).
+- WL: order-id.js + transaction-id.js in overlay (IDs on records); receipts/alerts on WL arrive with the next Save to GitHub (WL _index.js).
+- tests/test_order_id.js 14/0; restart_recovery 13/0; bulk_esim automation 12/0, bot_flow 24/0. Deployed main 45bf8f7 + WL; orderIds indexes created in prod; 0 orders yet.

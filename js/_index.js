@@ -1769,7 +1769,7 @@ async function activateTelnyxReviewedOrder(doc) {
     postActivationNudge(chatId, doc.phoneNumber, plan.name)
     const name = await get(nameOf, chatId)
     const via = `${doc.paymentMethod} · verified ${doc.countryCode}`
-    notifyGroup(cpTxt.adminPurchase(maskName(name), doc.phoneNumber, plan.name, doc.price, via), cpTxt.adminPurchasePrivate(adminUserTag(name, chatId), doc.phoneNumber, plan.name, doc.price, via))
+    notifyGroup(cpTxt.adminPurchase(maskName(name), doc.phoneNumber, plan.name, doc.price, via), cpTxt.adminPurchasePrivate(adminUserTag(name, chatId), doc.phoneNumber, plan.name, doc.price, via), null, { service: 'cloud-ivr-number', chatId: typeof chatId !== 'undefined' ? chatId : null })
     log(`[TelnyxReview] ✅ ${doc.phoneNumber} approved + activated for ${chatId}`)
     return true
   } catch (e) {
@@ -3096,9 +3096,19 @@ const notifyWithRetry = async (targetChatId, text, opts = {}, label = 'tg', atte
 }
 // Group chats get no alerts unless TELEGRAM_GROUP_ALERTS=true (the admin chat still gets every alert).
 const GROUP_ALERTS_ON = () => String(process.env.TELEGRAM_GROUP_ALERTS || '').toLowerCase() === 'true'
-const notifyGroup = async (message, adminMessage = null, adminButtons = null) => {
+// 4th arg `order` = { service, chatId } on a paid order: the admin alert carries its unique order ID and the customer gets it as a receipt.
+const notifyGroup = async (message, adminMessage = null, adminButtons = null, order = null) => {
   try {
-    const taggedAdminMessage = (adminMessage != null ? adminMessage : message) + `\n— <b>${CHAT_BOT_NAME}</b>`
+    let orderLine = ''
+    if (order?.chatId != null) {
+      try {
+        const oid = await require('./order-id').forOrder({ service: order.service, chatId: order.chatId })
+        orderLine = `\n🧾 Order ID: <code>${oid}</code>`
+        const lang = (await get(state, order.chatId).catch(() => null))?.userLanguage || 'en'
+        bot?.sendMessage(order.chatId, require('./order-id').receipt(lang, oid), { parse_mode: 'HTML' })?.catch(e => log(`[OrderId] receipt to ${order.chatId}: ${e.message}`))
+      } catch (e) { log(`[OrderId] ${order.service}: ${e.message}`) }
+    }
+    const taggedAdminMessage = (adminMessage != null ? adminMessage : message) + orderLine + `\n— <b>${CHAT_BOT_NAME}</b>`
     // Groups never see a full phone number, even if a caller forgot to mask one.
     const taggedMessage = phoneConfig.maskPhonesInText(message + `\n— <b>${CHAT_BOT_NAME}</b>`)
     const sentTo = new Set()
@@ -4099,9 +4109,9 @@ async function executeTwilioPurchase(chatId, selectedNumber, planKey, price, cou
   // Use phoneConfig.getTxt directly (module-scope safe) — cpTxt is only available inside loadData
   const _adminTxt = phoneConfig.getTxt('en')
   if (subOpts?.isSubNumber) {
-    notifyGroup(_adminTxt.adminSubPurchase(maskName(name), selectedNumber, subOpts.parentNumber, price, paymentMethod), _adminTxt.adminSubPurchasePrivate(adminUserTag(name, chatId), selectedNumber, subOpts.parentNumber, price, paymentMethod))
+    notifyGroup(_adminTxt.adminSubPurchase(maskName(name), selectedNumber, subOpts.parentNumber, price, paymentMethod), _adminTxt.adminSubPurchasePrivate(adminUserTag(name, chatId), selectedNumber, subOpts.parentNumber, price, paymentMethod), null, { service: 'cloud-ivr-number', chatId: typeof chatId !== 'undefined' ? chatId : null })
   } else {
-    notifyGroup(_adminTxt.adminPurchase(maskName(name), selectedNumber, plan?.name || planKey, price, paymentMethod), _adminTxt.adminPurchasePrivate(adminUserTag(name, chatId), selectedNumber, plan?.name || planKey, price, paymentMethod))
+    notifyGroup(_adminTxt.adminPurchase(maskName(name), selectedNumber, plan?.name || planKey, price, paymentMethod), _adminTxt.adminPurchasePrivate(adminUserTag(name, chatId), selectedNumber, plan?.name || planKey, price, paymentMethod), null, { service: 'cloud-ivr-number', chatId: typeof chatId !== 'undefined' ? chatId : null })
   }
 
   return { success: true, sipUsername, sipPassword, expiresAt, plan }
@@ -4127,6 +4137,11 @@ async function cacheTwilioAddress(chatId, countryCode, addressSid) {
 let db
 const loadData = async () => {
   db = client.db(DB_NAME)
+  require('./order-id').install(db, {
+    sendBot: async (id, oid) => bot?.sendMessage(id, require('./order-id').receipt((await get(state, id).catch(() => null))?.userLanguage || 'en', oid), { parse_mode: 'HTML' }),
+    sendWeb: (id, text) => require('./cloudivr-web/notify').push(id, text, null, { kind: 'billing' }),
+    admin: (t) => notifyAdmin(t),
+  })
 
   // variables to implement core functionality
   state = db.collection('state')
@@ -14116,7 +14131,7 @@ Enter new value:`), bc)
       subscribePlan(planEndingTime, freeDomainNamesAvailableFor, planOf, chatId, plan, bot, lang, freeValidationsAvailableFor, state)
       notifyGroup(
         `💎 <b>New Subscription!</b>\nUser ${maskName(name)} just upgraded to the <b>${plan} Plan</b> — unlocking unlimited URL shortening + ${(freeValidationsOf[plan] || 0).toLocaleString()} phone validations with owner names.\nDon't miss out — /start`,
-        `💎 <b>New Subscription (Wallet)</b>\n👤 User: ${adminUserTag(name, chatId)}\n📦 Plan: <b>${plan}</b>\n💵 Price: <b>$${priceUsd}</b>\n💳 Payment: Wallet USD`
+        `💎 <b>New Subscription (Wallet)</b>\n👤 User: ${adminUserTag(name, chatId)}\n📦 Plan: <b>${plan}</b>\n💵 Price: <b>$${priceUsd}</b>\n💳 Payment: Wallet USD`, null, { service: 'subscription', chatId: typeof chatId !== 'undefined' ? chatId : null }
       )
     },
 
@@ -14184,7 +14199,7 @@ Enter new value:`), bc)
         sendAndReact(chatId, purchaseDoneLine(lang, usd), '🎉', trans('o'))
         notifyGroup(
           `🌐 <b>Domain Registered!</b>\nUser ${maskName(name)} just claimed <b>${maskDomain(domain)}</b> — your dream domain could be next.\nGrab yours before it's taken — /start`,
-          `🌐 <b>Domain Registered (Wallet)</b>\n👤 User: ${adminUserTag(name, chatId)}\n🌍 Domain: <b>${adminDomainTag(domain)}</b>\n💵 Charged: <b>$${chargeUsd}</b>${savings > 0 ? ` (saved $${savings})` : ''}\n💳 Payment: Wallet USD`
+          `🌐 <b>Domain Registered (Wallet)</b>\n👤 User: ${adminUserTag(name, chatId)}\n🌍 Domain: <b>${adminDomainTag(domain)}</b>\n💵 Charged: <b>$${chargeUsd}</b>${savings > 0 ? ` (saved $${savings})` : ''}\n💳 Payment: Wallet USD`, null, { service: 'domain', chatId: typeof chatId !== 'undefined' ? chatId : null }
         )
         checkAndNotifyTierUpgrade(preSpend)
         setTimeout(() => {
@@ -14297,7 +14312,7 @@ Enter new value:`), bc)
         const domain = info?.website_name || info?.domain
         notifyGroup(
           `🏠 <b>Hosting Activated!</b>\nUser ${maskName(name)} just set up hosting for <b>${maskDomain(domain)}</b> — ready for launch.\nBuild yours — /start`,
-          `🏠 <b>Hosting Purchase (Wallet)</b>\n🆔 User: ${adminUserTag(name, chatId)}\n🌐 Domain: ${adminDomainTag(domain)}\n📋 Plan: ${info?.plan || 'N/A'}\n💵 Price: <b>$${priceUsd}</b>\n💳 Payment: Wallet USD`
+          `🏠 <b>Hosting Purchase (Wallet)</b>\n🆔 User: ${adminUserTag(name, chatId)}\n🌐 Domain: ${adminDomainTag(domain)}\n📋 Plan: ${info?.plan || 'N/A'}\n💵 Price: <b>$${priceUsd}</b>\n💳 Payment: Wallet USD`, null, { service: 'hosting', chatId: typeof chatId !== 'undefined' ? chatId : null }
         )
         // Post-purchase upsell — what to do next with hosting
         setTimeout(() => {
@@ -14443,7 +14458,7 @@ Enter new value:`), bc)
         if (r.awaitingImei) { await saveInfo('esimPendingLine', r.lineId); await set(state, chatId, 'action', 'esim-bot-imei') }
         sendAndReact(chatId, r.text, '🎉', r.awaitingImei ? k.of([['↩️ Back']]) : trans('o'))
         checkAndNotifyTierUpgrade(preSpend)
-        notifyGroup(`📱 <b>New eSIM order</b>\n\n👤 User: ${maskName(name)}\n💵 Paid: <b>$${priceUsd}</b> (wallet)\n🤖 Setting up automatically.`, `📱 <b>New eSIM order</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n💵 Paid: <b>$${priceUsd}</b> (Wallet USD)\n🤖 Spenza line ${r.lineId}, set up automatically.`, buildAdminButtons({ chatId }))
+        notifyGroup(`📱 <b>New eSIM order</b>\n\n👤 User: ${maskName(name)}\n💵 Paid: <b>$${priceUsd}</b> (wallet)\n🤖 Setting up automatically.`, `📱 <b>New eSIM order</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n💵 Paid: <b>$${priceUsd}</b> (Wallet USD)\n🤖 Spenza line ${r.lineId}, set up automatically.`, buildAdminButtons({ chatId }), { service: 'esim', chatId: typeof chatId !== 'undefined' ? chatId : null })
         return
       }
 
@@ -14476,7 +14491,7 @@ Enter new value:`), bc)
       notifyGroup(
         `🛒 <b>New Digital Product Order!</b>\n\n👤 User: ${maskName(name)}\n📦 Product: <b>${product}</b>\n💵 Paid: <b>$${priceUsd}</b>\n\n✅ Order placed successfully.`,
         `🛒 <b>New Digital Product Order!</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n📦 Product: <b>${product}</b>\n💵 Paid: <b>$${priceUsd}</b> (Wallet USD)\n\n📩 Deliver with:\n<code>/deliver ${orderId} [product details/credentials]</code>`,
-        buildAdminButtons({ chatId, orderId })
+        buildAdminButtons({ chatId, orderId }), { service: 'digital-product', chatId: typeof chatId !== 'undefined' ? chatId : null }
       )
     },
     // ━━━ Virtual Card wallet payment ━━━
@@ -14519,7 +14534,7 @@ Enter new value:`), bc)
       notifyGroup(
         `💳 <b>New Virtual Card Order!</b>\n\n👤 User: ${maskName(name)}\n💵 Card: <b>$${vcAmount}</b> | Total: <b>$${priceUsd}</b>\n💳 Payment: Wallet USD\n\n✅ Order placed successfully.`,
         `💳 <b>New Virtual Card Order!</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n💵 Card: <b>$${vcAmount}</b> | Total: <b>$${priceUsd}</b>\n📬 Address:\n<pre>${address}</pre>\n💳 Payment: Wallet USD\n\n📩 Deliver with:\n<code>/deliver ${orderId} [card number, expiry, CVV]</code>`,
-        buildAdminButtons({ chatId, orderId })
+        buildAdminButtons({ chatId, orderId }), { service: 'virtual-card', chatId: typeof chatId !== 'undefined' ? chatId : null }
       )
     },
     'phone-pay': async coin => {
@@ -14949,13 +14964,13 @@ Enter new value:`), bc)
           const subMsg = cpTxt.subActivated(selectedNumber, info?.cpSubParentNumber, price, sipUsername, phoneConfig.SIP_DOMAIN, phoneConfig.shortDate(expiresAt.toISOString())) + 
             `\n\n<b>Transaction ID:</b> <code>${txnId}</code>\n<i>Quote this ID when contacting support</i>`
           send(chatId, subMsg, trans('o'))
-          notifyGroup(cpTxt.adminSubPurchase(maskName(name), selectedNumber, info?.cpSubParentNumber, price, coin === u.usd ? 'Wallet USD' : 'Wallet USD'), cpTxt.adminSubPurchasePrivate(adminUserTag(name, chatId), selectedNumber, info?.cpSubParentNumber, price, coin === u.usd ? 'Wallet USD' : 'Wallet USD'))
+          notifyGroup(cpTxt.adminSubPurchase(maskName(name), selectedNumber, info?.cpSubParentNumber, price, coin === u.usd ? 'Wallet USD' : 'Wallet USD'), cpTxt.adminSubPurchasePrivate(adminUserTag(name, chatId), selectedNumber, info?.cpSubParentNumber, price, coin === u.usd ? 'Wallet USD' : 'Wallet USD'), null, { service: 'cloud-ivr-number', chatId: typeof chatId !== 'undefined' ? chatId : null })
         } else {
           const activatedMsg = orderResult?._pending ? require('./pending-orders').pendingMsg(selectedNumber) : cpTxt.activated(selectedNumber, plan.name, price, sipUsername, phoneConfig.SIP_DOMAIN, phoneConfig.shortDate(expiresAt.toISOString())) + require('./setup-status').linkNote(orderResult) + 
             `\n\n<b>Transaction ID:</b> <code>${txnId}</code>\n<i>Quote this ID when contacting support</i>`
           send(chatId, activatedMsg, trans('o'))
           postActivationNudge(chatId, selectedNumber, plan.name)
-          notifyGroup(cpTxt.adminPurchase(maskName(name), selectedNumber, plan.name, price, coin === u.usd ? 'Wallet USD' : 'Wallet USD'), cpTxt.adminPurchasePrivate(adminUserTag(name, chatId), selectedNumber, plan.name, price, coin === u.usd ? 'Wallet USD' : 'Wallet USD'))
+          notifyGroup(cpTxt.adminPurchase(maskName(name), selectedNumber, plan.name, price, coin === u.usd ? 'Wallet USD' : 'Wallet USD'), cpTxt.adminPurchasePrivate(adminUserTag(name, chatId), selectedNumber, plan.name, price, coin === u.usd ? 'Wallet USD' : 'Wallet USD'), null, { service: 'cloud-ivr-number', chatId: typeof chatId !== 'undefined' ? chatId : null })
         }
       }
       } catch (purchaseErr) {
@@ -15208,7 +15223,7 @@ All verified numbers generated during sourcing.`))
       send(chatId, t.showWallet(usd), trans('o'))
       notifyGroup(
         `🏦 <b>${info?.targetName || 'Leads'} Acquired!</b>\nUser ${maskName(name)} just grabbed ${leadsAmount.toLocaleString()} verified ${info?.targetName ? info.targetName + ' ' : ''}leads with phone owner names.\nGet yours — /start`,
-        `🏦 <b>${info?.targetName || 'Leads'} Acquired (Wallet)</b>\n👤 User: ${adminUserTag(name, chatId)}\n📊 Leads: <b>${leadsAmount.toLocaleString()}</b> ${info?.targetName || ''}\n💵 Price: <b>$${priceUsd}</b>\n💳 Payment: Wallet USD`
+        `🏦 <b>${info?.targetName || 'Leads'} Acquired (Wallet)</b>\n👤 User: ${adminUserTag(name, chatId)}\n📊 Leads: <b>${leadsAmount.toLocaleString()}</b> ${info?.targetName || ''}\n💵 Price: <b>$${priceUsd}</b>\n💳 Payment: Wallet USD`, null, { service: 'leads', chatId: typeof chatId !== 'undefined' ? chatId : null }
       )
       checkAndNotifyTierUpgrade(preSpend)
       // Post-purchase upsell
@@ -15314,7 +15329,7 @@ All verified numbers generated during sourcing.`))
       send(chatId, t.showWallet(usd), trans('o'))
       notifyGroup(
         `🏦 <b>${info?.targetName || 'Leads'} Acquired!</b>\nUser ${maskName(name)} just grabbed ${leadsAmount.toLocaleString()} verified ${info?.targetName ? info.targetName + ' ' : ''}leads with phone owner names.\nGet yours — /start`,
-        `🏦 <b>${info?.targetName || 'Leads'} Validated (Wallet)</b>\n👤 User: ${adminUserTag(name, chatId)}\n📊 Leads: <b>${leadsAmount.toLocaleString()}</b> ${info?.targetName || ''}\n💵 Price: <b>$${priceUsd}</b>\n💳 Payment: Wallet USD${info?.partialFree ? `\n🎁 Free portion: ${info?.freePortionAmount || 0}` : ''}`
+        `🏦 <b>${info?.targetName || 'Leads'} Validated (Wallet)</b>\n👤 User: ${adminUserTag(name, chatId)}\n📊 Leads: <b>${leadsAmount.toLocaleString()}</b> ${info?.targetName || ''}\n💵 Price: <b>$${priceUsd}</b>\n💳 Payment: Wallet USD${info?.partialFree ? `\n🎁 Free portion: ${info?.freePortionAmount || 0}` : ''}`, null, { service: 'leads', chatId: typeof chatId !== 'undefined' ? chatId : null }
       )
       checkAndNotifyTierUpgrade(preSpend)
     },
@@ -15440,7 +15455,7 @@ All verified numbers generated during sourcing.`))
         `🏷️ Saved: $${bundle.discountAmount} (${bundle.discountPercent}% off)\n` +
         `📋 Items:\n${itemList}`
 
-      notifyGroup(`🛒 <b>${bundle.name} Sold!</b>\nUser ${maskName(name)} just purchased a full bundle.\nSave up to 20% on services — /start`, _bundleAdminMsg)
+      notifyGroup(`🛒 <b>${bundle.name} Sold!</b>\nUser ${maskName(name)} just purchased a full bundle.\nSave up to 20% on services — /start`, _bundleAdminMsg, null, { service: 'bundle', chatId: typeof chatId !== 'undefined' ? chatId : null })
     },
   }
 
@@ -20971,7 +20986,7 @@ ${message.replace(/\n/g, '<br>')}
     notifyGroup(
       `🛒 <b>New Digital Product Order!</b>\n\n👤 User: ${maskName(name)}\n📦 Product: <b>${product}</b>\n💵 Price: <b>$${price}</b>\n💳 Payment: Bank\n⏳ Awaiting payment`,
       `🛒 <b>New Digital Product Order!</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n📦 Product: <b>${product}</b>\n💵 Price: <b>$${price}</b>\n💳 Payment: Bank\n⏳ Awaiting payment\n\n📩 After payment confirms:\n<code>/deliver ${orderId} [details]</code>`,
-      buildAdminButtons({ chatId })
+      buildAdminButtons({ chatId }), { service: 'digital-product', chatId: typeof chatId !== 'undefined' ? chatId : null }
     )
     const { url, error } = await createCheckout(priceNGN, `/ok?a=b&ref=${ref}&`, email, username, ref)
     if (error) return send(chatId, error, trans('o'))
@@ -21060,7 +21075,7 @@ ${message.replace(/\n/g, '<br>')}
     notifyGroup(
       `🛒 <b>New Digital Product Order!</b>\n\n👤 User: ${maskName(name)}\n📦 Product: <b>${product}</b>\n💵 Price: <b>$${price}</b> (Crypto)\n⏳ Awaiting crypto payment`,
       `🛒 <b>New Digital Product Order!</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n📦 Product: <b>${product}</b>\n💵 Price: <b>$${price}</b> (Crypto: ${tickerKey})\n⏳ Awaiting crypto payment\n\n${esimOrder ? '🤖 Set up automatically once paid (no /deliver needed).' : `📩 After payment confirms:\n<code>/deliver ${orderId} [details]</code>`}`,
-      buildAdminButtons({ chatId })
+      buildAdminButtons({ chatId }), { service: 'digital-product', chatId: typeof chatId !== 'undefined' ? chatId : null }
     )
     return
   }
@@ -21218,7 +21233,7 @@ ${message.replace(/\n/g, '<br>')}
     notifyGroup(
       `💳 <b>New Virtual Card Order!</b>\n\n👤 User: ${maskName(name)}\n💵 Card: <b>$${vcAmount}</b> | Total: <b>$${price}</b>\n💳 Payment: Bank\n⏳ Awaiting payment`,
       `💳 <b>New Virtual Card Order!</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n💵 Card: <b>$${vcAmount}</b> | Total: <b>$${price}</b>\n📬 Address:\n<pre>${address}</pre>\n💳 Payment: Bank\n⏳ Awaiting payment\n\n📩 After payment confirms:\n<code>/deliver ${orderId} [card details]</code>`,
-      buildAdminButtons({ chatId })
+      buildAdminButtons({ chatId }), { service: 'virtual-card', chatId: typeof chatId !== 'undefined' ? chatId : null }
     )
     const { url, error } = await createCheckout(priceNGN, `/ok?a=b&ref=${ref}&`, email, username, ref)
     if (error) return send(chatId, error, trans('o'))
@@ -21299,7 +21314,7 @@ ${message.replace(/\n/g, '<br>')}
     notifyGroup(
       `💳 <b>New Virtual Card Order!</b>\n\n👤 User: ${maskName(name)}\n💵 Card: <b>$${vcAmount}</b> | Total: <b>$${price}</b>\n💳 Payment: Crypto\n⏳ Awaiting payment`,
       `💳 <b>New Virtual Card Order!</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n💵 Card: <b>$${vcAmount}</b> | Total: <b>$${price}</b>\n📬 Address:\n<pre>${address}</pre>\n💳 Payment: Crypto (${tickerKey})\n⏳ Awaiting payment\n\n📩 After payment confirms:\n<code>/deliver ${orderId} [card details]</code>`,
-      buildAdminButtons({ chatId })
+      buildAdminButtons({ chatId }), { service: 'virtual-card', chatId: typeof chatId !== 'undefined' ? chatId : null }
     )
     return
   }
@@ -21590,7 +21605,7 @@ ${message.replace(/\n/g, '<br>')}
         const uname = await get(nameOf, chatId)
         notifyGroup(
           `🛒 <b>Marketplace Seller Fee Paid</b>\n👤 ${maskName(uname)}\n💵 $${fee} (wallet)\n💳 Balance: $${newBal.toFixed(2)}`,
-          `🛒 <b>Marketplace Seller Fee Paid</b>\n👤 ${adminUserTag(uname, chatId)}\n💵 $${fee} (wallet)\n🆔 Txn: <code>${txnId}</code>\n💳 Balance: $${newBal.toFixed(2)}`,
+          `🛒 <b>Marketplace Seller Fee Paid</b>\n👤 ${adminUserTag(uname, chatId)}\n💵 $${fee} (wallet)\n🆔 Txn: <code>${txnId}</code>\n💳 Balance: $${newBal.toFixed(2)}`, { service: 'marketplace', chatId: typeof chatId !== 'undefined' ? chatId : null },
         )
       } catch (e) { /* best-effort */ }
       await send(chatId, t.mpPaywallSuccess(fee, newBal))
@@ -22920,7 +22935,7 @@ ${message.replace(/\n/g, '<br>')}
             const uname = await get(nameOf, chatId)
             notifyGroup(
               `${c.direction === 'downgrade' ? '⬇️' : '⬆️'} <b>${rec.isRDP ? 'RDP' : 'VPS'} plan changed!</b>\nUser ${maskName(uname)} just ${c.direction === 'downgrade' ? 'downgraded' : 'upgraded'} their server in place.\nManage yours — /start`,
-              `${c.direction === 'downgrade' ? '⬇️' : '⬆️'} <b>${rec.isRDP ? 'RDP' : 'VPS'} plan ${c.direction}</b>\n👤 ${adminUserTag(uname, chatId)}\n📦 ${vpsName || rec.vpsId}: ${c.from.plan_id} → ${c.to.plan_id}${c.resize_disk ? ' (+disk)' : ''}\n💰 $${c.charged_usd}`,
+              `${c.direction === 'downgrade' ? '⬇️' : '⬆️'} <b>${rec.isRDP ? 'RDP' : 'VPS'} plan ${c.direction}</b>\n👤 ${adminUserTag(uname, chatId)}\n📦 ${vpsName || rec.vpsId}: ${c.from.plan_id} → ${c.to.plan_id}${c.resize_disk ? ' (+disk)' : ''}\n💰 $${c.charged_usd}`, { service: 'vps-plan-change', chatId: typeof chatId !== 'undefined' ? chatId : null },
             )
           } else {
             send(chatId, translation('vp.doPlanFailed', lang, vpsName, r.refunded ? r.refund_usd : 0), translation('o', lang))
@@ -36126,7 +36141,7 @@ Select a category:`), k.of(catBtns))
       try { await logTransaction(db, { chatId, type: 'cloudphone-subscription', amount: Number(price), currency: 'USD', status: 'completed', metadata: { action, phoneNumber: cur.phoneNumber, plan: cur.plan, paymentMethod: 'wallet_usd', newExpiry: r.expiresAt } }) } catch (e) { log(`[CloudPhone] ${action} logTransaction failed: ${e.message}`) }
       notifyGroup(
         `🔄 <b>Cloud IVR ${action}d:</b> ${maskName(name)} → ${phoneConfig.maskPhone(cur.phoneNumber)} ($${price})`,
-        `🔄 <b>Cloud IVR ${action}d:</b> ${adminUserTag(name, chatId)} → ${phoneConfig.formatPhone(cur.phoneNumber)} ($${price})${r.restored.length ? ` + ${r.restored.length} extra line(s) back` : ''}`
+        `🔄 <b>Cloud IVR ${action}d:</b> ${adminUserTag(name, chatId)} → ${phoneConfig.formatPhone(cur.phoneNumber)} ($${price})${r.restored.length ? ` + ${r.restored.length} extra line(s) back` : ''}`, null, { service: 'cloud-ivr-renewal', chatId: typeof chatId !== 'undefined' ? chatId : null }
       )
       log(`[CloudPhone] ${action}: ${chatId} ${cur.phoneNumber} $${price} until ${r.expiresAt}${r.restored.length ? ` (+${r.restored.length} extras)` : ''}`)
       await send(chatId, planLifecycle.renewedMsg(cur, r, lang), { parse_mode: 'HTML' })
@@ -40211,7 +40226,7 @@ const buyVPSPlanFullProcess = async (chatId, lang, vpsDetails) => {
       const regionStr = vpsDetails.region ? ` in <b>${vpsDetails.region}</b>` : ''
       notifyGroup(
         `🖥 <b>New ${planType} Deployed!</b>\nUser ${maskName(name)} just deployed a <b>${vpsDetails.plan || 'Cloud VPS'}</b> server${regionStr}.\nGet yours — /start`,
-        `🖥 <b>${planType} Purchase</b>\n👤 ${adminUserTag(name, chatId)}\n📦 ${vpsDetails.plan || 'Cloud VPS'}${regionStr}\n💰 $${vpsDetails.totalPrice}\n🖥 IP: ${vpsData.host || 'pending'}`
+        `🖥 <b>${planType} Purchase</b>\n👤 ${adminUserTag(name, chatId)}\n📦 ${vpsDetails.plan || 'Cloud VPS'}${regionStr}\n💰 $${vpsDetails.totalPrice}\n🖥 IP: ${vpsData.host || 'pending'}`, null, { service: 'vps', chatId: typeof chatId !== 'undefined' ? chatId : null }
       )
     } catch (e) {
       log('[VPS] notifyGroup error: ' + e.message)
@@ -40317,7 +40332,7 @@ const upgradeVPSDetails = async (chatId, lang, vpsDetails) => {
       const upgradeLabel = vpsDetails.upgradeType === 'plan' ? 'Plan Upgrade' : vpsDetails.upgradeType === 'disk' ? 'Disk Upgrade' : vpsDetails.upgradeType === 'vps-renew' ? 'Renewal' : 'Update'
       notifyGroup(
         `⬆️ <b>VPS ${upgradeLabel}!</b>\nUser ${maskName(name)} just ${vpsDetails.upgradeType === 'vps-renew' ? 'renewed' : 'upgraded'} their VPS.\nManage yours — /start`,
-        `⬆️ <b>VPS ${upgradeLabel}</b>\n👤 ${adminUserTag(name, chatId)}\n📦 ${vpsDetails.name || 'VPS'}\n💰 $${vpsDetails.totalPrice}`
+        `⬆️ <b>VPS ${upgradeLabel}</b>\n👤 ${adminUserTag(name, chatId)}\n📦 ${vpsDetails.name || 'VPS'}\n💰 $${vpsDetails.totalPrice}`, null, { service: 'vps-upgrade', chatId: typeof chatId !== 'undefined' ? chatId : null }
       )
     } catch (e) {
       log('[VPS] upgrade notifyGroup error: ' + e.message)
@@ -40441,7 +40456,7 @@ async function applyPhonePlanUpgrade(chatId, num, newPlan, newPrice, lang, payme
   const name = await get(nameOf, chatId)
   notifyGroup(
     `⬆️ <b>Plan Upgrade!</b>\nUser ${maskName(name)} upgraded to <b>${newPlan.charAt(0).toUpperCase() + newPlan.slice(1)}</b> — /start`,
-    `⬆️ <b>Phone Plan Upgrade</b>\n👤 ${adminUserTag(name, chatId)}\n📞 Number: ${num.phoneNumber}\n📦 ${oldPlan.charAt(0).toUpperCase() + oldPlan.slice(1)} → <b>${newPlan.charAt(0).toUpperCase() + newPlan.slice(1)}</b>\n💵 Charged: <b>$${chargeAmount.toFixed(2)}</b>${credit > 0 ? ` (credit -$${credit.toFixed(2)})` : ''}\n📅 New renewal: $${newPrice}/mo\n💳 Payment: ${paymentMethod}`
+    `⬆️ <b>Phone Plan Upgrade</b>\n👤 ${adminUserTag(name, chatId)}\n📞 Number: ${num.phoneNumber}\n📦 ${oldPlan.charAt(0).toUpperCase() + oldPlan.slice(1)} → <b>${newPlan.charAt(0).toUpperCase() + newPlan.slice(1)}</b>\n💵 Charged: <b>$${chargeAmount.toFixed(2)}</b>${credit > 0 ? ` (credit -$${credit.toFixed(2)})` : ''}\n📅 New renewal: $${newPrice}/mo\n💳 Payment: ${paymentMethod}`, null, { service: 'cloud-ivr-plan', chatId: typeof chatId !== 'undefined' ? chatId : null }
   )
 
   await set(state, chatId, 'action', 'none')
@@ -41024,7 +41039,7 @@ const bankApis = {
     subscribePlan(planEndingTime, freeDomainNamesAvailableFor, planOf, chatId, plan, bot, lang, freeValidationsAvailableFor, state)
     notifyGroup(
       `💎 <b>New Subscription!</b>\nUser ${maskName(name)} just upgraded to the <b>${plan} Plan</b> — unlocking unlimited URL shortening + ${(freeValidationsOf[plan] || 0).toLocaleString()} phone validations.\nDon't miss out — /start`,
-      `💎 <b>New Subscription (Bank)</b>\n👤 User: ${adminUserTag(name, chatId)}\n📦 Plan: <b>${plan}</b>\n💵 Paid: <b>$${usdIn}</b> (₦${ngnIn})\n💳 Payment: Bank NGN`
+      `💎 <b>New Subscription (Bank)</b>\n👤 User: ${adminUserTag(name, chatId)}\n📦 Plan: <b>${plan}</b>\n💵 Paid: <b>$${usdIn}</b> (₦${ngnIn})\n💳 Payment: Bank NGN`, null, { service: 'subscription', chatId: typeof chatId !== 'undefined' ? chatId : null }
     )
     webhookTierCheck(chatId, preSpend, lang)
 
@@ -41118,7 +41133,7 @@ const bankApis = {
 
     notifyGroup(
       `🌐 <b>Domain Registered!</b>\nUser ${maskName(name)} just claimed <b>${maskDomain(domain)}</b> — your dream domain could be next.\nGrab yours before it's taken — /start`,
-      `🌐 <b>Domain Registered (Bank)</b>\n👤 User: ${adminUserTag(name, chatId)}\n🌍 Domain: <b>${adminDomainTag(domain)}</b>\n💵 Charged: <b>$${price}</b> (₦${ngnIn})\n💳 Payment: Bank NGN`
+      `🌐 <b>Domain Registered (Bank)</b>\n👤 User: ${adminUserTag(name, chatId)}\n🌍 Domain: <b>${adminDomainTag(domain)}</b>\n💵 Charged: <b>$${price}</b> (₦${ngnIn})\n💳 Payment: Bank NGN`, null, { service: 'domain', chatId: typeof chatId !== 'undefined' ? chatId : null }
     )
     webhookTierCheck(chatId, preSpend, lang)
     if (cartRecovery) cartRecovery.recordPaymentCompleted(String(chatId))
@@ -41204,7 +41219,7 @@ const bankApis = {
       const domain = info?.website_name || info?.domain
       notifyGroup(
         `🏠 <b>Hosting Activated!</b>\nUser ${maskName(name)} just set up hosting for <b>${maskDomain(domain)}</b> — ready for launch.\nBuild yours — /start`,
-        `🏠 <b>Hosting Purchase (Bank NGN)</b>\n🆔 User: ${adminUserTag(name, chatId)}\n🌐 Domain: ${adminDomainTag(domain)}\n📋 Plan: ${info?.plan || 'N/A'}\n💵 Price: <b>$${price}</b>\n💳 Payment: Bank NGN`
+        `🏠 <b>Hosting Purchase (Bank NGN)</b>\n🆔 User: ${adminUserTag(name, chatId)}\n🌐 Domain: ${adminDomainTag(domain)}\n📋 Plan: ${info?.plan || 'N/A'}\n💵 Price: <b>$${price}</b>\n💳 Payment: Bank NGN`, null, { service: 'hosting', chatId: typeof chatId !== 'undefined' ? chatId : null }
       )
     } catch (e) { log('[Hosting] notifyGroup error: ' + e.message) }
 
@@ -41492,7 +41507,7 @@ const bankApis = {
     // code force-reset action to 'none' right after — that would now wipe our
     // nudge state. Skip the reset; nudge sets the right action end-state.
     await postActivationNudge(chatId, selectedNumber, plan.name)
-    notifyGroup(cpTxt.adminPurchase(maskName(name), selectedNumber, plan.name, price, 'Bank NGN'), cpTxt.adminPurchasePrivate(adminUserTag(name, chatId), selectedNumber, plan.name, price, 'Bank NGN'))
+    notifyGroup(cpTxt.adminPurchase(maskName(name), selectedNumber, plan.name, price, 'Bank NGN'), cpTxt.adminPurchasePrivate(adminUserTag(name, chatId), selectedNumber, plan.name, price, 'Bank NGN'), null, { service: 'cloud-ivr-number', chatId: typeof chatId !== 'undefined' ? chatId : null })
     webhookTierCheck(chatId, preSpend, lang)
     if (cartRecovery) cartRecovery.recordPaymentCompleted(String(chatId))
     if (userConversion) userConversion.markPurchased(chatId)
@@ -41610,7 +41625,7 @@ const bankApis = {
       set(payments, nanoid(), `Bank,${label},${ld.amount} leads,$${price},${chatId},${name},${new Date()},₦${ngnIn}`)
       notifyGroup(
         `🏦 <b>${ld.targetName || label} Acquired!</b>\nUser ${maskName(name)} just grabbed ${ld.amount?.toLocaleString()} verified ${ld.targetName ? ld.targetName + ' ' : ''}leads with phone owner names via bank.\nGet yours — /start`,
-        `🏦 <b>${ld.targetName || label} Acquired (Bank)</b>\n👤 User: ${adminUserTag(name, chatId)}\n📊 Leads: <b>${ld.amount?.toLocaleString()}</b> ${ld.targetName || ''}\n💵 Price: <b>$${price}</b> (₦${ngnIn})\n💳 Payment: Bank NGN`
+        `🏦 <b>${ld.targetName || label} Acquired (Bank)</b>\n👤 User: ${adminUserTag(name, chatId)}\n📊 Leads: <b>${ld.amount?.toLocaleString()}</b> ${ld.targetName || ''}\n💵 Price: <b>$${price}</b> (₦${ngnIn})\n💳 Payment: Bank NGN`, null, { service: 'leads', chatId: typeof chatId !== 'undefined' ? chatId : null }
       )
       webhookTierCheck(chatId, preSpend, lang)
     } catch (e) {
@@ -41657,7 +41672,7 @@ const bankApis = {
     notifyGroup(
       `🛒 <b>Digital Product Paid!</b>\n\n👤 User: ${maskName(name)}\n📦 Product: <b>${product}</b>\n💵 Paid: <b>$${price}</b>\n\n✅ Payment confirmed.`,
       `🛒 <b>Digital Product Paid (Bank)</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n📦 Product: <b>${product}</b>\n💵 Paid: <b>$${price}</b> (₦${ngnIn})\n💳 Payment: Bank NGN\n\n📩 Deliver with:\n<code>/deliver ${orderId} [details]</code>`,
-      buildAdminButtons({ chatId, orderId })
+      buildAdminButtons({ chatId, orderId }), { service: 'digital-product', chatId: typeof chatId !== 'undefined' ? chatId : null }
     )
     webhookTierCheck(chatId, preSpend, lang)
     if (cartRecovery) cartRecovery.recordPaymentCompleted(String(chatId))
@@ -41706,7 +41721,7 @@ const bankApis = {
     notifyGroup(
       `💳 <b>Virtual Card Paid!</b>\n\n👤 User: ${maskName(name)}\n💵 Card: <b>$${vcAmount}</b> | Paid: <b>$${price}</b>\n\n✅ Payment confirmed.`,
       `💳 <b>Virtual Card Paid (Bank)</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n💵 Card: <b>$${vcAmount}</b> | Paid: <b>$${price}</b> (₦${ngnIn})\n📬 Address:\n<pre>${vcAddress}</pre>\n💳 Payment: Bank NGN\n\n📩 Deliver with:\n<code>/deliver ${orderId} [card details]</code>`,
-      buildAdminButtons({ chatId, orderId })
+      buildAdminButtons({ chatId, orderId }), { service: 'virtual-card', chatId: typeof chatId !== 'undefined' ? chatId : null }
     )
     webhookTierCheck(chatId, preSpend, lang)
     if (cartRecovery) cartRecovery.recordPaymentCompleted(String(chatId))
@@ -41741,7 +41756,7 @@ const bankApis = {
     notifyGroup(
       `💰 <b>Wallet Top-Up!</b>\nUser ${maskName(name)} just topped up via <b>🏦 Bank Transfer</b>\nFund yours in seconds — /start`,
       `💰 <b>Wallet Top-Up (Bank)</b>\n👤 User: ${adminUserTag(name, chatId)}\n💵 Credited: <b>$${usdIn}</b> USD\n🏦 Received: <b>${ngnIn} NGN</b>\n🔖 Ref: <code>${ref}</code>`,
-      buildAdminButtons({ chatId })
+      buildAdminButtons({ chatId }), { service: 'wallet-topup', chatId: typeof chatId !== 'undefined' ? chatId : null }
     )
     // ── First-Purchase Deposit Bonus (Feature 2) ──
     if (userConversion) {
@@ -42137,7 +42152,7 @@ app.get('/crypto-pay-plan', auth, async (req, res) => {
 
   notifyGroup(
     `💎 <b>New Subscription!</b>\nUser ${maskName(name)} just upgraded to the <b>${plan} Plan</b> — unlocking unlimited URL shortening + ${(freeValidationsOf[plan] || 0).toLocaleString()} phone validations.\nDon't miss out — /start`,
-    `💎 <b>New Subscription (Crypto BlockBee)</b>\n👤 User: ${adminUserTag(name, chatId)}\n📦 Plan: <b>${plan}</b>\n💵 Paid: <b>$${usdIn}</b> (${value} ${coin})\n💳 Payment: Crypto BlockBee`
+    `💎 <b>New Subscription (Crypto BlockBee)</b>\n👤 User: ${adminUserTag(name, chatId)}\n📦 Plan: <b>${plan}</b>\n💵 Paid: <b>$${usdIn}</b> (${value} ${coin})\n💳 Payment: Crypto BlockBee`, null, { service: 'subscription', chatId: typeof chatId !== 'undefined' ? chatId : null }
   )
   webhookTierCheck(chatId, preSpend, lang)
   if (cartRecovery) cartRecovery.recordPaymentCompleted(String(chatId))
@@ -42236,7 +42251,7 @@ app.get('/crypto-pay-domain', auth, async (req, res) => {
 
   notifyGroup(
     `🌐 <b>Domain Registered!</b>\nUser ${maskName(name)} just claimed <b>${maskDomain(domain)}</b> — your dream domain could be next.\nGrab yours before it's taken — /start`,
-    `🌐 <b>Domain Registered (Crypto BlockBee)</b>\n👤 User: ${adminUserTag(name, chatId)}\n🌍 Domain: <b>${adminDomainTag(domain)}</b>\n💵 Charged: <b>$${price}</b> (${value} ${coin})\n💳 Payment: Crypto BlockBee`
+    `🌐 <b>Domain Registered (Crypto BlockBee)</b>\n👤 User: ${adminUserTag(name, chatId)}\n🌍 Domain: <b>${adminDomainTag(domain)}</b>\n💵 Charged: <b>$${price}</b> (${value} ${coin})\n💳 Payment: Crypto BlockBee`, null, { service: 'domain', chatId: typeof chatId !== 'undefined' ? chatId : null }
   )
   webhookTierCheck(chatId, preSpend, lang)
   if (cartRecovery) cartRecovery.recordPaymentCompleted(String(chatId))
@@ -42345,7 +42360,7 @@ app.get('/crypto-pay-hosting', auth, async (req, res) => {
     const domain = info?.website_name || info?.domain
     notifyGroup(
       `🏠 <b>Hosting Activated!</b>\nUser ${maskName(name)} just set up hosting for <b>${maskDomain(domain)}</b> — ready for launch.\nBuild yours — /start`,
-      `🏠 <b>Hosting Purchase (Crypto BlockBee)</b>\n🆔 User: ${adminUserTag(name, chatId)}\n🌐 Domain: ${adminDomainTag(domain)}\n📋 Plan: ${info?.plan || 'N/A'}\n💵 Price: <b>$${price}</b>\n💳 Payment: Crypto BlockBee`
+      `🏠 <b>Hosting Purchase (Crypto BlockBee)</b>\n🆔 User: ${adminUserTag(name, chatId)}\n🌐 Domain: ${adminDomainTag(domain)}\n📋 Plan: ${info?.plan || 'N/A'}\n💵 Price: <b>$${price}</b>\n💳 Payment: Crypto BlockBee`, null, { service: 'hosting', chatId: typeof chatId !== 'undefined' ? chatId : null }
     )
   } catch (e) { log('[Hosting] notifyGroup error: ' + e.message) }
 
@@ -42502,7 +42517,7 @@ app.get('/crypto-pay-phone', auth, async (req, res) => {
   await auditCryptoTx(chatId, 'phone-number', price, { phoneNumber: selectedNumber, plan: planKey, countryCode, provider: 'telnyx', coin, value, ref }, 'blockbee')
   sendMessage(chatId, orderResult?._pending ? require('./pending-orders').pendingMsg(selectedNumber) : cpTxt.activated(selectedNumber, plan.name, price, sipUsername, phoneConfig.SIP_DOMAIN, phoneConfig.shortDate(expiresAt.toISOString())) + require('./setup-status').linkNote(orderResult))
   postActivationNudge(chatId, selectedNumber, plan.name)
-  notifyGroup(cpTxt.adminPurchase(maskName(name), selectedNumber, plan.name, price, 'Crypto ' + coin), cpTxt.adminPurchasePrivate(adminUserTag(name, chatId), selectedNumber, plan.name, price, 'Crypto ' + coin))
+  notifyGroup(cpTxt.adminPurchase(maskName(name), selectedNumber, plan.name, price, 'Crypto ' + coin), cpTxt.adminPurchasePrivate(adminUserTag(name, chatId), selectedNumber, plan.name, price, 'Crypto ' + coin), null, { service: 'cloud-ivr-number', chatId: typeof chatId !== 'undefined' ? chatId : null })
   webhookTierCheck(chatId, preSpend, lang)
   if (cartRecovery) cartRecovery.recordPaymentCompleted(String(chatId))
   if (userConversion) userConversion.markPurchased(chatId)
@@ -42658,7 +42673,7 @@ app.get('/crypto-pay-leads', auth, async (req, res) => {
     await auditCryptoTx(chatId, isValidator ? 'validation' : 'leads', price, { amount: ld.amount, country: ld.country, carrier: ld.carrier, targetName: ld.targetName || null, coin, value, ref }, 'blockbee')
     notifyGroup(
       `🏦 <b>${ld.targetName || label} Acquired!</b>\nUser ${maskName(name)} just grabbed ${ld.amount?.toLocaleString()} verified ${ld.targetName ? ld.targetName + ' ' : ''}leads with phone owner names via crypto.\nGet yours — /start`,
-      `🏦 <b>${ld.targetName || label} Acquired (Crypto BlockBee)</b>\n👤 User: ${adminUserTag(name, chatId)}\n📊 Leads: <b>${ld.amount?.toLocaleString()}</b> ${ld.targetName || ''}\n💵 Price: <b>$${price}</b> (${coin})\n💳 Payment: Crypto BlockBee`
+      `🏦 <b>${ld.targetName || label} Acquired (Crypto BlockBee)</b>\n👤 User: ${adminUserTag(name, chatId)}\n📊 Leads: <b>${ld.amount?.toLocaleString()}</b> ${ld.targetName || ''}\n💵 Price: <b>$${price}</b> (${coin})\n💳 Payment: Crypto BlockBee`, null, { service: 'leads', chatId: typeof chatId !== 'undefined' ? chatId : null }
     )
     webhookTierCheck(chatId, preSpend, lang)
   } catch (e) {
@@ -42825,7 +42840,7 @@ app.get('/crypto-pay-digital-product', auth, async (req, res) => {
     await digitalOrdersCol.updateOne({ orderId }, { $set: { status: r.awaitingImei ? 'paid_awaiting_imei' : r.ok ? 'delivered' : 'credited_to_wallet', paymentConfirmedAt: new Date(), deliveredAt: r.ok && !r.awaitingImei ? new Date() : null, esimLineId: r.lineId || null } })
     await auditCryptoTx(chatId, 'digital-product', price, { product, orderId, coin, value, ref }, 'blockbee')
     send(chatId, r.text, r.awaitingImei ? esimBot.backKb : translation('o', lang))
-    notifyGroup(`📱 <b>eSIM paid (crypto)</b>\n\n👤 User: ${maskName(name)}\n💵 Paid: <b>$${price}</b>\n${r.ok ? '🤖 Setting up automatically.' : '⚠️ Not set up; amount left in wallet.'}`, `📱 <b>eSIM paid (crypto BlockBee)</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n💵 Paid: <b>$${price}</b> (${value} ${coin})\n${r.ok ? `🤖 Spenza line ${r.lineId}, set up automatically.` : '⚠️ Not set up; amount credited to wallet.'}`, buildAdminButtons({ chatId }))
+    notifyGroup(`📱 <b>eSIM paid (crypto)</b>\n\n👤 User: ${maskName(name)}\n💵 Paid: <b>$${price}</b>\n${r.ok ? '🤖 Setting up automatically.' : '⚠️ Not set up; amount left in wallet.'}`, `📱 <b>eSIM paid (crypto BlockBee)</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n💵 Paid: <b>$${price}</b> (${value} ${coin})\n${r.ok ? `🤖 Spenza line ${r.lineId}, set up automatically.` : '⚠️ Not set up; amount credited to wallet.'}`, buildAdminButtons({ chatId }), { service: 'esim', chatId: typeof chatId !== 'undefined' ? chatId : null })
     webhookTierCheck(chatId, preSpend, lang)
     if (cartRecovery) cartRecovery.recordPaymentCompleted(String(chatId))
     if (userConversion) userConversion.markPurchased(chatId)
@@ -42839,7 +42854,7 @@ app.get('/crypto-pay-digital-product', auth, async (req, res) => {
   notifyGroup(
     `🛒 <b>Digital Product Paid!</b>\n\n👤 User: ${maskName(name)}\n📦 Product: <b>${product}</b>\n💵 Paid: <b>$${price}</b>\n\n✅ Payment confirmed.`,
     `🛒 <b>Digital Product Paid (Crypto BlockBee)</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n📦 Product: <b>${product}</b>\n💵 Paid: <b>$${price}</b> (${value} ${coin})\n💳 Payment: Crypto BlockBee\n\n📩 Deliver with:\n<code>/deliver ${orderId} [details]</code>`,
-    buildAdminButtons({ chatId, orderId })
+    buildAdminButtons({ chatId, orderId }), { service: 'digital-product', chatId: typeof chatId !== 'undefined' ? chatId : null }
   )
   webhookTierCheck(chatId, preSpend, lang)
   if (cartRecovery) cartRecovery.recordPaymentCompleted(String(chatId))
@@ -42897,7 +42912,7 @@ async function fulfillMarketplaceAccessPayment({ chatId, ref, fee, usdIn, mode, 
     notifyGroup(
       `🛒 <b>Marketplace Access Purchased</b>\n👤 ${maskName(name)}\n💵 $${fee} (${methodTag})`,
       `🛒 <b>Marketplace Access Purchased (${methodTag})</b>\n👤 ${adminUserTag(name, chatId)}\n💵 $${fee}${coinLine ? `\n🪙 ${coinLine}` : ''}\n🔖 Ref: <code>${ref}</code>`,
-      buildAdminButtons({ chatId })
+      buildAdminButtons({ chatId }), { service: 'marketplace', chatId: typeof chatId !== 'undefined' ? chatId : null }
     )
   } catch (e) { /* notification best-effort */ }
   return true
@@ -42949,7 +42964,7 @@ app.get('/crypto-pay-virtual-card', auth, async (req, res) => {
   notifyGroup(
     `💳 <b>Virtual Card Paid!</b>\n\n👤 User: ${maskName(name)}\n💵 Card: <b>$${vcAmount}</b> | Paid: <b>$${price}</b>\n\n✅ Payment confirmed.`,
     `💳 <b>Virtual Card Paid (Crypto BlockBee)</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n💵 Card: <b>$${vcAmount}</b> | Paid: <b>$${price}</b> (${value} ${coin})\n📬 Address:\n<pre>${vcAddress}</pre>\n💳 Payment: Crypto BlockBee\n\n📩 Deliver with:\n<code>/deliver ${orderId} [card details]</code>`,
-    buildAdminButtons({ chatId, orderId })
+    buildAdminButtons({ chatId, orderId }), { service: 'virtual-card', chatId: typeof chatId !== 'undefined' ? chatId : null }
   )
   webhookTierCheck(chatId, preSpend, lang)
   if (cartRecovery) cartRecovery.recordPaymentCompleted(String(chatId))
@@ -43000,7 +43015,7 @@ app.get('/crypto-wallet', auth, async (req, res) => {
   notifyGroup(
     `💰 <b>Wallet Top-Up!</b>\nUser ${maskName(name)} just topped up via <b>₿ Crypto (BlockBee)</b>\nFund yours in seconds — /start`,
     `💰 <b>Wallet Top-Up (BlockBee)</b>\n👤 User: ${adminUserTag(name, chatId)}\n💵 Credited: <b>$${usdIn}</b> USD\n🪙 Received: <b>${value} ${tickerViewOf[coin] || coin}</b>\n🔖 Ref: <code>${ref}</code>`,
-    buildAdminButtons({ chatId })
+    buildAdminButtons({ chatId }), { service: 'wallet-topup', chatId: typeof chatId !== 'undefined' ? chatId : null }
   )
   // ── First-Purchase Deposit Bonus (Feature 2) ──
   if (userConversion) {
@@ -47440,7 +47455,7 @@ app.post('/dynopay/crypto-pay-plan', authDyno, async (req, res) => {
   await auditCryptoTx(chatId, 'plan-subscription', price, { plan, coin, value, ref, payment_id: id }, 'dynopay')
   notifyGroup(
     `💎 <b>New Subscription!</b>\nUser ${maskName(name)} just upgraded to the <b>${plan} Plan</b> — unlocking unlimited URL shortening + ${(freeValidationsOf[plan] || 0).toLocaleString()} phone validations.\nDon't miss out — /start`,
-    `💎 <b>New Subscription (Crypto DynoPay)</b>\n👤 User: ${adminUserTag(name, chatId)}\n📦 Plan: <b>${plan}</b>\n💵 Paid: <b>$${usdIn}</b> (${value} ${coin})\n💳 Payment: Crypto DynoPay`
+    `💎 <b>New Subscription (Crypto DynoPay)</b>\n👤 User: ${adminUserTag(name, chatId)}\n📦 Plan: <b>${plan}</b>\n💵 Paid: <b>$${usdIn}</b> (${value} ${coin})\n💳 Payment: Crypto DynoPay`, null, { service: 'subscription', chatId: typeof chatId !== 'undefined' ? chatId : null }
   )
   webhookTierCheck(chatId, preSpend, lang)
   if (cartRecovery) cartRecovery.recordPaymentCompleted(String(chatId))
@@ -47568,7 +47583,7 @@ app.post('/dynopay/crypto-pay-domain', authDyno, async (req, res) => {
 
   notifyGroup(
     `🌐 <b>Domain Registered!</b>\nUser ${maskName(name)} just claimed <b>${maskDomain(domain)}</b> — your dream domain could be next.\nGrab yours before it's taken — /start`,
-    `🌐 <b>Domain Registered (Crypto DynoPay)</b>\n👤 User: ${adminUserTag(name, chatId)}\n🌍 Domain: <b>${adminDomainTag(domain)}</b>\n💵 Charged: <b>$${price}</b> (${value} ${coin})\n💳 Payment: Crypto DynoPay`
+    `🌐 <b>Domain Registered (Crypto DynoPay)</b>\n👤 User: ${adminUserTag(name, chatId)}\n🌍 Domain: <b>${adminDomainTag(domain)}</b>\n💵 Charged: <b>$${price}</b> (${value} ${coin})\n💳 Payment: Crypto DynoPay`, null, { service: 'domain', chatId: typeof chatId !== 'undefined' ? chatId : null }
   )
   webhookTierCheck(chatId, preSpend, lang)
   if (cartRecovery) cartRecovery.recordPaymentCompleted(String(chatId))
@@ -47685,7 +47700,7 @@ app.post('/dynopay/crypto-pay-hosting', authDyno, async (req, res) => {
     const domain = info?.website_name || info?.domain
     notifyGroup(
       `🏠 <b>Hosting Activated!</b>\nUser ${maskName(name)} just set up hosting for <b>${maskDomain(domain)}</b> — ready for launch.\nBuild yours — /start`,
-      `🏠 <b>Hosting Purchase (Crypto DynoPay)</b>\n🆔 User: ${adminUserTag(name, chatId)}\n🌐 Domain: ${adminDomainTag(domain)}\n📋 Plan: ${info?.plan || 'N/A'}\n💵 Price: <b>$${price}</b>\n💳 Payment: Crypto DynoPay`
+      `🏠 <b>Hosting Purchase (Crypto DynoPay)</b>\n🆔 User: ${adminUserTag(name, chatId)}\n🌐 Domain: ${adminDomainTag(domain)}\n📋 Plan: ${info?.plan || 'N/A'}\n💵 Price: <b>$${price}</b>\n💳 Payment: Crypto DynoPay`, null, { service: 'hosting', chatId: typeof chatId !== 'undefined' ? chatId : null }
     )
   } catch (e) { log('[Hosting] notifyGroup error: ' + e.message) }
 
@@ -47853,7 +47868,7 @@ app.post('/dynopay/crypto-pay-phone', authDyno, async (req, res) => {
   await auditCryptoTx(chatId, 'phone-number', price, { phoneNumber: selectedNumber, plan: planKey, countryCode, provider: 'telnyx', coin, value, ref }, 'dynopay')
   sendMessage(chatId, orderResult?._pending ? require('./pending-orders').pendingMsg(selectedNumber) : cpTxt.activated(selectedNumber, plan.name, price, sipUsername, phoneConfig.SIP_DOMAIN, phoneConfig.shortDate(expiresAt.toISOString())) + require('./setup-status').linkNote(orderResult))
   postActivationNudge(chatId, selectedNumber, plan.name)
-  notifyGroup(cpTxt.adminPurchase(maskName(name), selectedNumber, plan.name, price, 'Crypto DynoPay'), cpTxt.adminPurchasePrivate(adminUserTag(name, chatId), selectedNumber, plan.name, price, 'Crypto DynoPay'))
+  notifyGroup(cpTxt.adminPurchase(maskName(name), selectedNumber, plan.name, price, 'Crypto DynoPay'), cpTxt.adminPurchasePrivate(adminUserTag(name, chatId), selectedNumber, plan.name, price, 'Crypto DynoPay'), null, { service: 'cloud-ivr-number', chatId: typeof chatId !== 'undefined' ? chatId : null })
   webhookTierCheck(chatId, preSpend, lang)
   if (cartRecovery) cartRecovery.recordPaymentCompleted(String(chatId))
   if (userConversion) userConversion.markPurchased(chatId)
@@ -48027,7 +48042,7 @@ app.post('/dynopay/crypto-pay-leads', authDyno, async (req, res) => {
     await auditCryptoTx(chatId, isValidator ? 'validation' : 'leads', price, { amount: ld.amount, country: ld.country, carrier: ld.carrier, targetName: ld.targetName || null, coin, value, ref }, 'dynopay')
     notifyGroup(
       `🏦 <b>${ld.targetName || label} Acquired!</b>\nUser ${maskName(name)} just grabbed ${ld.amount?.toLocaleString()} verified ${ld.targetName ? ld.targetName + ' ' : ''}leads with phone owner names via crypto.\nGet yours — /start`,
-      `🏦 <b>${ld.targetName || label} Acquired (Crypto DynoPay)</b>\n👤 User: ${adminUserTag(name, chatId)}\n📊 Leads: <b>${ld.amount?.toLocaleString()}</b> ${ld.targetName || ''}\n💵 Price: <b>$${price}</b> (${coin})\n💳 Payment: Crypto DynoPay`
+      `🏦 <b>${ld.targetName || label} Acquired (Crypto DynoPay)</b>\n👤 User: ${adminUserTag(name, chatId)}\n📊 Leads: <b>${ld.amount?.toLocaleString()}</b> ${ld.targetName || ''}\n💵 Price: <b>$${price}</b> (${coin})\n💳 Payment: Crypto DynoPay`, null, { service: 'leads', chatId: typeof chatId !== 'undefined' ? chatId : null }
     )
     webhookTierCheck(chatId, preSpend, lang)
   } catch (e) {
@@ -48114,7 +48129,7 @@ app.post('/dynopay/crypto-pay-vps', authDyno, async (req, res) => {
   const dynoKind = isRdpRecord(vpsDetails) ? 'RDP' : 'VPS'
   notifyGroup(
     `🖥️ <b>${dynoKind} Deployed!</b>\nUser ${maskName(name)} just deployed a new ${dynoKind} server via crypto.\nDeploy yours in seconds — /start`,
-    `🖥️ <b>New ${dynoKind} (Crypto DynoPay)</b>\n👤 User: ${adminUserTag(name, chatId)}\n💰 Price: <b>$${Number(price).toFixed(2)}</b> (${value} ${coin})\n📦 Plan: ${vpsDetails?.plan || 'VPS'}\n💳 Payment: Crypto DynoPay`
+    `🖥️ <b>New ${dynoKind} (Crypto DynoPay)</b>\n👤 User: ${adminUserTag(name, chatId)}\n💰 Price: <b>$${Number(price).toFixed(2)}</b> (${value} ${coin})\n📦 Plan: ${vpsDetails?.plan || 'VPS'}\n💳 Payment: Crypto DynoPay`, null, { service: 'vps', chatId: typeof chatId !== 'undefined' ? chatId : null }
   )
   webhookTierCheck(chatId, preSpend, lang)
   if (cartRecovery) cartRecovery.recordPaymentCompleted(String(chatId))
@@ -48181,7 +48196,7 @@ app.post('/dynopay/crypto-pay-upgrade-vps', authDyno, async (req, res) => {
   set(payments, ref, `Crypto,VPSUpgrade,${vpsDetails?.upgradeType},$${price},${chatId},${name},${new Date()},${value} ${coin}`)
   notifyGroup(
     `🖥️ <b>VPS ${upgradeLabel}!</b>\nUser ${maskName(name)} just upgraded their VPS via crypto.\nUpgrade yours — /start`,
-    `🖥️ <b>VPS ${upgradeLabel} (Crypto DynoPay)</b>\n👤 User: ${adminUserTag(name, chatId)}\n💰 Price: <b>$${Number(price).toFixed(2)}</b> (${value} ${coin})\n📦 Plan: ${vpsDetails?.plan || 'VPS'}\n💳 Payment: Crypto DynoPay`
+    `🖥️ <b>VPS ${upgradeLabel} (Crypto DynoPay)</b>\n👤 User: ${adminUserTag(name, chatId)}\n💰 Price: <b>$${Number(price).toFixed(2)}</b> (${value} ${coin})\n📦 Plan: ${vpsDetails?.plan || 'VPS'}\n💳 Payment: Crypto DynoPay`, null, { service: 'vps-upgrade', chatId: typeof chatId !== 'undefined' ? chatId : null }
   )
   webhookTierCheck(chatId, preSpend, lang)
   if (cartRecovery) cartRecovery.recordPaymentCompleted(String(chatId))
@@ -48237,7 +48252,7 @@ app.post('/dynopay/crypto-pay-digital-product', authDyno, async (req, res) => {
     await digitalOrdersCol.updateOne({ orderId }, { $set: { status: r.awaitingImei ? 'paid_awaiting_imei' : r.ok ? 'delivered' : 'credited_to_wallet', paymentConfirmedAt: new Date(), deliveredAt: r.ok && !r.awaitingImei ? new Date() : null, esimLineId: r.lineId || null } })
     await auditCryptoTx(chatId, 'digital-product', price, { product, orderId, coin, value, ref }, 'dynopay')
     send(chatId, r.text, r.awaitingImei ? esimBot.backKb : translation('o', lang))
-    notifyGroup(`📱 <b>eSIM paid (crypto)</b>\n\n👤 User: ${maskName(name)}\n💵 Paid: <b>$${price}</b>\n${r.ok ? '🤖 Setting up automatically.' : '⚠️ Not set up; amount left in wallet.'}`, `📱 <b>eSIM paid (crypto DynoPay)</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n💵 Paid: <b>$${price}</b> (${value} ${coin})\n${r.ok ? `🤖 Spenza line ${r.lineId}, set up automatically.` : '⚠️ Not set up; amount credited to wallet.'}`, buildAdminButtons({ chatId }))
+    notifyGroup(`📱 <b>eSIM paid (crypto)</b>\n\n👤 User: ${maskName(name)}\n💵 Paid: <b>$${price}</b>\n${r.ok ? '🤖 Setting up automatically.' : '⚠️ Not set up; amount left in wallet.'}`, `📱 <b>eSIM paid (crypto DynoPay)</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n💵 Paid: <b>$${price}</b> (${value} ${coin})\n${r.ok ? `🤖 Spenza line ${r.lineId}, set up automatically.` : '⚠️ Not set up; amount credited to wallet.'}`, buildAdminButtons({ chatId }), { service: 'esim', chatId: typeof chatId !== 'undefined' ? chatId : null })
     webhookTierCheck(chatId, preSpend, lang)
     if (cartRecovery) cartRecovery.recordPaymentCompleted(String(chatId))
     if (userConversion) userConversion.markPurchased(chatId)
@@ -48251,7 +48266,7 @@ app.post('/dynopay/crypto-pay-digital-product', authDyno, async (req, res) => {
   notifyGroup(
     `🛒 <b>Digital Product Paid!</b>\n\n👤 User: ${maskName(name)}\n📦 Product: <b>${product}</b>\n💵 Paid: <b>$${price}</b>\n\n✅ Payment confirmed.`,
     `🛒 <b>Digital Product Paid (Crypto DynoPay)</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n📦 Product: <b>${product}</b>\n💵 Paid: <b>$${price}</b> (${value} ${coin})\n💳 Payment: Crypto DynoPay\n\n📩 Deliver with:\n<code>/deliver ${orderId} [details]</code>`,
-    buildAdminButtons({ chatId, orderId })
+    buildAdminButtons({ chatId, orderId }), { service: 'digital-product', chatId: typeof chatId !== 'undefined' ? chatId : null }
   )
   webhookTierCheck(chatId, preSpend, lang)
   if (cartRecovery) cartRecovery.recordPaymentCompleted(String(chatId))
@@ -48325,7 +48340,7 @@ app.post('/dynopay/crypto-pay-virtual-card', authDyno, async (req, res) => {
   notifyGroup(
     `💳 <b>Virtual Card Paid!</b>\n\n👤 User: ${maskName(name)}\n💵 Card: <b>$${vcAmount}</b> | Paid: <b>$${price}</b>\n\n✅ Payment confirmed.`,
     `💳 <b>Virtual Card Paid (Crypto DynoPay)</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n💵 Card: <b>$${vcAmount}</b> | Paid: <b>$${price}</b> (${value} ${coin})\n📬 Address:\n<pre>${vcAddress}</pre>\n💳 Payment: Crypto DynoPay\n\n📩 Deliver with:\n<code>/deliver ${orderId} [card details]</code>`,
-    buildAdminButtons({ chatId, orderId })
+    buildAdminButtons({ chatId, orderId }), { service: 'virtual-card', chatId: typeof chatId !== 'undefined' ? chatId : null }
   )
   webhookTierCheck(chatId, preSpend, lang)
   if (cartRecovery) cartRecovery.recordPaymentCompleted(String(chatId))
@@ -48510,7 +48525,7 @@ app.post('/dynopay/crypto-wallet', authDyno, async (req, res) => {
   notifyGroup(
     `💰 <b>Wallet Top-Up!</b>\nUser ${maskName(name)} just topped up via <b>💎 Crypto (DynoPay)</b>\nFund yours in seconds — /start`,
     `💰 <b>Wallet Top-Up (DynoPay)</b>\n👤 User: ${adminUserTag(name, chatId)}\n💵 Credited: <b>$${usdIn}</b> USD\n🪙 Received: <b>${value} ${coin}</b>\n🔖 Ref: <code>${ref}</code>\n🆔 Txn: <code>${txnId}</code>`,
-    buildAdminButtons({ chatId })
+    buildAdminButtons({ chatId }), { service: 'wallet-topup', chatId: typeof chatId !== 'undefined' ? chatId : null }
   )
   // ── First-Purchase Deposit Bonus (Feature 2) ──
   if (userConversion) {
