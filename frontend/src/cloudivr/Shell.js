@@ -1,3 +1,4 @@
+import { PaymentReturn } from './PaymentReturn';
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { ThemeRoot } from './theme';
 import { Navigate, Route, Routes, Link, useLocation } from 'react-router-dom';
@@ -211,6 +212,7 @@ export default function Shell() {
             <CrashProbe />
             <SectionTabs />
             <AutoCrumbs />
+            <PaymentReturn />
             <Routes>
               <Route index element={<Dashboard />} />
               <Route path="answer/:mode" element={<AnswerCalls />} />

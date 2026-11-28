@@ -1,5 +1,6 @@
+import { orderDest } from '../PaymentReturn';
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import QRCode from 'react-qr-code';
 import { Wallet as WalletIcon, Copy, Loader2, AlertTriangle, Info, Coins, Receipt, Plus, Check, Gift, CreditCard } from 'lucide-react';
@@ -173,6 +174,8 @@ function Tables({ data }) {
 // Back from Mollie's checkout: show the result (the backend re-checks the payment with Mollie).
 function MollieReturn({ ref_, onPaid }) {
   const { status, held, order } = useMollieStatus(ref_, onPaid, true);
+  const nav = useNavigate();
+  useEffect(() => { const to = order?.state === 'done' && orderDest(order.path, order.data); if (to) nav(to, { replace: true }); }, [order, nav]);
   return <div className="civr-card p-4 mb-4" data-testid="wallet-mollie-return"><MollieWaiting status={status} held={held} order={order} onRetry={() => document.querySelector('[data-testid="wallet-method-card"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' })} testid="wallet-mollie-return" newTab={false} />{status === 'paid' && <p className="text-xs text-[var(--c-muted)] mt-1">If you came here from another tab, you can close this one.</p>}</div>;
 }
 

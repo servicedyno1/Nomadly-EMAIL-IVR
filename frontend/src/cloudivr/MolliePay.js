@@ -4,6 +4,7 @@ import { CreditCard, Loader2, ExternalLink, CheckCircle2, XCircle } from 'lucide
 import { api, useApi, money, ApiError, holdNextOrder, captureNextOrder, cancelCapture } from './api';
 import { cp } from './paths';
 import { ErrorNote } from './ui';
+import { returnPage } from './PaymentReturn';
 
 const SYMBOL = { USD: '$', EUR: '€', GBP: '£', CAD: 'CA$', AUD: 'A$', CHF: 'CHF ', SEK: 'SEK ', NOK: 'NOK ', DKK: 'DKK ', PLN: 'PLN ', CZK: 'CZK ' };
 export const fmtCur = (cur, v) => `${SYMBOL[cur] || `${cur} `}${v}`;
@@ -95,12 +96,12 @@ export function MollieForm({ opts, amountUsd, sameTab, onStarted, onClose, getOr
   const usable = opts.currencies.filter(x => x.methods.some(m => m.id === mth));
   const c = usable.find(x => x.currency === cur) || usable[0] || opts.currencies[0];
   const card = mth === 'creditcard', name = all.find(m => m.id === mth)?.description || 'Mollie';
-  const back = `${window.location.origin}${cp('/app/wallet')}`;
   const go = async () => {
     setBusy(true); setErr(null);
     const tab = sameTab ? null : window.open('', '_blank');
     try {
       const order = await getOrder?.();
+      const back = order ? returnPage(order) : `${window.location.origin}${cp('/app/wallet')}`;
       const r = await api('/wallet/mollie/pay', { method: 'POST', body: { amountUsd, currency: c.currency, method: mth || null, returnUrl: back, ...(order ? { order } : {}) } });
       if (tab) { tab.location.href = r.checkoutUrl; onStarted?.(r); } else window.location.assign(r.checkoutUrl);
     } catch (e) { tab?.close(); setErr(e); } finally { setBusy(false); }
@@ -109,6 +110,7 @@ export function MollieForm({ opts, amountUsd, sameTab, onStarted, onClose, getOr
     setBusy(true); setErr(null);
     try {
       const order = await getOrder?.();
+      const back = order ? returnPage(order) : `${window.location.origin}${cp('/app/wallet')}`;
       const r = await api('/wallet/mollie/session', { method: 'POST', body: { amountUsd, currency: c.currency, returnUrl: back, ...(order ? { order } : {}) } });
       setSession(r); onStarted?.({ ...r, inApp: true });
     } catch (e) { setHosted(true); setErr(e); } finally { setBusy(false); }

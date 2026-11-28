@@ -50,7 +50,8 @@ export function WhatsNew() {
 
   // Once per account per release, for accounts that existed before it; never on top of a browser-phone call.
   useEffect(() => {
-    if (!account?.id || onCall || read(key) === RELEASE.id) return undefined;
+    // Never over an order the customer just paid for (back from the card page / order link).
+    if (!account?.id || onCall || read(key) === RELEASE.id || /[?&](mollie|order)=/.test(window.location.search)) return undefined;
     if (!account.createdAt || new Date(account.createdAt) >= new Date(RELEASE.since)) { write(key, RELEASE.id); return undefined; }
     const t = setTimeout(() => setOpen(true), 1200);
     return () => clearTimeout(t);

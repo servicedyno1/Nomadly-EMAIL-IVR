@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Plane, Search, Copy, Smartphone } from 'lucide-react';
 import { api, money, useApi } from '../api';
@@ -63,12 +64,16 @@ function Install({ o }) {
   );
 }
 
-function MyEsims({ orders, codes }) {
+function MyEsims({ orders, codes, focus }) {
+  const box = useRef(null);
+  useEffect(() => { if (focus) box.current?.querySelector(`[data-testid="travel-esim-order-${focus}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [focus, orders.length]);
   if (!orders.length) return null;
+  const f = orders.find(o => o.id === focus);
   return (
-    <div data-testid="travel-esim-orders"><Label>Your travel eSIMs</Label>
+    <div data-testid="travel-esim-orders" ref={box}><Label>Your travel eSIMs</Label>
+      {f && <p className={`text-sm mb-3 ${f.status === 'failed' ? 'text-[#fbbf24]' : 'text-[#34d399]'}`} role="status" data-testid="travel-esim-just-bought">{f.status === 'active' ? 'Payment received — your eSIM is ready. Install it below.' : f.status === 'failed' ? 'This order could not be completed and was refunded to your wallet.' : 'Payment received — preparing your eSIM. The QR code appears here by itself, usually within a minute.'}</p>}
       <div className="space-y-3">{orders.map(o => (
-        <div key={o.id} className="civr-card p-5" data-testid={`travel-esim-order-${o.id}`}>
+        <div key={o.id} className={`civr-card p-5 transition-shadow duration-300 ${o.id === focus ? 'ring-2 ring-[var(--c-accent)]' : ''}`} data-testid={`travel-esim-order-${o.id}`}>
           <div className="flex flex-wrap items-center gap-3"><span className="flex-1 min-w-0"><span className="font-semibold inline-flex items-center gap-2"><Flag code={o.code || codes[o.zone]} />{o.name}</span>{o.phoneNumber && <span className="block text-xs font-mono text-[var(--c-muted)]" data-no-translate data-testid={`travel-esim-phone-${o.id}`}>{`eSIM number ${o.phoneNumber}`}</span>}<span className="block text-xs text-[var(--c-muted)]" data-testid={`travel-esim-date-${o.id}`}>{`Bought ${new Date(o.createdAt).toLocaleDateString()} · valid ${o.days} days after you first connect`}{o.dryRun ? ' · preview order (not real)' : ''}</span></span><span className={`civr-pill ${o.status === 'active' ? 'civr-pill-ok' : o.status === 'failed' ? 'civr-pill-bad' : 'civr-pill-warn'}`} data-testid={`travel-esim-status-${o.id}`}>{o.status === 'active' ? 'Ready to install' : o.status === 'failed' ? 'Failed · refunded' : 'Preparing…'}</span><span className="font-mono">{money(o.price)}</span></div>
           {o.status === 'active' && <Install o={o} />}
         </div>
@@ -81,6 +86,14 @@ export default function TravelEsim() {
   const plans = useApi('/travel-esim/plans');
   const mine = useApi('/travel-esim/orders');
   const { refreshSummary } = useShell();
+  const [params] = useSearchParams();
+  const [focus, setFocus] = useState(params.get('order'));
+  useEffect(() => { const q = params.get('order'); if (q) setFocus(q); }, [params]);
+  const preparing = (mine.data?.orders || []).some(o => o.status === 'processing');
+  const reload = mine.reload;
+  // Keep checking while an eSIM is being prepared, so its QR code shows up without a refresh.
+  useEffect(() => { if (!preparing) return undefined; const t = setInterval(reload, 4000); return () => clearInterval(t); }, [preparing, reload]);
+  useEffect(() => { const on = () => reload(); window.addEventListener('civr:order-done', on); return () => window.removeEventListener('civr:order-done', on); }, [reload]);
   const [q, setQ] = useState('');
   const [zone, setZone] = useState(null);
   const [all, setAll] = useState(false);
@@ -91,12 +104,12 @@ export default function TravelEsim() {
   if (!plans.data) return plans.error ? <ErrorNote error={plans.error} onRetry={plans.reload} /> : <Spinner />;
   const buy = async () => {
     setBusy(true); setErr(null);
-    try { const d = await api('/travel-esim/orders', { method: 'POST', body: { offerId: pick.id } }); toast.success(d.status === 'active' ? 'Your eSIM is ready' : 'Order placed — preparing your eSIM'); track('travel_esim_paid', { zone: zone?.zone, gb: pick.gb, days: pick.days, price: pick.price }); setPick(null); setZone(null); mine.reload(); refreshSummary(); } catch (e) { setErr(e); } finally { setBusy(false); }
+    try { const d = await api('/travel-esim/orders', { method: 'POST', body: { offerId: pick.id } }); toast.success(d.status === 'active' ? 'Your eSIM is ready' : 'Order placed — preparing your eSIM'); setFocus(d.id); track('travel_esim_paid', { zone: zone?.zone, gb: pick.gb, days: pick.days, price: pick.price }); setPick(null); setZone(null); mine.reload(); refreshSummary(); } catch (e) { setErr(e); } finally { setBusy(false); }
   };
   return (
     <div className="space-y-8" data-testid="travel-esim-page">
       <PageHeader label="Phone numbers" title="Travel eSIM" sub={`Mobile data in ${plans.data.zones.length} countries. Buy before you fly, install with a QR code, and you're online when you land. Paid from your wallet.`} testid="travel-esim-header" />
-      <MyEsims orders={mine.data?.orders || []} codes={Object.fromEntries((plans.data?.zones || []).map(z => [z.zone, z.code]))} />
+      <MyEsims focus={focus} orders={mine.data?.orders || []} codes={Object.fromEntries((plans.data?.zones || []).map(z => [z.zone, z.code]))} />
       <div>
         <Label>Where are you going?</Label>
         <div className="relative max-w-md mb-4"><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--c-muted)]" /><input className="civr-input w-full !pl-9" placeholder="Search a country" value={q} onChange={e => { setQ(e.target.value); setZone(null); setPick(null); }} data-testid="travel-esim-search-input" /></div>

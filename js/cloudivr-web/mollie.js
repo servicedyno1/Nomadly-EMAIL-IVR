@@ -298,7 +298,7 @@ function createMollie(db, { log = console.log, push, notifyAdmin, getOffers, get
       if (!dep) return res.status(404).json({ error: 'not_found', message: 'Payment not found.' })
       const s = await sync(dep).catch(() => ({ status: dep.mollieStatus || 'open' }))
       const now = await deposits.findOne({ _id: dep._id }, { projection: { idHold: 1, order: 1, orderResult: 1 } })
-      const o = now?.order ? { state: now.orderResult?.state || 'pending', status: now.orderResult?.status || null, message: now.orderResult?.message || null, data: now.orderResult?.data ?? null } : null
+      const o = now?.order ? { path: now.order.path, state: now.orderResult?.state || 'pending', status: now.orderResult?.status || null, message: now.orderResult?.message || null, data: now.orderResult?.data ?? null } : null
       res.json({ ref: dep.ref, status: s.status, held: s.held ?? !!now?.idHold, order: o, amountUsd: dep.amountUsd, currency: dep.currency, amount: dep.amountCharged })
     }))
   }

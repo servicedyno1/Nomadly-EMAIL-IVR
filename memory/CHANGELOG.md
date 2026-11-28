@@ -4074,3 +4074,10 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - CloudIVR web invoices carry orderId (list shows "Order ORD-…"; admin invoice search by order ID).
 - WL: order-id.js + transaction-id.js in overlay (IDs on records); receipts/alerts on WL arrive with the next Save to GitHub (WL _index.js).
 - tests/test_order_id.js 14/0; restart_recovery 13/0; bulk_esim automation 12/0, bot_flow 24/0. Deployed main 45bf8f7 + WL; orderIds indexes created in prod; 0 orders yet.
+
+## 2026-11-28 21:58 UTC — CloudIVR web: land on the order after payment
+- RCA: card/bank (Mollie) checkouts always returned to /app/wallet?mollie=ref (MolliePay `back` hard-coded) — the order ran server-side but the customer was left on Wallet and had to find it. Travel eSIM page also never refreshed a "Preparing…" order or pointed to the new one.
+- New frontend/src/cloudivr/PaymentReturn.js: orderDest(path, data) maps the paid order (travel eSIM → /app/travel-esim?order=id, USA eSIM → /app/esim/:id, fax, BulkSMS, texting, numbers checkout → order/number page, /numbers/:phone/* → number page). returnPage(order) = that page; PaymentReturn banner (Shell, any page with ?mollie=) shows payment status then opens the order page + 'civr:order-done' event. Wallet's MollieReturn also forwards to the order page.
+- MolliePay returnUrl = order page when an order is attached (plain top-ups still return to Wallet). Backend /wallet/mollie/:ref returns order.path.
+- TravelEsim: focus + ring on the new order (after wallet pay or ?order=), status line "Payment received — your eSIM is ready. Install it below.", polls every 4 s while preparing, reloads on civr:order-done. WhatsNew popup never opens over ?mollie=/?order= returns.
+- Verified on preview (dry run): banner + highlight after wallet buy, deep link, payment-return banner on non-wallet page. Deployed main 216ee09.
