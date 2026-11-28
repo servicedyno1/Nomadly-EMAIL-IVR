@@ -16,10 +16,15 @@ const crypto = require('crypto')
 const COLLECTION = 'emailValidationJobs'
 let _db = null
 let _bot = null
+let _refund = null
+const STALE_MS = 5 * 60000
 
-function initEmailValidationService(db, bot) {
+function initEmailValidationService(db, bot, { refund } = {}) {
   _db = db
   _bot = bot
+  _refund = refund || null
+  // A job cut off by a restart/deploy (no heartbeat for 5 min) starts again from its saved list.
+  require('./active-slot').singletonInterval('email-validation-resume', () => resumeStuckJobs().catch(e => console.log(`[EmailValidation] resume: ${e.message}`)), STALE_MS)
   db.collection(COLLECTION).createIndex({ status: 1 }).catch(() => {})
   db.collection(COLLECTION).createIndex({ chatId: 1, status: 1 }).catch(() => {})
   db.collection(COLLECTION).createIndex({ createdAt: -1 }).catch(() => {})
@@ -30,7 +35,7 @@ function initEmailValidationService(db, bot) {
 // Job Management
 // ═══════════════════════════════════════
 
-async function createJob(chatId, emails, price, paymentMethod) {
+async function createJob(chatId, emails, price, paymentMethod, lang) {
   if (!_db) throw new Error('Service not initialized')
   const jobId = crypto.randomUUID()
   const job = {
@@ -39,6 +44,8 @@ async function createJob(chatId, emails, price, paymentMethod) {
     totalEmails: emails.length,
     price,
     paymentMethod,
+    emails,
+    lang: lang || null,
     status: 'processing',  // processing | completed | failed
     progress: 0,
     results: null,
@@ -78,7 +85,7 @@ async function failJob(jobId, error) {
 async function getJobHistory(chatId, limit = 10) {
   if (!_db) return []
   return _db.collection(COLLECTION)
-    .find({ chatId })
+    .find({ chatId }, { projection: { emails: 0 } })
     .sort({ createdAt: -1 })
     .limit(limit)
     .toArray()
@@ -158,12 +165,44 @@ function buildSummary(results) {
  * Sends progress updates and results to user via Telegram.
  */
 async function processValidationJob(chatId, emails, price, paymentMethod, lang) {
-  const jobId = await createJob(chatId, emails, price, paymentMethod)
+  const jobId = await createJob(chatId, emails, price, paymentMethod, lang)
+  return runJob({ jobId, chatId, emails, price, paymentMethod })
+}
+
+async function resumeStuckJobs() {
+  if (!_db) return
+  const col = _db.collection(COLLECTION)
+  const cut = new Date(Date.now() - STALE_MS)
+  for (const j of await col.find({ status: 'processing', updatedAt: { $lt: cut } }).limit(5).toArray()) {
+    const claim = await col.updateOne({ jobId: j.jobId, status: 'processing', updatedAt: { $lt: cut } }, { $set: { updatedAt: new Date() }, $inc: { resumes: 1 } })
+    if (!claim.modifiedCount) continue
+    if (!Array.isArray(j.emails) || !j.emails.length || (j.resumes || 0) >= 3) {
+      console.log(`[EmailValidation] Job ${j.jobId} could not be resumed — failing it`)
+      await failJob(j.jobId, 'interrupted')
+      await refundJob(j)
+      _bot?.sendMessage(j.chatId, `❌ <b>Validation Failed</b>\n\nYour email validation was interrupted and could not be finished.${paid(j) ? ` $${Number(j.price).toFixed(2)} was refunded to your wallet.` : ''} Please try again.`, { parse_mode: 'HTML' }).catch(() => {})
+      continue
+    }
+    console.log(`[EmailValidation] Resuming job ${j.jobId} (${j.emails.length} emails) after a restart`)
+    _bot?.sendMessage(j.chatId, `🔄 <b>Email validation resumed</b>\n\nOur server restarted while checking your list, so it is being checked again. You'll get your files when it's done.`, { parse_mode: 'HTML' }).catch(() => {})
+    runJob({ jobId: j.jobId, chatId: j.chatId, emails: j.emails, price: j.price, paymentMethod: j.paymentMethod, resumed: true }).catch(e => console.log(`[EmailValidation] resume ${j.jobId}: ${e.message}`))
+  }
+}
+
+const paid = (j) => Number(j.price) > 0 && j.paymentMethod !== 'free_trial'
+async function refundJob(j) {
+  if (!paid(j) || !_refund) return
+  const r = await _db.collection(COLLECTION).updateOne({ jobId: j.jobId, refunded: { $ne: true } }, { $set: { refunded: true } })
+  if (r.modifiedCount) await _refund(j.chatId, Number(j.price))
+}
+
+async function runJob({ jobId, chatId, emails, price, paymentMethod, resumed = false }) {
   let lastNotifiedPct = 0
+  const beat = setInterval(() => _db.collection(COLLECTION).updateOne({ jobId, status: 'processing' }, { $set: { updatedAt: new Date() } }).catch(() => {}), 60000)
 
   try {
     // Send start message
-    _bot?.sendMessage(chatId,
+    if (!resumed) _bot?.sendMessage(chatId,
       `⏳ <b>Email Validation Started</b>\n\n` +
       `📊 Emails: <b>${emails.length.toLocaleString()}</b>\n` +
       `🔄 Processing through 7 validation layers...\n\n` +
@@ -253,6 +292,7 @@ async function processValidationJob(chatId, emails, price, paymentMethod, lang) 
   } catch (err) {
     console.error(`[EmailValidation] Job ${jobId} failed:`, err.message)
     await failJob(jobId, err.message)
+    await refundJob({ jobId, chatId, price, paymentMethod }).catch(e => console.error(`[EmailValidation] refund ${jobId} failed:`, e.message))
     _bot?.sendMessage(chatId,
       `❌ <b>Validation Failed</b>\n\n` +
       `Error: ${err.message}\n\n` +
@@ -260,7 +300,7 @@ async function processValidationJob(chatId, emails, price, paymentMethod, lang) 
       { parse_mode: 'HTML' }
     ).catch(() => {})
     return { jobId, error: err.message }
-  }
+  } finally { clearInterval(beat) }
 }
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)) }
@@ -269,6 +309,7 @@ module.exports = {
   initEmailValidationService,
   processValidationJob,
   getJobHistory,
+  _resumeStuckJobs: resumeStuckJobs,
   
   parseEmailList,
   buildSummary,

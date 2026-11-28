@@ -72,6 +72,30 @@ function createTravelEsim({ db, h, walletOps, notify, notifyAdmin = () => {}, lo
     return d
   }
 
+  // Orders cut off mid-way (restart/deploy, or Bird slower than the buy request): finish them in the background.
+  async function sweep() {
+    const cut = new Date(Date.now() - 5 * 60000)
+    for (const d of await col.find({ status: 'processing', dryRun: { $ne: true }, createdAt: { $lt: new Date(Date.now() - 60000) } }).limit(20).toArray()) {
+      if (d.orderId) { await settle(d).catch(() => {}); continue }
+      if (d.createdAt > cut) continue
+      // Paid but the Bird order was never recorded: replay it with the same Idempotency-Key (no double order).
+      try {
+        const quote = (await bird('get', `/offers/${d.offerId}/checkout`)).one_time
+        const o = await bird('post', '/orders', { offer_id: d.offerId, offer_revision: quote.offer_revision, expected_price: quote.price }, { 'Idempotency-Key': d.idemKey, 'Content-Type': 'application/json' })
+        await col.updateOne({ _id: d._id, status: 'processing' }, { $set: { orderId: o.id } })
+        log(`[TravelESIM] recovered order ${d._id} → Bird ${o.id}`)
+      } catch (e) {
+        const why = e.response?.data?.error?.message || e.message
+        const r = await col.updateOne({ _id: d._id, status: 'processing', orderId: { $exists: false } }, { $set: { status: 'failed', failure: why } })
+        if (!r.modifiedCount) continue
+        await w.credit(d.chatId, d.price)
+        await db.collection('transactions').insertOne({ _id: `travel-esim-refund-${d._id}`, chatId: d.chatId, type: 'travel-esim-refund', amount: -d.price, currency: 'USD', status: 'completed', ref: d._id, createdAt: new Date() }).catch(() => {})
+        notify?.push(d.chatId, `Your ${d.name} travel eSIM couldn't be ordered. $${d.price} was refunded to your wallet.`, null, { kind: 'billing' }).catch(() => {})
+        notifyAdmin(`🚨 [TravelESIM] interrupted order ${d._id} could not be recovered (${why}) — ${d.chatId} refunded $${d.price}`)
+      }
+    }
+  }
+  require('../active-slot').singletonInterval('travel-esim-settle', () => sweep().catch(e => log(`[TravelESIM] sweep: ${e.message}`)), 2 * 60000)
   function routes(r) {
     r.get('/travel-esim/plans', h(async (req, res) => res.json({ zones: await catalog(), markup: MARKUP })))
     r.get('/travel-esim/orders', h(async (req, res) => {
@@ -117,7 +141,7 @@ function createTravelEsim({ db, h, walletOps, notify, notifyAdmin = () => {}, lo
       }
     }
   }
-  return { routes }
+  return { routes, _sweep: sweep }
 }
 
 module.exports = { createTravelEsim, catalog, sell }

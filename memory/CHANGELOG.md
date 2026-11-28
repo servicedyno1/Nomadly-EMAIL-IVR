@@ -4046,3 +4046,12 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - RCA: not a hang. singletonInterval used setInterval(ms) → first run only `ms` after boot. Deploys (workspace + GitHub) came every ~40–55 min today, so every hourly job (domain auto-renew, hosting selfheal/runcheck, 10DLC, toll-free, pending-order cleanup, growth nudges, api-addon) and 6-hourly job never fired for ~3 h.
 - Fix active-slot.js: jobs with interval >5 min get a 5-min catch-up check on the active slot — if the Redis heartbeat shows the last run is older than interval+1 min (and not running), run now (lock prevents duplicates).
 - Deployed main a0797d3 (19:09) + WL overlay. Verified: all 8 hourly jobs ran at ~19:15 on app-main-b; 6-hourly jobs will catch up when overdue. Redis tests 19/0.
+
+## 2026-11-28 20:10 UTC — Restart-safety audit (all services)
+- Already safe: Bulk IVR (call drain + dialer lease + in-flight leads re-dialed), BulkSMS (leader lock + new interrupted-send requeue), number orders (pending-orders queue), Spenza eSIM (poller/awaiting_funds), hosting/VPS provisioning (lease worker), scheduled texts (atomic claim + stale reclaim), SMS app campaigns (watchdog), hourly jobs (catch-up).
+- Fixed: email validation — paid jobs lived only in memory (restart = paid, no results) and failures never refunded despite "will be refunded" message (internal catch swallowed the error). Now list+lang saved on the job, 60 s heartbeat, singleton 'email-validation-resume' (5 min) re-runs stale jobs (max 3, else fail+refund), refund via init({refund}) with refunded flag (once). History excludes emails.
+- Fixed: travel eSIM — completion only polled 20 s during the buy request; sweep 'travel-esim-settle' (2 min) settles processing orders, replays paid orders with no Bird orderId (same Idempotency-Key) after 5 min, else refunds once + notifies.
+- email-blast queue → singletonInterval (no double send from both slots).
+- Deploy: old slot now gets ≥120 s (DRAIN_MIN_SECONDS) after the nginx flip to finish in-flight requests; it hands the bulk-dialer lease over first via new POST /internal/bulk-dialer/release (effective from the next deploy, old slots lack the route). /opt/nomadly/deploy.sh updated (backup .bak-grace).
+- New test js/tests/test_restart_recovery.js 13/0; bulkcall handover 9/0, auto_resume 6/0, bulk_esim automation 12/0.
+- Deployed main d599a8f + WL overlay (email-validation/email-blast/bulk-call). Verified old slot exited ~120 s after flip; all 4 healthy. WL refund wiring (_index.js) arrives with the next Save to GitHub sync.

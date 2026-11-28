@@ -100,7 +100,7 @@ async function initEmailBlast(db, bot) {
   }
 
   // Start queue processor (every 30 seconds)
-  _queueInterval = setInterval(processQueue, 30 * 1000);
+  _queueInterval = require('./active-slot').singletonInterval('email-blast-queue', processQueue, 30 * 1000);
 
   console.log('[EmailBlast] Service initialized — queue processor running every 30s');
 }
