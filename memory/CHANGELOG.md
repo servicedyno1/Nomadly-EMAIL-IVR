@@ -4027,3 +4027,11 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - Bird refusal RCA: 363 cause-34 (Bird SIP 500 "Q.850 cause=34") concentrated on South Carolina dests (843/803/864 = 185) during the 00:00–02:00 campaign; all 10 toll-free caller IDs verified on Bird, refusals evenly spread → Bird's route to SC carriers congested. Live sample 14:49–14:57: 100 calls, 2% 5xx, 53% answered.
 - New test js/tests/test_callengine_dest_causes.js (12/12). Adapter 17, failover 16, AI 14, bulkcall suites pass (rotation_shared 1 pre-existing fail).
 - Deployed: app-main 805c78a (workspace), WL ×3 via wl_redis_deploy.sh overlay (now includes callengine files). All healthy, birdOnly()=true verified in each release.
+
+## 2026-11-28 16:20 UTC — White-label number sales: MultiTEL → Retell / Infobip / 2Chat
+- WL envs (app-wl/voodoo/proshop, backups .bak-numsales): NUMBER_PROVIDERS=retell,infobip,2chat; copied RETELL_API_KEY, TWOCHAT_API_KEY, INFOBIP_SIP_TRUNK_ID, INFOBIP_SELL_COUNTRIES from main. MULTITEL creds kept so Voodoo's 1 active MultiTEL number keeps working until it expires.
+- Infobip (shared account): created calls configs smadav / voodooland / proshop + profiles/subscriptions <id>-prod-voice → each WL's SELF_URL/infobip/voice-webhook (all 3 answer 200).
+- infobip/index.js syncVoiceRouting (main, hourly): only re-points numbers on no config or a dev config — WL numbers stay on their brand config.
+- WL overlay (/opt/nomadly/wl_redis_overlay.tgz, backup .bak-numsales) now also ships cloudivr-web/calls.js + numbers.js (Retell/2Chat caller IDs + 2Chat web purchase).
+- Deployed main dd6e770 + 3 WLs; all healthy. Verified in live WL releases: retell/infobip/2chat selling=true, multitel false, Retell US search + 2Chat GB search return numbers.
+- Note: 2Chat "set the forward" admin tasks on WL go to the WL admin Telegram chat (differs from main's).

@@ -870,3 +870,4 @@ Per-minute/usage rates appear ONLY on /pricing (UsageRates). In-app and landing 
 - 2026-11-27: Railway bill RCA ($86.38 open invoice, PAST_DUE): Dynopay Redis live replica of price ticks (~320 GB/mo) → switched to 10-min key copy; Mongo cache capped on 4 DBs.
 - 2026-11-27 21:06: Mongo zlib compression on all bots + DR; Nameword DR dumps change-only. Bozzmail DB has no Railway deployment (user to decide).
 - 2026-11-28: Fixed call recording playback race (converter on SIP server), stopped redialing unreachable numbers, outbound calls Bird-only on all 4 bots.
+- 2026-11-28: White-label bots now sell numbers via Retell/Infobip/2Chat (MultiTEL sales off; existing MultiTEL number kept).
