@@ -182,6 +182,8 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms))
   const doneAlerts = alerts.filter(a => /Campaign completed/i.test(a))
   ok('admin alerted when campaign completes with stats', doneAlerts.length >= 1 && /sent.*failed/i.test(doneAlerts[0]) && doneAlerts[0].includes('cost $'))
 
+  ok('paid / started / completed alerts show the campaign ID', [paidAlerts[0], startAlerts[0], doneAlerts[0]].every(x => /🆔 <code>cp_[0-9a-f]+<\/code>/.test(x || '')))
+
   // ── Service lines keep sending during low credit (provider_credit) ──
   // Simulate low credit: set provider_credit pause
   await B.pause('provider_credit', 'Spenza balance low')

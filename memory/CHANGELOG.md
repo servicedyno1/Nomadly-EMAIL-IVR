@@ -4061,3 +4061,8 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - core.js: channel_campaign queued only if no version blocked, no blocked texts and sent/total ≥ CHANNEL_MIN_RATE (0.9). Covers Telegram + CloudIVR web (single choke point).
 - core.js linkSweep: customer now gets n_link_flagged (all brands incl. CloudIVR web inbox); i18n override block (lines ~789-793, en/fr/zh/hi/fa) adds "use a different, safe link in your next campaign". No refund (unchanged).
 - test_bulk_esim_linkcheck 29/0 (incl. web case); automation 12/0; bot_flow 24/0. Deployed main 5715d32 + WL overlay (core.js, i18n.js).
+
+## 2026-11-28 21:15 UTC — Campaign ID in BulkSMS admin alerts
+- @flmzv2 3rd campaign cp_f65cd8cfe26d / bk_bc0a17c9c0d1 (595 SMS, "$375.21 was issued via eTransfer") — PAID $59.50 from wallet 21:02 (usdOut 1150→1209.5, balance $88.60). Kept sending through deploys (207/595 at 21:12).
+- core.js admin alerts now carry the campaign ID: Booking paid / Campaign started / Campaign completed (🆔 <code>cp_…</code>), link-flagged, refund-unsent, running-behind, line-lost, malware-gate held notice ([cp_…]).
+- test_bulk_esim_engine: new check passes; 4 pre-existing failures (2,000/day allowance expectations) unchanged. linkcheck 29/0, automation 12/0, bot_flow 24/0, accounts 33/0. Deployed main 16ba624 + WL overlay.
