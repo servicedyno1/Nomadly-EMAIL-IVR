@@ -4041,3 +4041,8 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - Fix bulk-esim/core.js: claim sets processingAt; expireStale (every min) re-queues 'submitted' >10 min / 'processing' >10 min (history r:'send_interrupted'); Spenza Idempotency-Key = message id prevents double sends.
 - Deployed main e78371b + WL overlay (core.js). Live: 17:37:19 re-queued 1 → Spenza 409 (idempotent, already in progress) → failed → campaign completed 17:38:19, customer report + @Hostbay post msg 1657 (498/499 sent); unsent part refunded.
 - Tests: bulk_esim automation 12/0, accounts 33/0, bot_flow 24/0.
+
+## 2026-11-28 19:15 UTC — "[Jobs] reseller-domain-auto-renew looks stuck"
+- RCA: not a hang. singletonInterval used setInterval(ms) → first run only `ms` after boot. Deploys (workspace + GitHub) came every ~40–55 min today, so every hourly job (domain auto-renew, hosting selfheal/runcheck, 10DLC, toll-free, pending-order cleanup, growth nudges, api-addon) and 6-hourly job never fired for ~3 h.
+- Fix active-slot.js: jobs with interval >5 min get a 5-min catch-up check on the active slot — if the Redis heartbeat shows the last run is older than interval+1 min (and not running), run now (lock prevents duplicates).
+- Deployed main a0797d3 (19:09) + WL overlay. Verified: all 8 hourly jobs ran at ~19:15 on app-main-b; 6-hourly jobs will catch up when overdue. Redis tests 19/0.
