@@ -329,7 +329,10 @@ async function syncAccount(sims, account, c0) {
   for (const s of sims) {
     const msisdn = P.norm(s.phoneNumber || s.msisdn), iccid = s.iccid
     let e = await C('bsEsims').findOne({ iccid, status: { $ne: 'replaced' } })
-    if (!e) e = await C('bsEsims').findOne({ status: 'provisioning', iccid: null, account })
+    // Lines bought with a trackable order get their own SIM from provisionCheck; only untracked ones take the next new SIM.
+    if (!e) e = await C('bsEsims').findOne({ status: 'provisioning', iccid: null, account, providerRef: { $not: /^v3_/ } })
+    // A bought line is still waiting for its order's SIM: leave new SIMs to provisionCheck for now (no duplicate line).
+    if (!e && await C('bsEsims').findOne({ status: 'provisioning', iccid: null, account, providerRef: /^v3_/, createdAt: { $gt: new Date(Date.now() - DAY) } })) continue
     if (!e) { await addEsim({ iccid, msisdn, imsi: s.imsi || null, account, role: (await roleCount('tester')) < c0.testerEsims ? 'tester' : (await monitorCount()) < c0.monitorEsims ? 'monitor' : 'service' }); continue }
     const set = { iccid, providerEsimId: iccid, imsi: s.imsi || e.imsi || null, account, hasDevice: !!s.device?.imei }
     if (msisdn && msisdn !== e.msisdn) Object.assign(set, { msisdn, activationDate: new Date() })
@@ -485,6 +488,24 @@ async function healthCheck() {
   }
 }
 // A requested number (or purchase) that never arrives: alert after 2 h, retire and rebuy the same role after 24 h.
+// A bought line's own Spenza order decides it: failed order → the line fails now (no 24 h wait, it can't grab another SIM);
+// completed → it takes exactly the SIM that order produced.
+async function provisionCheck() {
+  if (P.dry()) return
+  for (const e of await C('bsEsims').find({ status: 'provisioning', iccid: null, providerRef: /^v3_/, createdAt: { $lt: new Date(Date.now() - 2 * MIN) } }).limit(10).toArray()) {
+    const t = await axios.get(`https://api.spenza.com/api/v3/transactions/${encodeURIComponent(e.providerRef)}`, { timeout: 15000 }).then(r => r.data?.data).catch(() => null)
+    const st = String(t?.status || '').toUpperCase()
+    if (st === 'FAILED') {
+      await setEsim(e._id, 'failed', { note: `Spenza order failed: ${String(t.message || t.error?.message || '').slice(0, 120)}` })
+      incident('provision_failed', { esimId: e._id, ref: e.providerRef })
+      alert(`❌ ${e._id} (${e.role}): Spenza's order failed (${e.providerRef}) — no line was created. Ask Spenza to refund it if it was billed.`)
+    } else if (st === 'COMPLETED' && t.result?.iccid && !(await C('bsEsims').findOne({ iccid: t.result.iccid, _id: { $ne: e._id } }))) {
+      const msisdn = t.result.mdn ? P.norm(t.result.mdn) : null
+      await C('bsEsims').updateOne({ _id: e._id }, { $set: { iccid: t.result.iccid, providerEsimId: t.result.iccid, ...(msisdn ? { msisdn, activationDate: new Date() } : {}) } })
+      if (msisdn) await setEsim(e._id, 'testing')
+    }
+  }
+}
 async function stuckLines(c) {
   for (const e of await C('bsEsims').find({ status: { $in: ['provisioning', 'purchasing'] }, updatedAt: { $lt: new Date(Date.now() - 2 * HOUR) } }).toArray()) {
     const age = Date.now() - new Date(e.updatedAt || e.createdAt).getTime()
@@ -1891,7 +1912,7 @@ function init({ db, log = console.log, notifyAdmin }) {
     ensureStatusWebhook().catch(e => log(`[BulkESIM] status webhook: ${e.message}`))
     setInterval(tick, 2000)
     every(2 * MIN, creditWatch, 'credit'); every(5 * MIN, syncInventory, 'sync'); every(MIN, async () => { await finishCampaigns(); await expireHolds(); const c = await cfg(); await checkTimeouts(c); await dlrWatch(); await volumeChecks(c); await warmBookings(c) }, 'campaigns')
-    every(10 * MIN, healthCheck, 'health'); every(5 * MIN, dailyTesterRenumber, 'testerRenumber'); every(2 * MIN, processLineQueue, 'lineQueue'); every(30 * MIN, autoscale, 'autoscale'); every(HOUR, async () => cancelDead(await cfg()), 'cancelDead'); every(10 * MIN, linkSweep, 'linkSweep')
+    every(10 * MIN, healthCheck, 'health'); every(2 * MIN, provisionCheck, 'provisionCheck'); every(5 * MIN, dailyTesterRenumber, 'testerRenumber'); every(2 * MIN, processLineQueue, 'lineQueue'); every(30 * MIN, autoscale, 'autoscale'); every(HOUR, async () => cancelDead(await cfg()), 'cancelDead'); every(10 * MIN, linkSweep, 'linkSweep')
     log(`[BulkESIM] engine ready (${P.dry() ? 'simulated provider' : 'live Spenza'}${url ? ', shared DB' : ''})`)
   })
 }
@@ -1899,4 +1920,4 @@ const db = () => S.db
 
 // Live (non-simulated) use needs the shared database so all bots use one pool and one Spenza rate limit.
 const configured = () => P.configured() && (P.dry() || !!process.env.BULK_ESIM_MONGO_URL)
-module.exports = { applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
+module.exports = { provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }

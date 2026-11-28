@@ -4081,3 +4081,10 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - MolliePay returnUrl = order page when an order is attached (plain top-ups still return to Wallet). Backend /wallet/mollie/:ref returns order.path.
 - TravelEsim: focus + ring on the new order (after wallet pay or ?order=), status line "Payment received — your eSIM is ready. Install it below.", polls every 4 s while preparing, reloads on civr:order-done. WhatsNew popup never opens over ?mollie=/?order= returns.
 - Verified on preview (dry run): banner + highlight after wallet buy, deep link, payment-return banner on non-wallet page. Deployed main 216ee09.
+
+## 2026-11-28 23:30 UTC — BulkSMS pool check + new-line matching fix
+- cp_b229cf46e55a (@flmzv2, 722) completed 23:11: 721 sent, 1 failed (Spenza 409 idempotent) → refund, n_done + channel post delivered. Progress notices 22:17/22:52/23:03.
+- Slowdown 22:24–22:50: 6 lines hit their ~400/day caps + Spenza credit pause 22:41–22:43 → autoscale bought 5 lines 22:39; only 1 line sending 22:50–23:11 (~20/min).
+- Bug: syncAccount gave each new SIM to the "first provisioning line" → records shifted (ESIM-0099's order SIM landed on 0097, 0101's on 0100, 0102's on 0101; 0102 stuck provisioning → phantom 24 h reorder). 2 of 5 Spenza orders FAILED ("eSIM and plan purchase failed") → their SIMs never activated (correctly retired, ask Spenza refund).
+- Fix core.js: provisionCheck (every 2 min) reads each provisioning line's own v3 order: FAILED → line failed now + admin alert; COMPLETED → takes exactly that order's ICCID/number. syncAccount fallback only for untracked lines; new SIMs wait while a tracked order is pending (no duplicate lines). Data fix: ESIM-0102 → failed (duplicate).
+- Pool now 9 healthy lines (0088–0101). Tests: automation 12/0, accounts 32/0, bot_flow 24/0, linkcheck 29/0, never_activated 5/0, number_sync 4/0, spenza_failures 16/0; autoscale 5 pre-existing failures. Deployed main 9becb46 + WL overlay.
