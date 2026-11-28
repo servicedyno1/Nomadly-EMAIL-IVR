@@ -4055,3 +4055,9 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - Deploy: old slot now gets ≥120 s (DRAIN_MIN_SECONDS) after the nginx flip to finish in-flight requests; it hands the bulk-dialer lease over first via new POST /internal/bulk-dialer/release (effective from the next deploy, old slots lack the route). /opt/nomadly/deploy.sh updated (backup .bak-grace).
 - New test js/tests/test_restart_recovery.js 13/0; bulkcall handover 9/0, auto_resume 6/0, bulk_esim automation 12/0.
 - Deployed main d599a8f + WL overlay (email-validation/email-blast/bulk-call). Verified old slot exited ~120 s after flip; all 4 healthy. WL refund wiring (_index.js) arrives with the next Save to GitHub sync.
+
+## 2026-11-28 21:00 UTC — BulkSMS: channel posts only for clean campaigns; link-flag notice to customer
+- Incident: @flmzv2 (Nomadly:7304424395) paid $50.50 (wallet, USDT top-ups) for 505 CRA-scam texts; Google flagged etnovrdm.cfd 3 min in → 436 stopped (no refund) → channel posted "69 of 505 (13.6%)". Not unpaid.
+- core.js: channel_campaign queued only if no version blocked, no blocked texts and sent/total ≥ CHANNEL_MIN_RATE (0.9). Covers Telegram + CloudIVR web (single choke point).
+- core.js linkSweep: customer now gets n_link_flagged (all brands incl. CloudIVR web inbox); i18n override block (lines ~789-793, en/fr/zh/hi/fa) adds "use a different, safe link in your next campaign". No refund (unchanged).
+- test_bulk_esim_linkcheck 29/0 (incl. web case); automation 12/0; bot_flow 24/0. Deployed main 5715d32 + WL overlay (core.js, i18n.js).

@@ -46,7 +46,8 @@ const nums = (n, from = 1000) => Array.from({ length: n }, (_, i) => `+1212555${
   const cp2 = await db.collection('bsCampaigns').findOne({ _id: cp._id })
   ok('sweep: version 2 blocked, its 250 queued texts stopped, version 1 keeps sending', JSON.stringify(cp2.blockedVersions) === '[1]' && (await M.countDocuments({ campaignId: cp._id, status: 'blocked' })) === 250 && (await M.countDocuments({ campaignId: cp._id, status: 'queued' })) === 250)
   ok('admin alert names customer, campaign, link and "no refund"', /Link flagged by Google in Nomadly:931/.test(since(n0)) && /b\.example\.com/.test(since(n0)) && /no refund/.test(since(n0)), since(n0))
-  ok('customer is NOT told about the flag (admin only)', !(await db.collection('bsNotify').findOne({ key: 'n_link_flagged', campaignId: cp._id })))
+  const lf = await db.collection('bsNotify').findOne({ key: 'n_link_flagged', campaignId: cp._id })
+ok('customer is told to change the link, no refund', lf && lf.args[2] === 250 && lf.args[3] === false && /different, safe link/.test(require('/app/js/bulk-esim/i18n.js').t('en', 'n_link_flagged', ...lf.args)))
   n0 = alerts.length; await B.linkSweep()
   ok('second sweep: no duplicate alert', !/Link flagged/.test(since(n0)))
   await M.updateMany({ campaignId: cp._id, status: 'queued' }, { $set: { status: 'sent' } }); await B.finishCampaigns()
@@ -55,6 +56,24 @@ const nums = (n, from = 1000) => Array.from({ length: n }, (_, i) => `+1212555${
   const done = await db.collection('bsNotify').findOne({ key: 'n_done', campaignId: cp._id })
   ok('customer gets the completion alert once nothing eligible is left (blocked counted as not sent, no refund)', done && done.args[1] === 250 && done.args[3] === 250 && !done.args[6], JSON.stringify(done?.args))
   ok('report counts blocked', (await B.report(cp._id)).blocked === 250)
+  ok('stopped campaign is NOT posted to the public channel', !(await db.collection('bsNotify').findOne({ type: 'channel_campaign', 'campaign.id': String(cp._id) })))
+  const cpOk = (await B.createCampaign(cid, { content: ['Deals at a.example.com'], contacts: nums(500, 4000), consent: true })).campaign
+  const bkOk = (await B.createBooking(cid, { campaignId: cpOk._id, now: true })).booking; await B.confirmBooking(bkOk._id, { method: 'wallet' })
+  await M.updateMany({ campaignId: cpOk._id, status: 'queued' }, { $set: { status: 'sent' } }); await M.updateOne({ campaignId: cpOk._id, status: 'sent' }, { $set: { status: 'failed' } })
+  await B.finishCampaigns()
+  ok('clean campaign is posted to the public channel', !!(await db.collection('bsNotify').findOne({ type: 'channel_campaign', 'campaign.id': String(cpOk._id) })))
+  // ---- CloudIVR web: same rules ----
+  process.env.BULK_ESIM_FAKE_FLAGGED = ''; U.clearCache()
+  const wcid = (await B.customer('CloudIVR', 'web77'))._id
+  const wcp = (await B.createCampaign(wcid, { content: ['Deals at c.example.com'], contacts: nums(500, 5000), consent: true })).campaign
+  const wbk = (await B.createBooking(wcid, { campaignId: wcp._id, now: true })).booking; await B.confirmBooking(wbk._id, { method: 'wallet' })
+  await M.updateMany({ campaignId: wcp._id, status: 'queued' }, { $set: { status: 'sent' } }, {}); await M.updateMany({ campaignId: wcp._id, to: { $gte: '+12125555100' } }, { $set: { status: 'queued' } })
+  process.env.BULK_ESIM_FAKE_FLAGGED = 'c.example.com'; U.clearCache(); await B.linkSweep()
+  const wlf = await db.collection('bsNotify').findOne({ key: 'n_link_flagged', campaignId: wcp._id })
+  ok('web customer told to change the link (web inbox notice)', wlf && wlf.brand === 'CloudIVR' && wlf.args[2] > 0, JSON.stringify(wlf?.args))
+  await B.finishCampaigns()
+  ok('stopped web campaign is NOT posted to the channel', (await db.collection('bsCampaigns').findOne({ _id: wcp._id })).status === 'completed' && !(await db.collection('bsNotify').findOne({ type: 'channel_campaign', 'campaign.id': String(wcp._id) })))
+  process.env.BULK_ESIM_FAKE_FLAGGED = 'b.example.com'; U.clearCache()
 
   // ---- all versions flagged → cannot book ----
   const cp3 = (await B.createCampaign(cid, { content: ['Deals at b.example.com'], contacts: nums(500, 3000), consent: true })).campaign
