@@ -3395,6 +3395,9 @@ function createCpanelRoutes(getCpanelCol, opts = {}) {
 
   // ─── Analytics ─────────────────────────────────────────
 
+  const logStats = require('./hosting-log-analytics')
+  const _logOpts = (req, domain, days) => ({ proxy: cpProxy, cpUser: req.cpUser, cpPass: req.cpPass, host: req.whmHost, domain, days })
+
   router.get('/analytics', ...auth, async (req, res) => {
     const days = parseInt(req.query.days) || 7
     const detailed = req.query.detailed !== 'false' // default to detailed
@@ -3405,7 +3408,7 @@ function createCpanelRoutes(getCpanelCol, opts = {}) {
       const qd = req.query.domain ? String(req.query.domain).trim().toLowerCase() : main
       if (!planDomains.includes(qd)) return res.status(404).json({ success: false, error: 'domain_not_associated', plan_domains: planDomains })
       const zone = await cfService.getZoneByName(qd)
-      if (!zone) return res.json({ success: false, error: 'Domain not in Cloudflare', domain: qd })
+      if (!zone) return res.json({ ...(await logStats.getLogAnalytics(_logOpts(req, qd, days))), domain: qd })
       
       if (detailed) {
         const analytics = await cfService.getDetailedZoneAnalytics(zone.id, days)
@@ -3433,7 +3436,7 @@ function createCpanelRoutes(getCpanelCol, opts = {}) {
       const qd = req.query.domain ? String(req.query.domain).trim().toLowerCase() : main
       if (!planDomains.includes(qd)) return res.status(404).json({ success: false, error: 'domain_not_associated' })
       const zone = await cfService.getZoneByName(qd)
-      if (!zone) return res.json({ success: false, error: 'Domain not in Cloudflare', domain: qd })
+      if (!zone) return res.json({ success: true, domain: qd, source: 'server_logs', visitors: await logStats.getLogRecentVisitors(_logOpts(req, qd)) })
       res.json({ success: true, domain: qd, visitors: await cfService.getRecentVisitors(zone.id, 30) })
     } catch (err) {
       log(`[Panel] Recent visitors error: ${err.message}`)
@@ -3456,7 +3459,12 @@ function createCpanelRoutes(getCpanelCol, opts = {}) {
       }
 
       const zone = await cfService.getZoneByName(qd).catch(() => null)
-      if (!zone) return res.json({ success: false, error: 'Domain not in Cloudflare', domain: qd, is_main: qd === main, plan_domains: planDomains })
+      if (!zone) {
+        const la = await logStats.getLogAnalytics(_logOpts(req, qd, 60)).catch(() => null)
+        if (!la?.success) return res.json({ success: false, error: 'no_logs_yet', domain: qd, is_main: qd === main, plan_domains: planDomains })
+        const from = la.timeseries.find(d => d.requests)?.date || null
+        return res.json({ success: true, domain: qd, is_main: qd === main, plan_domains: planDomains, source: 'server_logs', since: from, until: new Date().toISOString().slice(0, 10), total_visitors: la.totals.uniqueVisitors, total_page_views: la.totals.pageviews, total_requests: la.totals.requests, coverage_from: from, coverage_complete: false })
+      }
 
       // Linked date: account.createdAt for the main domain; an addon stored as an object
       // uses its own addedAt/createdAt, otherwise it inherits the account link date.

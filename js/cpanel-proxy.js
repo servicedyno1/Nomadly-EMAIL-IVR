@@ -1602,7 +1602,20 @@ async function uploadFileAsRoot(cpUser, dir, fileName, fileBuffer, whmHost) {
   }
 }
 
+// Raw download of a file in the account's home (e.g. logs/<domain>-Nov-2026.gz access-log archives) → Buffer.
+async function downloadFile(cpUser, cpPass, relPath, host = null, maxBytes = 25 * 1024 * 1024) {
+  const baseUrl = getBaseUrl(host)
+  const r = await axios.get(`${baseUrl}/download`, {
+    params: { skipencode: 1, file: `/home/${cpUser}/${String(relPath).replace(/^\/+/, '')}` },
+    auth: { username: cpUser, password: cpPass }, headers: _maybeAccessHeaders(baseUrl),
+    responseType: 'arraybuffer', timeout: 30000, maxContentLength: maxBytes, validateStatus: s => s < 500,
+  })
+  if (r.status !== 200) throw new Error(`download ${r.status}`)
+  return Buffer.from(r.data)
+}
+
 module.exports = {
+  downloadFile,
   uapi,
   uploadFile,
   // Files

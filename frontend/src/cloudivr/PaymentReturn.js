@@ -16,6 +16,17 @@ export function orderDest(path, data) {
   if (p.startsWith('/fax-numbers')) return cp('/app/fax');
   if (p.startsWith('/bulksms')) return cp('/app/bulk-sms');
   if (p.startsWith('/hosted-sms') || p.startsWith('/texting')) return cp('/app/texting');
+  const c = p.match(/^\/campaigns\/([^/]+)/);
+  if (c && c[1] !== 'estimate') return cp(`/app/campaigns/${c[1]}`);
+  if (p === '/campaigns') return cp(d.campaign?.id ? `/app/campaigns/${encodeURIComponent(d.campaign.id)}` : '/app/campaigns');
+  if (p.startsWith('/calls/quick')) return cp('/app/quick-call');
+  if (p.startsWith('/relay/calls')) return cp('/app/text-call');
+  if (p.startsWith('/messages')) return cp('/app/messages');
+  if (p.startsWith('/fax')) return cp('/app/fax');
+  if (p.startsWith('/leads') || p.startsWith('/lookup')) return cp('/app/lookup');
+  if (p.startsWith('/ai-agents')) return cp('/app/ai-agents');
+  const o = p.match(/^\/numbers\/orders\/([^/]+)/);
+  if (o) return cp(`/app/orders/${o[1]}`);
   if (p === '/numbers/checkout' || p === '/numbers/buy') {
     if (d.order?.id) return cp(`/app/orders/${encodeURIComponent(d.order.id)}`);
     const phone = d.number?.phoneNumber;

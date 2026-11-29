@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import LastVisitors from './LastVisitors';
+import VisitorMap from './VisitorMap';
 import { useAuth } from './AuthContext';
 import PanelEmptyState from './shared/PanelEmptyState';
 
@@ -61,14 +62,14 @@ export default function Analytics() {
       if (res.success) {
         setData(res);
       } else {
-        setError(res.error || 'Failed to load analytics');
+        setError(res.error === 'no_logs_yet' ? t('an.noLogsYet', 'No visits recorded for this domain yet — stats appear within 24 hours of the first visitors.') : (res.error || 'Failed to load analytics'));
       }
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
-  }, [api, days, selectedDomain]);
+  }, [api, days, selectedDomain, t]);
 
   useEffect(() => { fetchAnalytics(); }, [fetchAnalytics]);
 
@@ -124,6 +125,7 @@ export default function Analytics() {
       </div>
 
       {error && <div className="fm-error" data-testid="an-error">{error}</div>}
+      {data?.source === 'server_logs' && <div className="an-section" data-testid="an-source-note" style={{ fontSize: 13, opacity: 0.8 }}>{t('an.serverLogsNote', 'This domain uses its own DNS, so its stats come from our hosting server’s visit logs and refresh every 24 hours.')}{data.logsUpdatedAt ? ` ${t('an.lastUpdate', 'Last update')}: ${new Date(data.logsUpdatedAt).toLocaleString()}` : ''}</div>}
 
       {planDomains.length > 1 && (
         <div className="an-domain-select" data-testid="an-domain-select">
@@ -254,6 +256,8 @@ export default function Analytics() {
                 </div>
               </div>
             )}
+
+            {byCountry.length > 0 && <VisitorMap countries={byCountry} />}
 
             <LastVisitors domain={selectedDomain} />
 

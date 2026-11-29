@@ -4306,6 +4306,11 @@ const loadData = async () => {
   supportSessions = db.collection('supportSessions')
   leadRequests = db.collection('leadRequests')
   cpanelAccounts = db.collection('cpanelAccounts')
+  try {
+    const pd = process.env.PANEL_DOMAIN
+    const pBase = (pd ? (pd.startsWith('http') ? pd : `https://${pd}`) : `${process.env.SELF_URL_PROD?.replace('/api', '')}`).replace(/\/+$/, '').replace(/\/panel$/i, '')
+    require('./hosting-visitor-report').start({ getDb: () => db, log, panelUrl: `${pBase}/panel`, send: (id, text) => bot?.sendMessage(id, text, { parse_mode: 'HTML', disable_web_page_preview: true }), resolveLang: async id => (await get(state, id))?.userLanguage || 'en' })
+  } catch (e) { log(`[VisitorReport] start failed: ${e.message}`) }
   pendingBundles = db.collection('pendingBundles')
   // Defer-register Twilio bundle-status route ONLY after the collection is bound
   registerBundleStatusRoute()
@@ -17259,6 +17264,11 @@ All verified numbers generated during sourcing.`))
   }
 
   // 💳 My Plan / Billing — entry point
+  if (message === '/visitorreport_off' || message === '/visitorreport_on') {
+    const off = message.endsWith('_off')
+    const r = await cpanelAccounts.updateMany({ chatId: String(chatId), deleted: { $ne: true } }, { $set: { visitorReportOff: off } })
+    return send(chatId, r.matchedCount ? (off ? '🔕 Weekly visitor reports turned off. Send /visitorreport_on to turn them back on.' : '🔔 Weekly visitor reports are on — you get one every 7 days.') : 'You have no hosting plans yet.')
+  }
   if (message === user.hostPanelDemo) {
     const pd = process.env.PANEL_DOMAIN
     const base = (pd ? (pd.startsWith('http') ? pd : `https://${pd}`) : `${process.env.SELF_URL_PROD?.replace('/api', '')}`).replace(/\/+$/, '').replace(/\/panel$/i, '')

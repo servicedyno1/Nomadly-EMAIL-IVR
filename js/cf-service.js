@@ -1795,6 +1795,7 @@ module.exports = {
   getZoneVisitsRange,
   getDetailedZoneAnalytics,
   getRecentVisitors,
+  classifyUA,
   checkZoneNSStatus,
   // Anti-Bot
   getSecuritySettings,
