@@ -5,6 +5,8 @@ import { flagOf as flag, countryName } from './countryInfo';
 
 
 // "View last visitors": the latest human page views (24 h) for the selected domain — flag, country, IP, device, page, time.
+const NOISE = /(xmlrpc\.php|wp-login\.php|favicon\.ico|robots\.txt|sitemap[^/]*\.xml|\.env|wp-cron\.php|ads\.txt)$/i;
+
 export default function LastVisitors({ domain }) {
   const { t, i18n } = useTranslation();
   const { api } = useAuth();
@@ -14,7 +16,7 @@ export default function LastVisitors({ domain }) {
   const [err, setErr] = useState('');
   const load = async () => {
     setBusy(true); setErr('');
-    try { const r = await api(`/visitors/recent${domain ? `?domain=${encodeURIComponent(domain)}` : ''}`); if (r.success) { setRows(r.visitors || []); setSrc(r.source || ''); } else setErr(r.error || 'Failed'); } catch (e) { setErr(e.message); } finally { setBusy(false); }
+    try { const r = await api(`/visitors/recent${domain ? `?domain=${encodeURIComponent(domain)}` : ''}`); if (r.success) { setRows((r.visitors || []).filter(v => !NOISE.test(v.path || ''))); setSrc(r.source || ''); } else setErr(r.error || 'Failed'); } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   return (
     <div className="an-section" data-testid="an-last-visitors" style={{ gridColumn: "1 / -1" }}>
@@ -25,14 +27,15 @@ export default function LastVisitors({ domain }) {
       {err && <p className="an-error" data-testid="an-last-visitors-error">{err}</p>}
       {rows && !rows.length && <p style={{ opacity: 0.7 }} data-testid="an-last-visitors-empty">{t('an.noRecentVisitors', 'No visitors in the last 24 hours.')}</p>}
       {rows && rows.length > 0 && (
-        <div className="an-table" style={{ marginTop: 12 }}>
+        <div className="lv-list">
           {rows.map((v, i) => (
-            <div key={i} className="an-table-row" data-testid={`an-last-visitor-${i}`} style={{ gap: 12 }}>
-              <span className="an-table-name" style={{ minWidth: 170 }}><span aria-hidden="true" style={{ marginRight: 8 }}>{flag(v.country)}</span>{countryName(v.country, i18n.language, t)}</span>
-              <code style={{ minWidth: 130 }}>{v.ip}</code>
-              <span style={{ flex: 1, opacity: 0.8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={v.path}>{v.path}</span>
-              <span style={{ textTransform: 'capitalize', opacity: 0.7 }}>{v.device}{v.browser ? ` · ${v.browser}` : ''}</span>
-              <span className="an-table-val">{new Date(v.at).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' })}</span>
+            <div key={i} className="lv-row" data-testid={`an-last-visitor-${i}`}>
+              <span className="lv-flag" aria-hidden="true">{flag(v.country)}</span>
+              <div className="lv-main">
+                <div className="lv-top"><span className="lv-country">{countryName(v.country, i18n.language, t)}</span><span className="lv-time">{new Date(v.at).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' })}</span></div>
+                <div className="lv-sub"><span className="lv-path" title={v.path}>{v.path}</span><span className="lv-dev">{v.device}{v.browser ? ` · ${v.browser}` : ''}</span></div>
+                <code className="lv-ip">{v.ip}</code>
+              </div>
             </div>
           ))}
         </div>
