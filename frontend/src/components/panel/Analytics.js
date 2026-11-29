@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import LastVisitors from './LastVisitors';
 import VisitorMap from './VisitorMap';
+import { flagOf, countryName } from './countryInfo';
 import { useAuth } from './AuthContext';
 import PanelEmptyState from './shared/PanelEmptyState';
 
@@ -35,12 +36,6 @@ function useTruncateUA() {
 }
 
 // Country code → flag emoji + name in the panel language (Cloudflare gives ISO codes; T1 = Tor, XX = unknown).
-const flagOf = (cc) => (/^[A-Z]{2}$/.test(cc || '') && !['XX', 'T1'].includes(cc) ? String.fromCodePoint(...[...cc].map(ch => 127397 + ch.charCodeAt(0))) : '🌐');
-const countryName = (cc, lang) => {
-  if (cc === 'T1') return 'Tor network';
-  if (!cc || cc === 'XX') return 'Unknown';
-  try { return new Intl.DisplayNames([lang || 'en', 'en'], { type: 'region' }).of(cc) || cc; } catch (_) { return cc; }
-};
 
 export default function Analytics() {
   const { t, i18n } = useTranslation();
@@ -273,7 +268,7 @@ export default function Analytics() {
                     const share = countryTotal ? Math.round((v / countryTotal) * 1000) / 10 : 0;
                     return (
                       <div key={c.country || i} className="an-table-row" data-testid={`an-country-${i}`}>
-                        <span className="an-table-name" title={c.country}><span aria-hidden="true" style={{ marginRight: 8, fontSize: '1.15em' }}>{flagOf(c.country)}</span><span data-testid={`an-country-${i}-name`}>{countryName(c.country, i18n.language)}</span></span>
+                        <span className="an-table-name" title={c.country}><span aria-hidden="true" style={{ marginRight: 8, fontSize: '1.15em' }}>{flagOf(c.country)}</span><span data-testid={`an-country-${i}-name`}>{countryName(c.country, i18n.language, t)}</span></span>
                         <div className="an-table-bar-wrap">
                           <div className="an-table-bar" style={{ width: `${pct}%`, background: '#a78bfa' }} />
                         </div>

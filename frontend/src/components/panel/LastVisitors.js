@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from './AuthContext';
+import { flagOf as flag, countryName } from './countryInfo';
 
-const flag = (cc) => (/^[A-Z]{2}$/.test(cc || '') && !['XX', 'T1'].includes(cc) ? String.fromCodePoint(...[...cc].map(ch => 127397 + ch.charCodeAt(0))) : '🌐');
-const name = (cc, lang) => { if (!cc || cc === 'XX') return 'Unknown'; if (cc === 'T1') return 'Tor'; try { return new Intl.DisplayNames([lang || 'en', 'en'], { type: 'region' }).of(cc); } catch (_) { return cc; } };
 
 // "View last visitors": the latest human page views (24 h) for the selected domain — flag, country, IP, device, page, time.
 export default function LastVisitors({ domain }) {
@@ -29,7 +28,7 @@ export default function LastVisitors({ domain }) {
         <div className="an-table" style={{ marginTop: 12 }}>
           {rows.map((v, i) => (
             <div key={i} className="an-table-row" data-testid={`an-last-visitor-${i}`} style={{ gap: 12 }}>
-              <span className="an-table-name" style={{ minWidth: 170 }}><span aria-hidden="true" style={{ marginRight: 8 }}>{flag(v.country)}</span>{name(v.country, i18n.language)}</span>
+              <span className="an-table-name" style={{ minWidth: 170 }}><span aria-hidden="true" style={{ marginRight: 8 }}>{flag(v.country)}</span>{countryName(v.country, i18n.language, t)}</span>
               <code style={{ minWidth: 130 }}>{v.ip}</code>
               <span style={{ flex: 1, opacity: 0.8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={v.path}>{v.path}</span>
               <span style={{ textTransform: 'capitalize', opacity: 0.7 }}>{v.device}{v.browser ? ` · ${v.browser}` : ''}</span>

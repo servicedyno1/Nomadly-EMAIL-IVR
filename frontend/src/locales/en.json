@@ -727,7 +727,22 @@
     "chartBarTitle": "{{label}}: {{visitors}} visitors, {{requests}} req",
     "emptyUA": "(empty)",
     "visitorsShort": "visitors",
-    "requestsShort": "requests"
+    "requestsShort": "requests",
+    "visitorMap": "Visitor map",
+    "mapHint": "Hover a country to see its visitors",
+    "fewer": "Fewer",
+    "more": "More",
+    "lastVisitors": "Last visitors",
+    "refresh": "Refresh",
+    "viewLastVisitors": "View last visitors",
+    "noRecentVisitors": "No visitors in the last 24 hours.",
+    "lastVisitorsNote": "Real people only (bots filtered out), last 24 hours. Visitor totals refresh daily.",
+    "lastVisitorsLogsNote": "Real people only (bots filtered out), from the latest 24 hours of server logs. Logs update about once a day.",
+    "noLogsYet": "No visits recorded for this domain yet — stats appear within 24 hours of the first visitors.",
+    "serverLogsNote": "This domain uses its own DNS, so its stats come from our hosting server’s visit logs and refresh every 24 hours.",
+    "lastUpdate": "Last update",
+    "unknownCountry": "Unknown",
+    "torNetwork": "Tor network"
   },
   "geo": {
     "title": "Geo Settings",

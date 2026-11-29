@@ -18,7 +18,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { c ? pass++ : fail++; console.log(
   const r = await vr.runOnce({ db, send: async (id, t) => sent.push({ id, t }), resolveLang: async () => 'en', panelUrl: 'https://p/panel', log: () => {} })
   ok(sent.length === 1 && sent[0].id === '111', 'only the due, opted-in Telegram plan gets a report')
   ok(/a\.com/.test(sent[0].t) && /b\.com/.test(sent[0].t) && !/nocf/.test(sent[0].t), 'report covers every Cloudflare domain on the plan')
-  ok(/🇺🇸 US  75%/.test(sent[0].t) && /120 visitors/.test(sent[0].t), 'visitor total and country share with flags')
+  ok(/🇺🇸 United States  75%/.test(sent[0].t) && /120 visitors/.test(sent[0].t), 'visitor total and country share with flags')
   const r2 = await vr.runOnce({ db, send: async (id, t) => sent.push({ id, t }), resolveLang: async () => 'en', log: () => {} })
   ok(sent.length === 1 && r2.checked === 0, 'no second report inside 7 days')
   ok((await col.findOne({ chatId: 'web_x' })).visitorReportAt, 'non-Telegram plan is skipped but marked')

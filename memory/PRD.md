@@ -886,3 +886,4 @@ Per-minute/usage rates appear ONLY on /pricing (UsageRates). In-app and landing 
 - WL rollout: /opt/nomadly/wlh/wl_hostpanel_deploy.sh (live WL tree + hostpanel_overlay.tgz + patch_index.py for WL _index.js); backend files also in wl_redis_overlay.tgz. Deployed app-wl, app-voodoo, app-proshop.
 - Tests: test_visitor_report 6/0, test_hosting_log_analytics 10/0; testing iteration_330
 - Open: map/table country-name mismatch, Last-visitors IP font size, demo Gold-plan banner inconsistencies, fr/zh/hi strings for new an.* keys, WL email-form CSS fix (WL App.css differs)
+- 2026-11-29 (3): one country-name source (countryInfo.js, panel language) for map/table/last visitors; an.* strings in en/fr/zh/hi; weekly report shows localized country names + localized opt-out line. Deployed main + 3 WL.
