@@ -324,7 +324,8 @@
       "expAutoOff": "Le renouvellement auto est désactivé. Renouvelez maintenant pour garder votre site en ligne.",
       "expExpiredBody": "Renouvelez maintenant pour garder votre site en ligne et vos fichiers en sécurité.",
       "expRenewNow": "Renouveler"
-    }
+    },
+    "more": "Plus"
   },
   "domains": {
     "title": "Vos domaines",
@@ -828,7 +829,12 @@
     "serverLogsNote": "Ce domaine utilise son propre DNS : ses statistiques proviennent des journaux de visites de notre serveur et sont mises à jour toutes les 24 heures.",
     "lastUpdate": "Dernière mise à jour",
     "unknownCountry": "Inconnu",
-    "torNetwork": "Réseau Tor"
+    "torNetwork": "Réseau Tor",
+    "topCountries": "Principaux pays",
+    "otherCountries": "Autres pays",
+    "simplePeriod": "Uniquement de vraies personnes · {{count}} derniers jours",
+    "showDetails": "Afficher les stats détaillées (requêtes, robots, pages, appareils)",
+    "hideDetails": "Masquer les stats détaillées"
   },
   "acct": {
     "cancelDoneTitle": "Plan d'hébergement annulé",

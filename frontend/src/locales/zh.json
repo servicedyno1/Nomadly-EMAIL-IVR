@@ -324,7 +324,8 @@
       "expAutoOff": "自动续费已关闭。请立即续费，保持网站在线。",
       "expExpiredBody": "请立即续费，保持网站在线并确保文件安全。",
       "expRenewNow": "立即续费"
-    }
+    },
+    "more": "更多"
   },
   "domains": {
     "title": "您的域名",
@@ -828,7 +829,12 @@
     "serverLogsNote": "此域名使用自己的 DNS，因此统计数据来自我们托管服务器的访问日志，每 24 小时更新一次。",
     "lastUpdate": "最近更新",
     "unknownCountry": "未知",
-    "torNetwork": "Tor 网络"
+    "torNetwork": "Tor 网络",
+    "topCountries": "主要国家",
+    "otherCountries": "其他国家",
+    "simplePeriod": "仅真实访客 · 最近 {{count}} 天",
+    "showDetails": "显示详细统计（请求、机器人、页面、设备）",
+    "hideDetails": "隐藏详细统计"
   },
   "acct": {
     "cancelDoneTitle": "托管计划已取消",

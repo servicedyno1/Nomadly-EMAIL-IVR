@@ -18,6 +18,7 @@ import FlaggedDomainBanner from '../components/panel/FlaggedDomainBanner';
 import LanguageSwitcher from '../components/LanguageSwitcher';
 import useTheme from '../components/panel/useTheme';
 import { useBrand, BrandMark } from '../hooks/useBrand';
+import '../components/panel/panel-simple-mobile.css';
 
 const TABS = [
   { id: 'overview', i18nKey: 'overview', icon: 'home' },
@@ -174,7 +175,41 @@ export default function PanelDashboard() {
         {activeTab === 'analytics' && <Analytics />}
         {activeTab === 'account' && <AccountSettings />}
       </main>
+      <MobileTabBar active={activeTab} onPick={setActiveTab} isGold={user?.isGold} t={t} />
     </div>
+  );
+}
+
+const BAR = ['overview', 'files', 'analytics', 'domains'];
+
+// Phones: 4 main tabs on a bottom bar + "More" sheet with the rest (same pattern as CloudIVR web).
+function MobileTabBar({ active, onPick, isGold, t }) {
+  const [open, setOpen] = useState(false);
+  const more = TABS.filter(x => !BAR.includes(x.id));
+  const pick = (id) => { setOpen(false); onPick(id); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  return (
+    <>
+      {open && <button type="button" className="panel-more-backdrop" aria-label="Close menu" onClick={() => setOpen(false)} data-testid="panel-more-backdrop" />}
+      {open && (
+        <div className="panel-more-sheet" role="menu" data-testid="panel-more-sheet">
+          {more.map(x => (
+            <button key={x.id} type="button" role="menuitem" className={`panel-more-item ${active === x.id ? 'panel-more-item--active' : ''}`} onClick={() => pick(x.id)} data-testid={`panel-more-${x.id}`}>
+              <TabIcon name={x.icon} />{t(`dashboard.tabs.${x.i18nKey}`)}{x.id === 'geo' && !isGold ? ' 🔒' : ''}
+            </button>
+          ))}
+        </div>
+      )}
+      <nav className="panel-bottom-nav" data-testid="panel-bottom-nav">
+        {BAR.map(id => { const x = TABS.find(y => y.id === id); return (
+          <button key={id} type="button" className={`panel-bnav-btn ${active === id && !open ? 'panel-bnav-btn--active' : ''}`} onClick={() => pick(id)} data-testid={`panel-bnav-${id}`}>
+            <TabIcon name={x.icon} /><span>{t(`dashboard.tabs.${x.i18nKey}`)}</span>
+          </button>
+        ); })}
+        <button type="button" className={`panel-bnav-btn ${open || !BAR.includes(active) ? 'panel-bnav-btn--active' : ''}`} onClick={() => setOpen(o => !o)} aria-expanded={open} data-testid="panel-bnav-more">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg><span>{t('dashboard.more', 'More')}</span>
+        </button>
+      </nav>
+    </>
   );
 }
 

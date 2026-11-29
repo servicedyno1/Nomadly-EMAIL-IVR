@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import LastVisitors from './LastVisitors';
+import SimpleVisitors from './SimpleVisitors';
 import VisitorMap from './VisitorMap';
 import { flagOf, countryName } from './countryInfo';
 import { useAuth } from './AuthContext';
@@ -48,6 +48,7 @@ export default function Analytics() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [days, setDays] = useState(7);
+  const [showMore, setShowMore] = useState(false);
 
   const fetchAnalytics = useCallback(async () => {
     setLoading(true);
@@ -141,7 +142,7 @@ export default function Analytics() {
         </div>
       )}
 
-      {lifetime && lifetime.success && lifetime.total_visitors != null && (
+      {showMore && lifetime && lifetime.success && lifetime.total_visitors != null && (
         <div className="an-lifetime" data-testid="an-lifetime">
           <div className="an-lifetime-icon" aria-hidden="true">
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4-4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
@@ -174,6 +175,11 @@ export default function Analytics() {
         />
       ) : (
         <>
+          <SimpleVisitors totals={totals} byCountry={byCountry} domain={selectedDomain} days={days} />
+          <button type="button" className="sv-more-btn" onClick={() => setShowMore(v => !v)} aria-expanded={showMore} data-testid="an-toggle-details">
+            {showMore ? t('an.hideDetails', 'Hide detailed stats') : t('an.showDetails', 'Show detailed stats (requests, bots, pages, devices)')}
+          </button>
+          {showMore && (<>
           {/* Stats Cards */}
           <div className="an-cards" data-testid="an-cards">
             <StatCard icon="visitors" value={formatNum(totals.uniqueVisitors)} label={t('an.uniqueVisitors')} testId="an-visitors" />
@@ -253,8 +259,6 @@ export default function Analytics() {
             )}
 
             {byCountry.length > 0 && <VisitorMap countries={byCountry} />}
-
-            <LastVisitors domain={selectedDomain} />
 
             {/* Country Breakdown */}
             {byCountry.length > 0 && (
@@ -379,6 +383,7 @@ export default function Analytics() {
               <span className="an-extra-value">{formatNum(totals.pageviews)}</span>
             </div>
           )}
+        </>)}
         </>
       )}
     </div>
