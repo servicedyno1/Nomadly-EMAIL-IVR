@@ -79,6 +79,11 @@ ALWAYS_CARRY = [
     'js/cloudivr-web/webrtc-config.js',
     'js/cloudivr-web/trycall.js',
     'frontend/src/cloudivr/sipClient.js',
+    # CloudIVR web fixes WhiteLabel must always run (Retell/2Chat outbound + surcharge, single-slot daily offer);
+    # WhiteLabel has no brand edits in these, so main's copy is carried verbatim.
+    'js/cloudivr-web/extras.js',
+    'js/cloudivr-web/calls.js',
+    'js/cloudivr-web/numbers.js',
 ]
 # WhiteLabel's own variant of a web file lives on main at ops/whitelabel-overrides/<path> and is written to <path>.
 OVERRIDE_DIR = 'ops/whitelabel-overrides/'

@@ -181,6 +181,8 @@ function _publicNumber(n, numbers) {
   return {
     phoneNumber: n.phoneNumber, country: n.country, countryName: n.countryName, type: n.type,
     plan: n.plan, planName: plan.name || n.plan, planPrice: n.planPrice, status: n.status, autoRenew: n.autoRenew !== false,
+    assigning: n.status === 'provisioning' && require('../infobip/requests').isSearched(n.phoneNumber),
+    companyDetails: n.companyDetails?.needs?.length ? { needs: n.companyDetails.needs, localOnly: !!n.companyDetails.localOnly } : null,
     registration: n.registration ? { status: n.registration.status, documentsSent: !!n.registration.documentsSent, needsDetails: n.registration.status === 'needs_details', ...(n.registration.status === 'needs_details' ? { level: n.registration.level || 0, refundBy: new Date(new Date(n.registration.since).getTime() + 14 * 864e5).toISOString() } : {}) } : null,
     renewalPrice: lifecycle.renewalPrice(n), holdUntil: lifecycle.onHold(n) ? n._holdUntil : null, suspendReason: lifecycle.onHold(n) ? n._suspendReason || null : null,
     purchaseDate: n.purchaseDate, expiresAt: n.expiresAt, isSubNumber: !!n.isSubNumber, parentNumber: n.parentNumber || null, dryRun: !!n.dryRun,
@@ -496,9 +498,9 @@ function routes(router, deps) {
     phoneNumber: n.phone_number,
     region: (n.region_information || []).map(r => r.region_name).filter(Boolean).join(', '),
     capabilities: { ...(n._capabilities || { voice: true, sms: false, fax: false }), ...(n._signalwire ? { fax: false } : {}) },
-    surcharge: ['infobip', 'multitel', 'retell'].includes(n._provider) ? require('../number-addons').get(country, type) : round2(numberSurcharge(country, type, n)),
+    surcharge: ['infobip', 'multitel', 'retell', '2chat'].includes(n._provider) ? require('../number-addons').get(country, type) : round2(numberSurcharge(country, type, n)),
     provider: n._provider || null,
-    ...(n._assigned ? { assigned: true } : {}),
+    ...(n._assigned ? { assigned: true } : {}), ...(n._onRequest ? { onRequest: true } : {}),
     ...(texting.offerOf(country, type) ? { extraPrice: texting.offerOf(country, type).extraPrice, textPrice: texting.offerOf(country, type).textPrice } : {}),
     cost: { monthly: parseFloat(n.cost_information?.monthly_cost) || 0, upfront: parseFloat(n.cost_information?.upfront_cost) || 0 },
   })).map(r => ({ ...r, planAddons: Object.fromEntries(Object.keys(phoneConfig.plans).map(k => [k, phoneConfig.planAddon(k, country, type, r.surcharge)])) }))
@@ -526,7 +528,8 @@ function routes(router, deps) {
     const verification = own || offer ? { required: false } : await verificationInfo(country, type, `${c.flag} ${c.name}`)
     if (verification.error) return bad(res, 424, 'lookup_failed', verification.error)
     if (verification.required && !verification.supported) return bad(res, 400, 'unsupported', `${c.name} ${TYPE_NAMES[type] || type} numbers can't be ordered online right now. Pick another country or type.`)
-    const found = await unheld((await hot.get(searchArgs(country, type, areaCode, req.query.texting === '1'))).list.filter(stillOffered))
+    // "Assigned after order" countries: a fresh per-buyer placeholder each search (never cached / shared).
+    const found = own === 'ibreq' ? require('../infobip/requests').searchNumbers(country, type) : await unheld((await hot.get(searchArgs(country, type, areaCode, req.query.texting === '1'))).list.filter(stillOffered))
     if (own === 'multitel' && !found.length && require('../multitel').isBlocked()) return bad(res, 503, 'provider_unavailable', 'Numbers in this country are temporarily unavailable. Please try again later.')
     if (own && !found.length) return res.json({ numbers: [], fallback: null, unavailable: true, message: `No ${c.name} ${TYPE_NAMES[type] || type} numbers can be picked online right now. Try another type, or message support and we'll order one for you.` })
     const results = toResults(found, country, type)
@@ -540,7 +543,7 @@ function routes(router, deps) {
   // What the line can really do: calls in, calls out (needs the number linked on Bird), texts, fax.
   const withCapacity = async (n) => {
     const c = n.capabilities || {}, bird = require('../bird')
-    const out = c.voice !== false && ['multitel', 'infobip', 'retell'].includes(n.provider) && n.status === 'active' && !n.dryRun && bird.enabled() ? await bird.presentable(n.phoneNumber).catch(() => false) : null
+    const out = c.voice !== false && ['multitel', 'infobip', 'retell', '2chat'].includes(n.provider) && n.status === 'active' && !n.dryRun && bird.enabled() ? await bird.presentable(n.phoneNumber).catch(() => false) : null
     return { ...publicNumber(n, n._all), setup: await setupStatus.of(db, n), capacity: { callsIn: c.voice !== false, callsOut: c.voice === false ? false : out === null ? c.voice !== false : out ? true : 'pending', texts: !!c.sms && n.features?.sms === true, fax: !!c.fax } }
   }
   router.get('/numbers', h(async (req, res) => { const all = await myNumbers(req.webChatId); res.json({ numbers: await Promise.all(all.map(n => withCapacity({ ...n, _all: all }))) }) }))
@@ -561,7 +564,7 @@ function routes(router, deps) {
   const extraPriceOf = (country, type) => texting.offerOf(country, type)?.extraPrice ?? phoneConfig.SUB_NUMBER_BASE_PRICE
   const searchSimilar = async (country, type, areaCode) => (await unheld(await telnyxApi.searchNumbers(country, type, areaCode, 6))).map(n => ({
     phoneNumber: n.phone_number, capabilities: n._capabilities || { voice: true, sms: false, fax: false },
-    surcharge: ['infobip', 'multitel', 'retell'].includes(n._provider) ? require('../number-addons').get(country, type) : round2(numberSurcharge(country, type, n)), cost: { monthly: parseFloat(n.cost_information?.monthly_cost) || 0, upfront: parseFloat(n.cost_information?.upfront_cost) || 0 },
+    surcharge: ['infobip', 'multitel', 'retell', '2chat'].includes(n._provider) ? require('../number-addons').get(country, type) : round2(numberSurcharge(country, type, n)), cost: { monthly: parseFloat(n.cost_information?.monthly_cost) || 0, upfront: parseFloat(n.cost_information?.upfront_cost) || 0 },
   }))
 
   // Account currently holding this number (anyone, including the buyer), or null.
@@ -659,7 +662,8 @@ function routes(router, deps) {
       if (order._retriedNumber) selected = order._retriedNumber
       const viaMultitel = order._provider === 'multitel' || String(order.id || '').startsWith('mt:')
       const viaRetell = order._provider === 'retell' || String(order.id || '').startsWith('rt:')
-      const viaInfobip = viaMultitel || viaRetell || order._provider === 'infobip' || String(order.id || '').startsWith('ib:') // own routing, no Telnyx steps
+      const via2chat = order._provider === '2chat' || String(order.id || '').startsWith('tc:')
+      const viaInfobip = viaMultitel || viaRetell || via2chat || order._provider === 'infobip' || String(order.id || '').startsWith('ib:') // own routing, no Telnyx steps
       if (!dryRun() && !viaInfobip && tr.callControlAppId) await telnyxApi.assignNumberToCallControlApp(selected, tr.callControlAppId)
 
       let sipUsername = phoneConfig.generateSipUsername(), sipPassword = phoneConfig.generateSipPassword()
@@ -671,9 +675,9 @@ function routes(router, deps) {
       const caps = { voice: hit.capabilities.voice !== false, sms: !!hit.capabilities.sms, mms: !!hit.capabilities.mms, fax: !!hit.capabilities.fax }
       const expiresAt = coterm ? new Date(coterm) : new Date(); if (!coterm) expiresAt.setMonth(expiresAt.getMonth() + 1)
       const doc = {
-        phoneNumber: selected, telnyxOrderId: order.id, provider: viaMultitel ? 'multitel' : viaRetell ? 'retell' : viaInfobip ? 'infobip' : 'telnyx', ...(order._landingNumber ? { landingNumber: order._landingNumber } : {}), country, countryName: c.name,
+        phoneNumber: selected, telnyxOrderId: order.id, provider: viaMultitel ? 'multitel' : viaRetell ? 'retell' : via2chat ? '2chat' : viaInfobip ? 'infobip' : 'telnyx', ...(order._landingNumber ? { landingNumber: order._landingNumber } : {}), country, countryName: c.name,
         ...(order._needsRegistration || regIssue ? { registration: { status: regIssue ? 'needs_details' : 'pending', level: offer?.level || 0, since: new Date().toISOString(), paid: price } } : {}),
-        type, plan: planKey, planPrice: round2(base), ...(!sub && phoneConfig.planAddon(planKey, country, type, hit.surcharge || 0) ? { numberSurcharge: round2(phoneConfig.planAddon(planKey, country, type, hit.surcharge || 0)) } : {}), purchaseDate: new Date().toISOString(), expiresAt: expiresAt.toISOString(), autoRenew: autoRenew !== false, status: order._pending ? 'provisioning' : 'active',
+        type, plan: planKey, planPrice: round2(base), ...(!sub && phoneConfig.planAddon(planKey, country, type, hit.surcharge || 0) ? { numberSurcharge: round2(phoneConfig.planAddon(planKey, country, type, hit.surcharge || 0)) } : {}), purchaseDate: new Date().toISOString(), expiresAt: expiresAt.toISOString(), autoRenew: autoRenew !== false, status: order._pending || order._needsForwarding ? 'provisioning' : 'active', ...(order._needsForwarding ? { awaitingForward: true } : {}),
         sipUsername, sipPassword, telnyxSipUsername: tUser, telnyxSipPassword: tPass, telnyxCredentialId: tCredId, sipDomain: phoneConfig.WEB_SIP_DOMAIN,
         messagingProfileId: caps.sms ? tr.messagingProfileId || null : null, connectionId: tr.sipConnectionId || null, smsUsed: 0, minutesUsed: 0,
         capabilities: caps, channel: 'web', resold: true, ...(eu ? { endUser: eu } : {}), ...(dryRun() ? { dryRun: true } : {}), ...(sub ? { isSubNumber: true, parentNumber: sub.parentNumber } : {}),
@@ -690,6 +694,8 @@ function routes(router, deps) {
       // from the first minute — don't wait for the customer to open the SIP page.
       if (doc.status === 'active' && phoneConfig.canAccessFeature(planKey, 'sipCredentials')) await require('../sip-logins').ensure(phoneNumbersOf, chatId, doc).catch(e => log(`[CloudIVR-Web] SIP login setup for ${selected}: ${e.message}`))
       if (order._pending) await require('../pending-orders').enqueue({ chatId, phoneNumber: selected, order, amount: price, email })
+      const needs = order._queue === 'ibreq' ? require('../infobip/requests').missing(order._meta || {}) : []
+      if (needs.length) await require('../live-number').updateLive(phoneNumbersOf, chatId, selected, { $set: { 'val.numbers.$.companyDetails': { needs, localOnly: order._meta?.clientType === 'LOCAL' } } })
       await deps.legalProfile?.recordResale({ chatId, phoneNumber: selected, provider: doc.provider, country })
       if (doc.registration?.status === 'pending') deps.numberDocs?.submit({ chatId, email, phoneNumber: selected, country, countryName: c.name, type }).catch(e => log(`[CloudIVR-Web] MultiTEL documents for ${selected}: ${e.message}`))
       await phoneTransactions.insertOne({ chatId, phoneNumber: selected, action: sub ? 'purchase_sub' : 'purchase', plan: planKey, amount: price, paymentMethod: viaOrder ? 'crypto_order' : 'wallet_usd', ...(viaOrder ? { orderRef: viaOrder } : {}), ...(sub ? { parentNumber: sub.parentNumber } : {}), ...(coupon ? { coupon: coupon.code, discountPct: coupon.discount } : {}), channel: 'web', timestamp: new Date().toISOString() })
@@ -703,6 +709,7 @@ function routes(router, deps) {
       notifyAdmin(`🌐 CloudIVR web purchase${dryRun() ? ' (DRY RUN)' : ''}${viaOrder ? ' · crypto checkout' : ''}\nweb account: ${chatId} (${email})\nnumber: ${selected} (${country})${sub ? `\nextra number on ${sub.parentNumber}` : ''}\nplan: ${plan.name} $${price}${coupon ? ` (coupon ${coupon.code} −${coupon.discount}%)` : ''}`)
       await searchCache.deleteOne({ _id: chatId })
       if (order._pending) await notify.push(chatId, require('../pending-orders').pendingMsg(selected), null, { kind: 'billing' }).catch(() => {})
+      if (order._needsForwarding) await notify.push(chatId, `⏳ Setting up ${selected} — ready shortly. We'll let you know as soon as calls reach it.`, null, { kind: 'billing' }).catch(() => {})
       return { status: 201, body: { number: publicNumber(doc), pending: !!order._pending, substitutedFrom: selected !== phone && !order._assigned ? phone : null, balance: await w.balance(chatId) } }
     } catch (e) {
       if (prepaid) { log(`[CloudIVR-Web] activating requested number ${phone} for ${chatId} failed: ${e.message}`); return { status: 424, body: { error: 'purchase_failed', message: e.message } } }
@@ -756,7 +763,7 @@ function routes(router, deps) {
     const ringTimeout = Math.min(60, Math.max(10, parseInt(req.body.ringTimeout, 10) || 25))
     const bk = mode === 'disabled' ? { list: [] } : parseBackups(req.body.backups, [to, req.num.phoneNumber])
     if (bk.error) return bad(res, 400, 'invalid_backup', bk.error)
-    const value = { enabled: mode !== 'disabled', mode, forwardTo: to, ringTimeout, holdMusic: !!req.body.holdMusic, backups: bk.list, showCallerId: !!req.body.showCallerId && require('../capabilities').callerPassthrough() }
+    const value = { enabled: mode !== 'disabled', mode, forwardTo: to, ringTimeout, holdMusic: !!req.body.holdMusic, backups: bk.list, showCallerId: !!req.body.showCallerId && require('../capabilities').callerPassthrough(), announceCaller: !!req.body.announceCaller }
     await setField(req.webChatId, req.num.phoneNumber, 'features.callForwarding', value)
     // Only one answers: "forward every call" switches the AI agent off.
     const ai = req.num.features?.aiAgent
@@ -1021,6 +1028,15 @@ function routes(router, deps) {
     return { username: user, password: pass }
   }
 
+  // "Assigned after order" numbers: the company details the carrier needs, typed in after payment (no uploads).
+  router.post('/numbers/:phone/company-details', withNumber(async (req, res) => {
+    const n = req.num
+    if (!n.companyDetails?.needs?.length) return bad(res, 409, 'not_waiting', 'This number is not waiting for company details.')
+    try { await require('../pending-orders').setDetails(req.webChatId, n.phoneNumber, { companyName: req.body?.companyName, companyAddress: req.body?.companyAddress }) } catch (e) { return bad(res, 400, 'details', e.message) }
+    await require('../live-number').updateLive(phoneNumbersOf, req.webChatId, n.phoneNumber, { $unset: { 'val.numbers.$.companyDetails': '' } })
+    res.json({ ok: true })
+  }))
+
   // After payment: send the carrier details for a number that needs them, or cancel it for a full refund.
   const regOffer = (n) => countries().find(x => x.code === n.country)?.offers?.[n.type] || null
   router.post('/numbers/:phone/registration', withNumber(async (req, res) => {
@@ -1246,7 +1262,7 @@ function routes(router, deps) {
         if (!order || order._verification) throw new Error('The new number could not be reserved — it may have just been taken. Pick another one.')
         const selected = order._retriedNumber || phone
         // Retell / Infobip / MultiTEL numbers route through our own SIP server: no Telnyx app or credential steps.
-        const viaOwn = ['retell', 'infobip', 'multitel'].includes(order._provider) || /^(rt|ib|mt):/.test(String(order.id || ''))
+        const viaOwn = ['retell', 'infobip', 'multitel', '2chat'].includes(order._provider) || /^(rt|ib|mt|tc):/.test(String(order.id || ''))
         if (live && !viaOwn && tr.callControlAppId) await telnyxApi.assignNumberToCallControlApp(selected, tr.callControlAppId)
         // SIP apps keep their login: the credential moves to the new number.
         let sip = { telnyxSipUsername: old.telnyxSipUsername || null, telnyxSipPassword: old.telnyxSipPassword || null, telnyxCredentialId: old.telnyxCredentialId || null }
