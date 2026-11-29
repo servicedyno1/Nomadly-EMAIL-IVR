@@ -9,6 +9,7 @@ const last = new Map()
 // Only alert when 3+ DIFFERENT numbers are refused within 5 minutes (a real Bird problem). Everything else alerts straight away.
 const refusals = []
 function birdAlert(key, text) {
+  try { require('./voice-map').event('fail', `Bird: ${text}`) } catch (_) {}
   if (/refused the call/i.test(String(text))) {
     const now = Date.now()
     refusals.push({ at: now, to: (String(text).match(/→\s*(\+?\d+)/) || [])[1] || `?${now}` })

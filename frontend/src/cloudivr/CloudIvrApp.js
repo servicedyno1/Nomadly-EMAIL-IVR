@@ -19,6 +19,7 @@ const ForPage = lazy(() => import('./pages/For'));
 import { AuthPage, ForgotPage, ResetPage } from './pages/AuthPages';
 const Shell = lazy(() => import('./Shell'));
 const AdminApp = lazy(() => import('./pages/admin/AdminApp'));
+const VoiceMap = lazy(() => import('./pages/voice/VoiceMap'));
 import { cp, IS_CIVR_DOMAIN } from './paths';
 import { LangProvider } from './i18n';
 import { applyBrandHead } from './Brand';
@@ -48,7 +49,7 @@ function Guarded({ children }) {
 function PageFade({ children }) {
   const { pathname } = useLocation();
   const inApp = /(^|\/)app(\/|$)/.test(pathname);
-  useEffect(() => { if (!inApp && !/\/admin(\/|$)/.test(pathname)) track('page_view'); }, [pathname, inApp]);
+  useEffect(() => { if (!inApp && !/\/(admin|voice)(\/|$)/.test(pathname)) track('page_view'); }, [pathname, inApp]);
   return <div key={inApp ? 'app' : pathname} className={inApp ? undefined : 'civr-page'}>{children}</div>;
 }
 
@@ -108,6 +109,7 @@ export default function CloudIvrApp() {
           <Route path="sip" element={<SipFunnel />} />
           <Route path="for/:who" element={<ForPage />} />
           <Route path="admin/*" element={<AdminApp />} />
+          <Route path="voice" element={<VoiceMap />} />
           <Route path="login" element={<AuthPage mode="login" />} />
           <Route path="signup" element={<AuthPage mode="signup" />} />
           <Route path="forgot" element={<ForgotPage />} />
