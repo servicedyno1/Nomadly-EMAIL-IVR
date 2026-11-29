@@ -357,6 +357,7 @@ function StoreHeader({ rightExtras, landing }) {
       )}
       <div className="store-top-right">
         {rightExtras}
+        {landing && <a href="/panel?demo=1" className="lp-signin-link" data-testid="store-header-demo">{t('demo.headerLink', 'Live demo')}</a>}
         {landing && (
           <a href="#store-signin" onClick={e => scrollToId(e, 'store-signin')} className="lp-signin-link" data-testid="store-header-signin">
             {t('store.lp.navSignIn')}

@@ -3399,8 +3399,13 @@ function createCpanelRoutes(getCpanelCol, opts = {}) {
     const days = parseInt(req.query.days) || 7
     const detailed = req.query.detailed !== 'false' // default to detailed
     try {
-      const zone = await cfService.getZoneByName(req.cpDomain)
-      if (!zone) return res.json({ success: false, error: 'Domain not in Cloudflare' })
+      // ?domain= = any domain on this plan (main or addon); default the main domain.
+      const main = String(req.cpDomain || '').toLowerCase()
+      const planDomains = [...new Set([main, ...(req.cpAddonDomains || []).map(d => String(d).toLowerCase())].filter(Boolean))]
+      const qd = req.query.domain ? String(req.query.domain).trim().toLowerCase() : main
+      if (!planDomains.includes(qd)) return res.status(404).json({ success: false, error: 'domain_not_associated', plan_domains: planDomains })
+      const zone = await cfService.getZoneByName(qd)
+      if (!zone) return res.json({ success: false, error: 'Domain not in Cloudflare', domain: qd })
       
       if (detailed) {
         const analytics = await cfService.getDetailedZoneAnalytics(zone.id, days)
@@ -3420,6 +3425,22 @@ function createCpanelRoutes(getCpanelCol, opts = {}) {
    * window via the daily snapshot in hosting-visits.js). Surfaced in the panel so
    * the customer sees lifetime reach without calling the reseller API.
    */
+  // GET /visitors/recent?domain= — the last ~30 human visitors (24 h) on a plan domain.
+  router.get('/visitors/recent', ...auth, async (req, res) => {
+    try {
+      const main = String(req.cpDomain || '').toLowerCase()
+      const planDomains = [...new Set([main, ...(req.cpAddonDomains || []).map(d => String(d).toLowerCase())].filter(Boolean))]
+      const qd = req.query.domain ? String(req.query.domain).trim().toLowerCase() : main
+      if (!planDomains.includes(qd)) return res.status(404).json({ success: false, error: 'domain_not_associated' })
+      const zone = await cfService.getZoneByName(qd)
+      if (!zone) return res.json({ success: false, error: 'Domain not in Cloudflare', domain: qd })
+      res.json({ success: true, domain: qd, visitors: await cfService.getRecentVisitors(zone.id, 30) })
+    } catch (err) {
+      log(`[Panel] Recent visitors error: ${err.message}`)
+      res.status(500).json({ success: false, error: 'Failed to fetch recent visitors' })
+    }
+  })
+
   router.get('/visitors', ...auth, async (req, res) => {
     try {
       const col = getCpanelCol()

@@ -871,3 +871,9 @@ Per-minute/usage rates appear ONLY on /pricing (UsageRates). In-app and landing 
 - 2026-11-27 21:06: Mongo zlib compression on all bots + DR; Nameword DR dumps change-only. Bozzmail DB has no Railway deployment (user to decide).
 - 2026-11-28: Fixed call recording playback race (converter on SIP server), stopped redialing unreachable numbers, outbound calls Bird-only on all 4 bots.
 - 2026-11-28: White-label bots now sell numbers via Retell/Infobip/2Chat (MultiTEL sales off; existing MultiTEL number kept).
+
+## 2026-11-29 — HostPanel analytics + demo
+- Visitors by country (unique visitors, flags, share %), follows selected main/addon domain
+- NEW Last Visitors list (24h, human only): flag, country, IP, page, device/browser, time — GET /api/panel/visitors/recent?domain=
+- Passwordless view-only demo /panel?demo=1 (sample data) linked from login page, /store landing, Telegram Hosting menu (hostPanelDemo button)
+- Deployed app-main 1817bbb (health 200). White labels get it via Save to GitHub -> sync-whitelabel workflow

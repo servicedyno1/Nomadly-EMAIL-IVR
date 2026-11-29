@@ -713,7 +713,7 @@
     "botPct": "Bot: {{count}} ({{pct}}%)",
     "dailyVisitors": "Daily Visitors",
     "perDomain": "Per Domain",
-    "byCountry": "By Country",
+    "byCountry": "Visitors by country",
     "httpStatusCodes": "HTTP Status Codes",
     "topPaths": "Top Paths",
     "topUserAgents": "Top User Agents",
@@ -725,7 +725,9 @@
     "pageViews": "Page Views:",
     "countryThreats": "{{count}} threats",
     "chartBarTitle": "{{label}}: {{visitors}} visitors, {{requests}} req",
-    "emptyUA": "(empty)"
+    "emptyUA": "(empty)",
+    "visitorsShort": "visitors",
+    "requestsShort": "requests"
   },
   "geo": {
     "title": "Geo Settings",
@@ -1027,5 +1029,15 @@
     "done": "{{domain}} is now your main domain.",
     "setNs": "One step left: at your domain registrar, set the nameservers to:",
     "auto": "DNS and protection are set up automatically — your site goes live within a few minutes."
+  },
+  "demo": {
+    "loginHint": "No hosting yet? Look around the dashboard first — no login needed.",
+    "tryButton": "Try the demo dashboard",
+    "bannerTitle": "Demo dashboard",
+    "bannerText": "sample site and numbers. Look around every tab; nothing can be changed here.",
+    "getHosting": "Get your own hosting",
+    "exit": "Exit demo",
+    "landingCta": "See the dashboard — live demo",
+    "headerLink": "Live demo"
   }
 }

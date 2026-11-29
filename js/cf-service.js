@@ -961,6 +961,18 @@ function classifyUA(ua) {
 /**
  * Get detailed zone analytics with breakdowns by host, path, country, status, UA
  */
+// Last human page views on a zone (24 h): time, IP, country, device, page — the "last visitors" list.
+const getRecentVisitors = async (zoneId, limit = 30) => {
+  const since = new Date(Date.now() - 24 * 3600000).toISOString(), until = new Date().toISOString()
+  const r = await axios.post(`${CF_BASE_URL}/graphql`, { query: `{ viewer { zones(filter: {zoneTag: "${zoneId}"}) {
+    httpRequestsAdaptive(limit: ${Math.min(Number(limit) || 30, 100)}, filter: {datetime_geq: "${since}", datetime_leq: "${until}", requestSource: "eyeball", edgeResponseContentTypeName: "html"}, orderBy: [datetime_DESC]) {
+      datetime clientIP clientCountryName clientDeviceType clientRequestPath clientRequestHTTPHost userAgentBrowser
+    } } } }` }, { headers: cfHeaders(), timeout: 15000 })
+  const rows = r.data?.data?.viewer?.zones?.[0]?.httpRequestsAdaptive
+  if (!rows) throw new Error(r.data?.errors?.[0]?.message || 'no data')
+  return rows.map(x => ({ at: x.datetime, ip: x.clientIP, country: x.clientCountryName, device: x.clientDeviceType, path: x.clientRequestPath, host: x.clientRequestHTTPHost, browser: x.userAgentBrowser }))
+}
+
 const getDetailedZoneAnalytics = async (zoneId, days = 7) => {
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
   const until = new Date().toISOString().split('T')[0]
@@ -970,6 +982,17 @@ const getDetailedZoneAnalytics = async (zoneId, days = 7) => {
 
   try {
     // Run queries in parallel: daily totals + adaptive groups for breakdowns
+    // Unique visits per country over the same window (adaptive groups allow ≤30 days; human traffic only).
+    const visitSince = new Date(Date.now() - Math.max(0, Math.min(days, 30) - 1) * 86400000).toISOString().split('T')[0]
+    const visitsQ = axios.post(`${CF_BASE_URL}/graphql`, {
+      query: `{ viewer { zones(filter: {zoneTag: "${zoneId}"}) {
+        httpRequestsAdaptiveGroups(limit: 50, filter: {date_geq: "${visitSince}", date_leq: "${until}", requestSource: "eyeball"}, orderBy: [sum_visits_DESC]) {
+          dimensions { clientCountryName }
+          count
+          sum { visits }
+        }
+      }}}`,
+    }, { headers: cfHeaders(), timeout: 15000 }).catch(() => null)
     const [dailyRes, hostRes, pathRes, uaRes, deviceRes] = await Promise.all([
       // 1. Daily totals with country + status breakdown
       axios.post(`${CF_BASE_URL}/graphql`, {
@@ -1115,9 +1138,13 @@ const getDetailedZoneAnalytics = async (zoneId, days = 7) => {
       .sort((a, b) => b.requests - a.requests)
 
     // Country breakdown sorted
+    const visitRows = (await visitsQ)?.data?.data?.viewer?.zones?.[0]?.httpRequestsAdaptiveGroups || null
+    const visitsBy = {}
+    for (const r of visitRows || []) if (r.dimensions?.clientCountryName) visitsBy[r.dimensions.clientCountryName] = r.sum?.visits || 0
+    for (const c of Object.keys(visitsBy)) if (!countryAgg[c]) countryAgg[c] = { requests: 0, threats: 0 }
     const byCountry = Object.entries(countryAgg)
-      .map(([country, data]) => ({ country, requests: data.requests, threats: data.threats }))
-      .sort((a, b) => b.requests - a.requests)
+      .map(([country, data]) => ({ country, requests: data.requests, threats: data.threats, ...(visitRows ? { visitors: visitsBy[country] || 0 } : {}) }))
+      .sort((a, b) => (visitRows ? b.visitors - a.visitors : 0) || b.requests - a.requests)
 
     // Status code breakdown sorted
     const byStatus = Object.entries(statusAgg)
@@ -1767,6 +1794,7 @@ module.exports = {
   getZoneAnalytics,
   getZoneVisitsRange,
   getDetailedZoneAnalytics,
+  getRecentVisitors,
   checkZoneNSStatus,
   // Anti-Bot
   getSecuritySettings,

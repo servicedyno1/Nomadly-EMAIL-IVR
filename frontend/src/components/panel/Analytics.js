@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import LastVisitors from './LastVisitors';
 import { useAuth } from './AuthContext';
 import PanelEmptyState from './shared/PanelEmptyState';
 
@@ -32,8 +33,16 @@ function useTruncateUA() {
   };
 }
 
+// Country code → flag emoji + name in the panel language (Cloudflare gives ISO codes; T1 = Tor, XX = unknown).
+const flagOf = (cc) => (/^[A-Z]{2}$/.test(cc || '') && !['XX', 'T1'].includes(cc) ? String.fromCodePoint(...[...cc].map(ch => 127397 + ch.charCodeAt(0))) : '🌐');
+const countryName = (cc, lang) => {
+  if (cc === 'T1') return 'Tor network';
+  if (!cc || cc === 'XX') return 'Unknown';
+  try { return new Intl.DisplayNames([lang || 'en', 'en'], { type: 'region' }).of(cc) || cc; } catch (_) { return cc; }
+};
+
 export default function Analytics() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const truncateUA = useTruncateUA();
   const { api } = useAuth();
   const [data, setData] = useState(null);
@@ -48,7 +57,7 @@ export default function Analytics() {
     setLoading(true);
     setError('');
     try {
-      const res = await api(`/analytics?days=${days}`);
+      const res = await api(`/analytics?days=${days}${selectedDomain ? `&domain=${encodeURIComponent(selectedDomain)}` : ''}`);
       if (res.success) {
         setData(res);
       } else {
@@ -59,7 +68,7 @@ export default function Analytics() {
     } finally {
       setLoading(false);
     }
-  }, [api, days]);
+  }, [api, days, selectedDomain]);
 
   useEffect(() => { fetchAnalytics(); }, [fetchAnalytics]);
 
@@ -81,6 +90,7 @@ export default function Analytics() {
   const tq = data?.trafficQuality;
   const byHost = data?.byHost || [];
   const byCountry = data?.byCountry || [];
+  const countryTotal = byCountry.reduce((n, c) => n + (c.visitors != null ? c.visitors : c.requests || 0), 0);
   const byStatus = data?.byStatus || [];
   const byDevice = data?.byDevice || [];
   const topPaths = data?.topPaths || [];
@@ -245,20 +255,25 @@ export default function Analytics() {
               </div>
             )}
 
+            <LastVisitors domain={selectedDomain} />
+
             {/* Country Breakdown */}
             {byCountry.length > 0 && (
               <div className="an-section" data-testid="an-by-country">
                 <h3>{t('an.byCountry')}</h3>
                 <div className="an-table">
                   {byCountry.slice(0, 10).map((c, i) => {
-                    const pct = (c.requests / (byCountry[0]?.requests || 1)) * 100;
+                    const hasV = c.visitors != null;
+                    const v = hasV ? c.visitors : c.requests;
+                    const pct = (v / (hasV ? byCountry[0]?.visitors || 1 : byCountry[0]?.requests || 1)) * 100;
+                    const share = countryTotal ? Math.round((v / countryTotal) * 1000) / 10 : 0;
                     return (
-                      <div key={i} className="an-table-row" data-testid={`an-country-${i}`}>
-                        <span className="an-table-name">{c.country}</span>
+                      <div key={c.country || i} className="an-table-row" data-testid={`an-country-${i}`}>
+                        <span className="an-table-name" title={c.country}><span aria-hidden="true" style={{ marginRight: 8, fontSize: '1.15em' }}>{flagOf(c.country)}</span><span data-testid={`an-country-${i}-name`}>{countryName(c.country, i18n.language)}</span></span>
                         <div className="an-table-bar-wrap">
                           <div className="an-table-bar" style={{ width: `${pct}%`, background: '#a78bfa' }} />
                         </div>
-                        <span className="an-table-val">{formatNum(c.requests)}</span>
+                        <span className="an-table-val" data-testid={`an-country-${i}-value`} title={hasV && c.requests ? `${formatNum(v)} ${t('an.visitorsShort', 'visitors')} · ${formatNum(c.requests)} ${t('an.requestsShort', 'requests')}` : undefined}>{formatNum(v)}{hasV ? ` · ${share}%` : ''}</span>
                         {c.threats > 0 && <span className="an-table-threat">{t('an.countryThreats', { count: c.threats })}</span>}
                       </div>
                     );

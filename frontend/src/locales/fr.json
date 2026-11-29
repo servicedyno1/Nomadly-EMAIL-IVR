@@ -799,7 +799,7 @@
     "botPct": "Bot : {{count}} ({{pct}}%)",
     "dailyVisitors": "Visiteurs Quotidiens",
     "perDomain": "Par Domaine",
-    "byCountry": "Par Pays",
+    "byCountry": "Visiteurs par pays",
     "httpStatusCodes": "Codes d'État HTTP",
     "topPaths": "Meilleurs Chemins",
     "topUserAgents": "Meilleurs Agents Utilisateurs",
@@ -811,7 +811,9 @@
     "pageViews": "Vues de Page :",
     "countryThreats": "{{count}} menaces",
     "chartBarTitle": "{{label}} : {{visitors}} visiteurs, {{requests}} req",
-    "emptyUA": "(vide)"
+    "emptyUA": "(vide)",
+    "visitorsShort": "visiteurs",
+    "requestsShort": "requêtes"
   },
   "acct": {
     "cancelDoneTitle": "Plan d'hébergement annulé",
@@ -1027,5 +1029,15 @@
     "done": "{{domain}} est maintenant votre domaine principal.",
     "setNs": "Dernière étape : chez votre registrar, mettez les serveurs de noms :",
     "auto": "DNS et protection sont configurés automatiquement — votre site sera en ligne dans quelques minutes."
+  },
+  "demo": {
+    "loginHint": "Pas encore d'hébergement ? Découvrez le tableau de bord d'abord — sans connexion.",
+    "tryButton": "Essayer le tableau de bord démo",
+    "bannerTitle": "Tableau de bord démo",
+    "bannerText": "site et chiffres d'exemple. Parcourez chaque onglet ; rien ne peut être modifié ici.",
+    "getHosting": "Obtenir mon hébergement",
+    "exit": "Quitter la démo",
+    "landingCta": "Voir le tableau de bord — démo",
+    "headerLink": "Démo"
   }
 }

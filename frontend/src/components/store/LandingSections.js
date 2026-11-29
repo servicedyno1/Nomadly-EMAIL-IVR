@@ -48,6 +48,9 @@ export function HeroSection({ plans }) {
             <a href="#store-signin" onClick={e => scrollToId(e, 'store-signin')} className="lp-cta-ghost" data-testid="store-mobile-signin">
               {t('store.signInMobile')}
             </a>
+            <a href="/panel?demo=1" className="lp-cta-ghost" data-testid="store-hero-demo">
+              {t('demo.landingCta', 'See the dashboard — live demo')}
+            </a>
           </div>
           {minPrice !== null && (
             <p className="lp-micro lp-rise" style={{ animationDelay: '.3s' }} data-testid="store-hero-from">
