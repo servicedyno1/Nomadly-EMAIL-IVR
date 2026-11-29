@@ -68,7 +68,7 @@ export function EventLog({ events }) {
   return (
     <Panel title="Live event log" icon={ScrollText} testid="voice-events" className="max-h-64 overflow-auto">
       {events.length ? [...events].reverse().map(e => (
-        <div key={e.id} className="py-0.5 flex gap-2" data-testid="voice-event"><span className="text-zinc-600 font-mono shrink-0">{new Date(e.at).toLocaleTimeString([], { hour12: false })}</span><span className={KIND[e.kind] || ''}>{e.text}</span></div>
+        <div key={e.id} className="py-0.5 flex gap-2" data-testid="voice-event"><span className="text-zinc-600 font-mono shrink-0">{new Date(e.at).toLocaleTimeString([], { hour12: false })}</span>{e.brand && e.brand !== 'Nomadly' ? <span className="shrink-0 px-1.5 rounded bg-violet-500/15 text-violet-300" data-testid="voice-event-brand">{e.brand}</span> : null}<span className={KIND[e.kind] || ''}>{e.text}</span></div>
       )) : <p className="text-zinc-500">Waiting for activity…</p>}
     </Panel>
   );

@@ -29,6 +29,8 @@ function createAdmin(db, { log = console.log, bulkCallService, adminAuth }) {
   const resellerDb = async (r) => { if (!clients[r.key]) clients[r.key] = MongoClient.connect(r.url, { serverSelectionTimeoutMS: 8000 }); return (await clients[r.key]).db(r.db) }
   const sumTx = (d, since, types) => d.collection('transactions').aggregate([{ $match: { createdAt: { $gt: since }, ...(types ? { type: { $in: types } } : {}) } }, { $group: { _id: '$type', n: { $sum: 1 }, usd: { $sum: '$amount' } } }, { $sort: { usd: -1 } }]).toArray()
 
+  try { require('../voice-map').start() } catch (e) { log(`[VoiceMap] watch start failed: ${e.message}`) }
+
   function routes(r, h) {
     const A = adminAuth.require
     r.get('/admin/fax-sales', A, h(async (req, res) => res.json(await require('../fax-sales').report(db))))
@@ -37,7 +39,7 @@ function createAdmin(db, { log = console.log, bulkCallService, adminAuth }) {
     r.get('/admin/channel-posts', A, h(async (req, res) => res.json({ targets: require('../channel-ads').targets(), items: (await require('../channel-ads').recentPosts(20)).map(({ _id, ...x }) => ({ slot: _id, ...x })) })))
     r.post('/admin/channel-posts/now', A, h(async (req, res) => { const ca = require('../channel-ads'), chat = ca.targets().find(t => t.chat === req.body?.chat)?.chat; if (req.body?.chat && !chat) return res.status(400).json({ error: 'Unknown channel' }); ca.postNow(chat).catch(() => {}); res.json({ started: true, chat: chat || ca.targets()[0]?.chat }) }))
     r.get('/admin/emily-misuse', A, h(async (req, res) => res.json({ items: await require('../emily-guard').list({ limit: Number(req.query.limit) || 100 }) })))
-    r.get('/admin/voice-map', A, h(async (req, res) => { const vm = require('../voice-map'), snap = await vm.snapshot(); res.json({ ...snap, events: vm.events(Number(req.query.after) || 0) }) }))
+    r.get('/admin/voice-map', A, h(async (req, res) => { const vm = require('../voice-map'), snap = await vm.snapshot(); res.json({ ...snap, events: await vm.events(Number(req.query.after) || 0) }) }))
     r.get('/admin/bird-spend', A, h(async (req, res) => res.json(await require('../bird-spend').status())))
     // 2Chat UK numbers: orders the supplier couldn't fill (admin finishes them by hand) and numbers waiting for their forward.
     r.get('/admin/twochat', A, h(async (req, res) => {

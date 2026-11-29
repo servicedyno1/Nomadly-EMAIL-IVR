@@ -5,13 +5,29 @@ const https = require('https')
 
 const URL_ = () => process.env.VOICE_AGENT_URL
 const TOKEN = () => process.env.VOICE_AGENT_TOKEN
-const MAX_EVENTS = 300
+const redis = require('./redis')
+const MAX_EVENTS = 500
+const LIST = redis._key.gk('voicemap', 'events'), SEQ = redis._key.gk('voicemap', 'seq')
+const brand = () => String(process.env.CHAT_BOT_NAME || '').replace(/["']/g, '').replace(/\s*bot$/i, '').trim() || 'Nomadly'
 const events = []
 let last = null, lastAt = 0, inflight = null, seq = 0
 
+// Every bot writes to one shared Redis log (all brands, kept while nobody watches); local memory if Redis is off.
 function event(kind, text, extra = {}) {
-  events.push({ id: ++seq, at: Date.now(), kind, text: String(text).slice(0, 300), ...extra })
+  const e = { at: Date.now(), kind, text: String(text).slice(0, 300), brand: brand(), ...extra }
+  const c = redis.client()
+  if (c) {
+    c.incr(SEQ).then(id => c.multi().rpush(LIST, JSON.stringify({ id, ...e })).ltrim(LIST, -MAX_EVENTS, -1).exec()).catch(() => { events.push({ id: ++seq, ...e }) })
+  } else events.push({ id: ++seq, ...e })
   while (events.length > MAX_EVENTS) events.shift()
+}
+
+async function list(after = 0) {
+  const c = redis.client()
+  let shared = []
+  if (c) { try { shared = (await c.lrange(LIST, 0, -1)).map(x => { try { return JSON.parse(x) } catch (_) { return null } }).filter(Boolean) } catch (_) { shared = [] } }
+  const all = shared.length ? shared : events
+  return all.filter(e => e.id > after).slice(-200)
 }
 
 function fetchAgent() {
@@ -74,4 +90,12 @@ async function snapshot() {
   try { return { ok: true, ...(await inflight) } } catch (e) { return { ok: false, error: e.message, stale: last } }
 }
 
-module.exports = { snapshot, event, events: (after = 0) => events.filter(e => e.id > after), legOf }
+// Watch around the clock (one slot only), so the log keeps recording when nobody has the map open.
+function start() {
+  if (!URL_() || !TOKEN()) return null
+  const t = require('./active-slot').singletonInterval('voice-map-watch', () => snapshot().catch(() => {}), 3000)
+  if (t && typeof t.unref === 'function') t.unref()
+  return t
+}
+
+module.exports = { snapshot, event, events: list, start, legOf }
