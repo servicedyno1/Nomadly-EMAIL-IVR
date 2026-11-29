@@ -9,6 +9,7 @@ import AppsManager from '../components/panel/AppsManager';
 import GeoManager from '../components/panel/GeoManager';
 import IpManager from '../components/panel/IpManager';
 import Analytics from '../components/panel/Analytics';
+import DemoBanner from '../components/panel/DemoBanner';
 import SecurityPanel from '../components/panel/SecurityPanel';
 import AccountSettings from '../components/panel/AccountSettings';
 import SiteStatusCard from '../components/panel/SiteStatusCard';
@@ -144,6 +145,7 @@ export default function PanelDashboard() {
       </div>
 
       <main className="panel-main" data-testid="panel-main">
+        {user?.demo && <DemoBanner onExit={logout} />}
         <FlaggedDomainBanner />
         {activeTab === 'overview' && <PanelOverview onNavigate={setActiveTab} />}
         {activeTab !== 'overview' && (

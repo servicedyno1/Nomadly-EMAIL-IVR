@@ -10,7 +10,7 @@ const REMEMBER_KEY = 'panel_remember_username';
 
 export default function PanelLogin() {
   const { t } = useTranslation();
-  const { login } = useAuth();
+  const { login, startDemo } = useAuth();
   const brand = useBrand();
   const [username, setUsername] = useState(() => localStorage.getItem(REMEMBER_KEY) || '');
   const [pin, setPin] = useState('');
@@ -229,6 +229,10 @@ export default function PanelLogin() {
             ) : t('login.submitButton')}
           </button>
         </form>
+        <div className="pv-demo-cta" style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid rgba(148,163,184,.18)', textAlign: 'center' }} data-testid="panel-demo-cta">
+          <p style={{ fontSize: 13, opacity: 0.75, margin: '0 0 10px' }}>{t('demo.loginHint', 'No hosting yet? Look around the dashboard first — no login needed.')}</p>
+          <button type="button" onClick={startDemo} className="panel-btn panel-btn-secondary" style={{ width: '100%' }} data-testid="panel-demo-button">{t('demo.tryButton', 'Try the demo dashboard')}</button>
+        </div>
 
         <button
           className="panel-login-help-btn"

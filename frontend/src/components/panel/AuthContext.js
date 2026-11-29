@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useCallback } from 'react';
+import { demoApi, demoSession } from './demoApi';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || '';
 
@@ -10,9 +11,12 @@ export function useAuth() {
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
+    // /panel?demo=1 (bot / landing page link) opens the password-less demo straight away.
+    if (/[?&]demo=1\b/.test(window.location.search)) { const d = demoSession(); sessionStorage.setItem('panel_session', JSON.stringify(d)); return d; }
     const saved = sessionStorage.getItem('panel_session');
     return saved ? JSON.parse(saved) : null;
   });
+  const startDemo = useCallback(() => { const d = demoSession(); sessionStorage.setItem('panel_session', JSON.stringify(d)); setUser(d); }, []);
 
   const login = useCallback(async (username, pin) => {
     // We use XMLHttpRequest here (instead of fetch) because some preview/host
@@ -81,6 +85,7 @@ export function AuthProvider({ children }) {
 
   const api = useCallback(async (path, options = {}) => {
     if (!user?.token) throw new Error('Not authenticated');
+    if (user.demo) return demoApi(path, options);
     const res = await fetch(`${BACKEND_URL}/api/panel${path}`, {
       ...options,
       headers: {
@@ -113,7 +118,7 @@ export function AuthProvider({ children }) {
   }, [user, logout]);
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, api, updateSession }}>
+    <AuthContext.Provider value={{ user, login, logout, api, updateSession, startDemo }}>
       {children}
     </AuthContext.Provider>
   );

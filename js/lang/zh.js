@@ -204,6 +204,7 @@ const user = {
  backToPurchaseOptions: '⬅️ 返回购买选项',
  myHostingPlans: '📋 我的托管计划',
  billingMenu: '💳 我的计划 / 账单',
+ hostPanelDemo: '👀 试用 HostPanel 演示',
  backToBillingMenu: '⬅️ 返回账单',
  revealCredentials: '🔑 显示凭证',
  manageVisitorCaptcha: '🛡️ 验证码 开/关',

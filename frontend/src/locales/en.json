@@ -713,7 +713,7 @@
     "botPct": "Bot: {{count}} ({{pct}}%)",
     "dailyVisitors": "Daily Visitors",
     "perDomain": "Per Domain",
-    "byCountry": "By Country",
+    "byCountry": "Visitors by country",
     "httpStatusCodes": "HTTP Status Codes",
     "topPaths": "Top Paths",
     "topUserAgents": "Top User Agents",
@@ -725,7 +725,24 @@
     "pageViews": "Page Views:",
     "countryThreats": "{{count}} threats",
     "chartBarTitle": "{{label}}: {{visitors}} visitors, {{requests}} req",
-    "emptyUA": "(empty)"
+    "emptyUA": "(empty)",
+    "visitorsShort": "visitors",
+    "requestsShort": "requests",
+    "visitorMap": "Visitor map",
+    "mapHint": "Hover a country to see its visitors",
+    "fewer": "Fewer",
+    "more": "More",
+    "lastVisitors": "Last visitors",
+    "refresh": "Refresh",
+    "viewLastVisitors": "View last visitors",
+    "noRecentVisitors": "No visitors in the last 24 hours.",
+    "lastVisitorsNote": "Real people only (bots filtered out), last 24 hours. Visitor totals refresh daily.",
+    "lastVisitorsLogsNote": "Real people only (bots filtered out), from the latest 24 hours of server logs. Logs update about once a day.",
+    "noLogsYet": "No visits recorded for this domain yet — stats appear within 24 hours of the first visitors.",
+    "serverLogsNote": "This domain uses its own DNS, so its stats come from our hosting server’s visit logs and refresh every 24 hours.",
+    "lastUpdate": "Last update",
+    "unknownCountry": "Unknown",
+    "torNetwork": "Tor network"
   },
   "geo": {
     "title": "Geo Settings",
@@ -1027,5 +1044,15 @@
     "done": "{{domain}} is now your main domain.",
     "setNs": "One step left: at your domain registrar, set the nameservers to:",
     "auto": "DNS and protection are set up automatically — your site goes live within a few minutes."
+  },
+  "demo": {
+    "loginHint": "No hosting yet? Look around the dashboard first — no login needed.",
+    "tryButton": "Try the demo dashboard",
+    "bannerTitle": "Demo dashboard",
+    "bannerText": "sample site and numbers. Look around every tab; nothing can be changed here.",
+    "getHosting": "Get your own hosting",
+    "exit": "Exit demo",
+    "landingCta": "See the dashboard — live demo",
+    "headerLink": "Live demo"
   }
 }

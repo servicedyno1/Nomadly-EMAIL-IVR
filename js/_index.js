@@ -4306,6 +4306,11 @@ const loadData = async () => {
   supportSessions = db.collection('supportSessions')
   leadRequests = db.collection('leadRequests')
   cpanelAccounts = db.collection('cpanelAccounts')
+  try {
+    const pd = process.env.PANEL_DOMAIN
+    const pBase = (pd ? (pd.startsWith('http') ? pd : `https://${pd}`) : `${process.env.SELF_URL_PROD?.replace('/api', '')}`).replace(/\/+$/, '').replace(/\/panel$/i, '')
+    require('./hosting-visitor-report').start({ getDb: () => db, log, panelUrl: `${pBase}/panel`, send: (id, text) => bot?.sendMessage(id, text, { parse_mode: 'HTML', disable_web_page_preview: true }), resolveLang: async id => (await get(state, id))?.userLanguage || 'en' })
+  } catch (e) { log(`[VisitorReport] start failed: ${e.message}`) }
   pendingBundles = db.collection('pendingBundles')
   // Defer-register Twilio bundle-status route ONLY after the collection is bound
   registerBundleStatusRoute()
@@ -12910,9 +12915,18 @@ Enter new value:`), bc)
       }
       send( chatId, planMsg, k.of(
         HOSTING_TRIAL_PLAN_ON && HOSTING_TRIAL_PLAN_ON === 'true'
-          ? [[user.freeTrial, user.premiumWeekly], [user.premiumCpanel, user.goldenCpanel], [user.myHostingPlans, user.billingMenu], user.contactSupport]
-          : [[user.premiumWeekly], [user.premiumCpanel, user.goldenCpanel], [user.myHostingPlans, user.billingMenu], user.contactSupport]
+          ? [[user.freeTrial, user.premiumWeekly], [user.premiumCpanel, user.goldenCpanel], [user.myHostingPlans, user.billingMenu], [user.hostPanelDemo], user.contactSupport]
+          : [[user.premiumWeekly], [user.premiumCpanel, user.goldenCpanel], [user.myHostingPlans, user.billingMenu], [user.hostPanelDemo], user.contactSupport]
       ));
+      // Password-less demo of the HostPanel dashboard (sample data, read-only) — look before buying.
+      try {
+        const pd = process.env.PANEL_DOMAIN
+        const base = (pd ? (pd.startsWith('http') ? pd : `https://${pd}`) : `${process.env.SELF_URL_PROD?.replace('/api', '')}`).replace(/\/+$/, '').replace(/\/panel$/i, '')
+        const L = info?.userLanguage || 'en'
+        const demoTxt = { en: ['👀 <b>See the HostPanel dashboard first</b> — files, emails, domains, security and visitors by country, with sample data. No login needed.', '🖥 Open the demo dashboard'], fr: ['👀 <b>Découvrez d’abord le tableau de bord HostPanel</b> — fichiers, e-mails, domaines, sécurité et visiteurs par pays, avec des données d’exemple. Sans connexion.', '🖥 Ouvrir la démo'], zh: ['👀 <b>先看看 HostPanel 控制面板</b> — 文件、邮箱、域名、安全和按国家/地区的访客，均为示例数据。无需登录。', '🖥 打开演示面板'], hi: ['👀 <b>पहले HostPanel डैशबोर्ड देखें</b> — फ़ाइलें, ईमेल, डोमेन, सुरक्षा और देश के अनुसार विज़िटर, नमूना डेटा के साथ। लॉगिन की ज़रूरत नहीं।', '🖥 डेमो डैशबोर्ड खोलें'] }[L] || null
+        const [dm, db] = demoTxt || ['👀 <b>See the HostPanel dashboard first</b> — files, emails, domains, security and visitors by country, with sample data. No login needed.', '🖥 Open the demo dashboard']
+        if (base.startsWith('http')) send(chatId, dm, { parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: db, url: `${base}/panel?demo=1` }]] } })
+      } catch (_) {}
     },
 
     displayEmailValidationError: () => {
@@ -17250,6 +17264,16 @@ All verified numbers generated during sourcing.`))
   }
 
   // 💳 My Plan / Billing — entry point
+  if (message === '/visitorreport_off' || message === '/visitorreport_on') {
+    const off = message.endsWith('_off')
+    const r = await cpanelAccounts.updateMany({ chatId: String(chatId), deleted: { $ne: true } }, { $set: { visitorReportOff: off } })
+    return send(chatId, r.matchedCount ? (off ? '🔕 Weekly visitor reports turned off. Send /visitorreport_on to turn them back on.' : '🔔 Weekly visitor reports are on — you get one every 7 days.') : 'You have no hosting plans yet.')
+  }
+  if (message === user.hostPanelDemo) {
+    const pd = process.env.PANEL_DOMAIN
+    const base = (pd ? (pd.startsWith('http') ? pd : `https://${pd}`) : `${process.env.SELF_URL_PROD?.replace('/api', '')}`).replace(/\/+$/, '').replace(/\/panel$/i, '')
+    return send(chatId, `👀 <b>HostPanel demo</b>\nSee the full dashboard with sample data — visitors by country, last visitors, files, email, security and more. View only, no login needed.\n\n${base}/panel?demo=1`, { parse_mode: 'HTML' })
+  }
   if (message === user.billingMenu) {
     saveInfo('billingFlow', false) // reset; only set when entering renew/toggle from billing
     return goto.billingMenu()

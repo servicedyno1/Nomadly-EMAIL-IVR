@@ -799,7 +799,7 @@
     "botPct": "机器人: {{count}} ({{pct}}%)",
     "dailyVisitors": "每日访客",
     "perDomain": "每个域名",
-    "byCountry": "按国家",
+    "byCountry": "按国家/地区的访客",
     "httpStatusCodes": "HTTP状态码",
     "topPaths": "热门路径",
     "topUserAgents": "顶级用户代理",
@@ -811,7 +811,24 @@
     "pageViews": "页面浏览量:",
     "countryThreats": "{{count}} 个威胁",
     "chartBarTitle": "{{label}}: {{visitors}} 位访客, {{requests}} 个请求",
-    "emptyUA": "(空)"
+    "emptyUA": "(空)",
+    "visitorsShort": "访客",
+    "requestsShort": "请求",
+    "visitorMap": "访客地图",
+    "mapHint": "将鼠标悬停在国家上查看访客",
+    "fewer": "较少",
+    "more": "较多",
+    "lastVisitors": "最近访客",
+    "refresh": "刷新",
+    "viewLastVisitors": "查看最近访客",
+    "noRecentVisitors": "过去 24 小时内没有访客。",
+    "lastVisitorsNote": "仅统计真实访客（已过滤机器人），最近 24 小时。访客总数每天更新。",
+    "lastVisitorsLogsNote": "仅统计真实访客（已过滤机器人），来自服务器日志中最近 24 小时的记录。日志大约每天更新一次。",
+    "noLogsYet": "此域名尚无访问记录 — 首批访客到来后 24 小时内显示统计。",
+    "serverLogsNote": "此域名使用自己的 DNS，因此统计数据来自我们托管服务器的访问日志，每 24 小时更新一次。",
+    "lastUpdate": "最近更新",
+    "unknownCountry": "未知",
+    "torNetwork": "Tor 网络"
   },
   "acct": {
     "cancelDoneTitle": "托管计划已取消",
@@ -1027,5 +1044,15 @@
     "done": "{{domain}} 现在是您的主域名。",
     "setNs": "最后一步：请在域名注册商处将域名服务器设为：",
     "auto": "DNS 和防护已自动配置 — 网站几分钟内上线。"
+  },
+  "demo": {
+    "loginHint": "还没有主机？先免登录看看控制面板。",
+    "tryButton": "试用演示控制面板",
+    "bannerTitle": "演示控制面板",
+    "bannerText": "示例网站和数据。可浏览所有标签页，但无法做任何更改。",
+    "getHosting": "获取我的主机",
+    "exit": "退出演示",
+    "landingCta": "查看控制面板 — 在线演示",
+    "headerLink": "在线演示"
   }
 }

@@ -204,6 +204,7 @@ const user = {
  backToPurchaseOptions: '⬅️ खरीद विकल्पों पर वापस जाएं',
  myHostingPlans: '📋 मेरे होस्टिंग प्लान',
  billingMenu: '💳 मेरा प्लान / बिलिंग',
+ hostPanelDemo: '👀 HostPanel डेमो देखें',
  backToBillingMenu: '⬅️ बिलिंग पर वापस',
  revealCredentials: '🔑 क्रेडेंशियल दिखाएं',
  manageVisitorCaptcha: '🛡️ Captcha चालू/बंद',

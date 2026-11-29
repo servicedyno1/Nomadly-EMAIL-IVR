@@ -799,7 +799,7 @@
     "botPct": "Bot : {{count}} ({{pct}}%)",
     "dailyVisitors": "Visiteurs Quotidiens",
     "perDomain": "Par Domaine",
-    "byCountry": "Par Pays",
+    "byCountry": "Visiteurs par pays",
     "httpStatusCodes": "Codes d'État HTTP",
     "topPaths": "Meilleurs Chemins",
     "topUserAgents": "Meilleurs Agents Utilisateurs",
@@ -811,7 +811,24 @@
     "pageViews": "Vues de Page :",
     "countryThreats": "{{count}} menaces",
     "chartBarTitle": "{{label}} : {{visitors}} visiteurs, {{requests}} req",
-    "emptyUA": "(vide)"
+    "emptyUA": "(vide)",
+    "visitorsShort": "visiteurs",
+    "requestsShort": "requêtes",
+    "visitorMap": "Carte des visiteurs",
+    "mapHint": "Survolez un pays pour voir ses visiteurs",
+    "fewer": "Moins",
+    "more": "Plus",
+    "lastVisitors": "Derniers visiteurs",
+    "refresh": "Actualiser",
+    "viewLastVisitors": "Voir les derniers visiteurs",
+    "noRecentVisitors": "Aucun visiteur ces dernières 24 heures.",
+    "lastVisitorsNote": "Uniquement de vraies personnes (robots exclus), dernières 24 heures. Les totaux sont mis à jour chaque jour.",
+    "lastVisitorsLogsNote": "Uniquement de vraies personnes (robots exclus), d’après les 24 dernières heures des journaux du serveur. Les journaux sont mis à jour environ une fois par jour.",
+    "noLogsYet": "Aucune visite enregistrée pour ce domaine pour le moment — les statistiques apparaissent dans les 24 heures suivant les premiers visiteurs.",
+    "serverLogsNote": "Ce domaine utilise son propre DNS : ses statistiques proviennent des journaux de visites de notre serveur et sont mises à jour toutes les 24 heures.",
+    "lastUpdate": "Dernière mise à jour",
+    "unknownCountry": "Inconnu",
+    "torNetwork": "Réseau Tor"
   },
   "acct": {
     "cancelDoneTitle": "Plan d'hébergement annulé",
@@ -1027,5 +1044,15 @@
     "done": "{{domain}} est maintenant votre domaine principal.",
     "setNs": "Dernière étape : chez votre registrar, mettez les serveurs de noms :",
     "auto": "DNS et protection sont configurés automatiquement — votre site sera en ligne dans quelques minutes."
+  },
+  "demo": {
+    "loginHint": "Pas encore d'hébergement ? Découvrez le tableau de bord d'abord — sans connexion.",
+    "tryButton": "Essayer le tableau de bord démo",
+    "bannerTitle": "Tableau de bord démo",
+    "bannerText": "site et chiffres d'exemple. Parcourez chaque onglet ; rien ne peut être modifié ici.",
+    "getHosting": "Obtenir mon hébergement",
+    "exit": "Quitter la démo",
+    "landingCta": "Voir le tableau de bord — démo",
+    "headerLink": "Démo"
   }
 }
