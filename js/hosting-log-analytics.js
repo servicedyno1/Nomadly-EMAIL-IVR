@@ -25,11 +25,12 @@ const device = ua => (/ipad|tablet/i.test(ua) ? 'tablet' : /mobi|iphone|android/
 const browser = ua => (/edg\//i.test(ua) ? 'Edge' : /opr\/|opera/i.test(ua) ? 'Opera' : /firefox\//i.test(ua) ? 'Firefox' : /chrome\/|crios/i.test(ua) ? 'Chrome' : /safari\//i.test(ua) ? 'Safari' : 'Other')
 // Requests relayed by the server's own Cloudflare tunnel carry the server IP, not the visitor's — no country for those.
 const PROXY_IPS = new Set(['127.0.0.1', '::1', process.env.WHM_HOST].filter(Boolean))
-const country = ip => (PROXY_IPS.has(ip) ? 'XX' : geo.lookup(ip)?.country || 'XX')
+let country = ip => (PROXY_IPS.has(ip) ? 'XX' : geo.lookup(ip)?.country || 'XX')
 const isPage = r => r.method === 'GET' && r.status < 400 && !STATIC.test(r.path)
 
 // Lines of every archive for this exact domain covering the window (this month + previous when needed).
 async function loadEntries({ proxy, cpUser, cpPass, host, domain, days }) {
+  if (host && /^[\d.:a-f]+$/i.test(host)) PROXY_IPS.add(host)
   const key = `${cpUser}|${domain}`
   const hit = cache.get(key)
   if (hit && Date.now() - hit.at < TTL) return hit
@@ -108,8 +109,10 @@ function summarize(entries, days, newest, domain) {
   }
 }
 
+// Last 24 h of what the logs hold (the archive refreshes about daily, so this ends at its last update).
 function recent(entries, domain, limit = 30) {
-  return entries.filter(r => classifyUA(r.ua) !== 'bot' && isPage(r)).sort((a, b) => b.at - a.at).slice(0, limit)
+  const newest = entries.reduce((m, r) => Math.max(m, r.at), 0)
+  return entries.filter(r => r.at >= newest - 86400000 && classifyUA(r.ua) !== 'bot' && isPage(r)).sort((a, b) => b.at - a.at).slice(0, limit)
     .map(r => ({ at: new Date(r.at).toISOString(), ip: r.ip, country: country(r.ip), device: device(r.ua), path: r.path, host: domain, browser: browser(r.ua) }))
 }
 

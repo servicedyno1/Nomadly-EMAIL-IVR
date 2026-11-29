@@ -2490,6 +2490,9 @@
   border-color: #4f6ff5;
 }
 
+.em-form-field .em-email-input input { flex: 1 1 auto; min-width: 0; width: auto; }
+.em-form-field .em-email-input select { flex: 0 1 auto; width: auto; max-width: 50%; }
+
 .em-at {
   padding: 0 8px;
   color: #5a5a70;

@@ -1,0 +1,45 @@
+{
+  "summary": "Tested the HostPanel demo mode in the preview UI (Overview, Analytics visitor map, last visitors, visitors by country, read-only Files/Email/Domains), the demo entry points (/panel login button, /store header and hero links), the backend node tests (visitor report and log analytics), and did a static review of CloudIVR orderDest(). All requested features work. Found one real UI bug (email create form) and a few minor issues. When testing started, the preview nodejs process was running old code: GET /api/panel/visitors/recent returned 404 'Cannot GET'. After `supervisorctl restart nodejs` it returns 401 without a token, as it should.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/panel/visitors/recent (server-logs fallback, js/hosting-log-analytics.js recent())", "issue": "recent() has no 24-hour cutoff. It returns the newest 30 human page views from this month's and last month's archives, so entries can be weeks old, while the route comment and the UI note say 'last 24 hours'. Reproduced in js/tests/test_hosting_log_analytics.js: a 20-day-old entry is returned."},
+      {"endpoint": "preview nodejs process", "issue": "js/ has no hot reload. The nodejs process started at 05:46, before cpanel-routes.js was edited (06:25), so /api/panel/visitors/recent returned 404 until I restarted it. Restart nodejs after changing js/ files, and make sure the production deploy restarts it too."},
+      {"endpoint": "js/hosting-log-analytics.js PROXY_IPS", "issue": "Only process.env.WHM_HOST is treated as the server's own (tunnel) IP. Plans on another server (plan.whmHost / req.whmHost) would get their tunnel IP geolocated as a real country instead of XX. Days are bucketed by UTC date (minor)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "EmailManager create form (real panel and demo)", "issue": "The local-part input collapses to 26px and the domain select grows to 1148px, overflowing the form card on the right (select right edge 1584px vs form 1552px at a 1920 viewport). Users can barely see what they type. Cause: the generic `.em-form-field input, .em-form-field select` rules (flex:1 plus border) also hit the input/select inside `.em-email-input`, and the select ends up taking all the width. Fix: e.g. `.em-email-input input{flex:1 1 auto;min-width:0}` and `.em-email-input select{flex:0 0 auto;width:auto;max-width:50%}`.", "selector": "[data-testid='em-input-email'], [data-testid='em-input-domain']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Analytics: Visitor map vs Visitors by country", "issues": ["Country names differ: the map readout uses topojson names ('United States of America') and the table uses Intl names ('United States')."]},
+      {"screen": "Analytics: Last visitors", "issues": ["The IP <code> is in a noticeably larger font than the country, path and time columns, so the row looks unbalanced. Country names use the small mono font."]},
+      {"screen": "Analytics i18n", "issues": ["None of the new strings are in frontend/src/locales/{en,fr,zh,hi}.json: an.visitorMap, an.mapHint, an.fewer, an.more, an.visitorsShort, an.lastVisitors, an.viewLastVisitors, an.refresh, an.noRecentVisitors, an.lastVisitorsNote. Non-English users see English. (The demo.* keys are present.)"]},
+      {"screen": "Demo: Domains tab", "issues": ["The demo session has isGold:true and the Overview shows 'Golden plan', but the Domains tab shows the 'Visitor Captcha — Gold-only feature / Upgrade to Gold' upsell. The main domain also shows a 'NO SSL' badge although demo /domains/ssl says enabled. The sample data contradicts itself."]},
+      {"screen": "Telegram hostPanelDemo handler (_index.js ~17273)", "issues": ["The reply to the '👀 Try HostPanel Demo' button is English-only for every language; the inline demo message after the hosting menu is localized."]}
+    ]
+  },
+  "test_report_links": ["/app/js/tests/test_hosting_log_analytics.js", "/app/js/tests/test_visitor_report.js"],
+  "action_items": [
+    "Fix the EmailManager create-form layout (local-part input collapsed, domain select overflowing) via the .em-email-input CSS",
+    "Either add a 24 h cutoff in hosting-log-analytics recent() (filter r.at >= Date.now()-86400000) or change the UI note and route comment",
+    "Add the new an.* Analytics strings to the fr/zh/hi locale files (and en)",
+    "Make the demo data consistent: no Gold-upsell captcha banner and no 'NO SSL' badge for the Gold demo plan",
+    "Use the same country-name source on the map readout and the table (e.g. Intl.DisplayNames via ISO code)",
+    "Restart the nodejs supervisor process after js/ edits (no hot reload); it was stale in preview"
+  ],
+  "critical_code_review_comments": [
+    "demoApi blocks every non-GET request with DEMO_BLOCKED, and AuthContext.api short-circuits to demoApi before fetch. Verified that no /api/panel request leaves the browser in demo mode (0 network calls across all flows). Good design.",
+    "orderDest() static review: every destination route exists in Shell.js (campaigns, campaigns/:id, quick-call, text-call, messages, fax, lookup, ai-agents, orders/:id, numbers, numbers/:phone, esim, esim/:id, travel-esim, bulk-sms, texting). The order of checks is correct: /fax-numbers before /fax, /numbers/orders/:id before /numbers/:phone/, /campaigns/estimate excluded. The POST /campaigns response has {campaign:{id}}, which matches d.campaign?.id.",
+    "VisitorMap: the world-atlas JSON is lazy-loaded and cached at module level, and React.createElement is used to dodge the visual-edits span wrapping. If the import fails, the .catch(() => {}) leaves the map in its loading state forever with no error shown.",
+    "loadEntries cache key is cpUser|domain and ignores days. That is fine because the same archives are always loaded, but the cache never evicts (an unbounded Map in a long-running process)."
+  ],
+  "updated_files": ["/app/js/tests/test_hosting_log_analytics.js (new regression test)"],
+  "success_rate": {"backend": "95% (6/6 visitor report tests; 9/10 log analytics tests, the failure is the 24 h cutoff)", "frontend": "100% of requested flows pass; 1 UI layout bug found"},
+  "seed_data_creation": "None. Demo mode is client-side only; no data was created or changed.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Demo: /panel?demo=1 (no login). testids used: panel-demo-banner, panel-demo-exit, panel-demo-button and panel-demo-cta (login page), store-header-demo and store-hero-demo (/store), panel-tab-analytics, an-visitor-map, an-map-country-XX, an-visitor-map-readout, an-last-visitors-button, an-last-visitor-N, an-country-N(-value), fm-new-dir-btn, fm-new-dir-input, fm-new-dir-create, fm-delete-<name>, fm-error, em-create-btn, em-input-email, em-submit-create, em-error, dl-add-btn, dl-add-input, dl-add-submit, dl-error. With the 7-day period, US=289 visitors (1240*7/30). Run `cd /app/js && node tests/test_visitor_report.js && node tests/test_hosting_log_analytics.js`. The nodejs process must be restarted after js/ edits."
+}

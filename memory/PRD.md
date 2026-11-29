@@ -877,3 +877,12 @@ Per-minute/usage rates appear ONLY on /pricing (UsageRates). In-app and landing 
 - NEW Last Visitors list (24h, human only): flag, country, IP, page, device/browser, time — GET /api/panel/visitors/recent?domain=
 - Passwordless view-only demo /panel?demo=1 (sample data) linked from login page, /store landing, Telegram Hosting menu (hostPanelDemo button)
 - Deployed app-main 1817bbb (health 200). White labels get it via Save to GitHub -> sync-whitelabel workflow
+
+## 2026-11-29 (2) — HostPanel analytics everywhere + reports + map
+- Visitor Map (world-atlas, shaded by visitors), Last Visitors, flags/country names; works for EXTERNAL-DNS domains via server access-log archives (~/logs/<domain>-Mon-YYYY.gz, cpanel-proxy.downloadFile + js/hosting-log-analytics.js, geoip-country), source note "refresh every 24 h"
+- WHM 68.183.77.106: Apache mod_remoteip now uses CF-Connecting-IP from the cloudflared tunnel (pre_main_global.conf, backup /root/pre_main_global.conf.bak-*) so logs record real visitor IPs (user approved)
+- Weekly Telegram visitor report per plan (js/hosting-visitor-report.js, hourly singleton job, every 7 days per plan, /visitorreport_off|_on)
+- Post-payment destinations added: campaigns, quick call, text-call, messages, fax, lookup, ai-agents, number orders
+- WL rollout: /opt/nomadly/wlh/wl_hostpanel_deploy.sh (live WL tree + hostpanel_overlay.tgz + patch_index.py for WL _index.js); backend files also in wl_redis_overlay.tgz. Deployed app-wl, app-voodoo, app-proshop.
+- Tests: test_visitor_report 6/0, test_hosting_log_analytics 10/0; testing iteration_330
+- Open: map/table country-name mismatch, Last-visitors IP font size, demo Gold-plan banner inconsistencies, fr/zh/hi strings for new an.* keys, WL email-form CSS fix (WL App.css differs)

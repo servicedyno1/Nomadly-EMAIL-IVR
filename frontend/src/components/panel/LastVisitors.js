@@ -10,11 +10,12 @@ export default function LastVisitors({ domain }) {
   const { t, i18n } = useTranslation();
   const { api } = useAuth();
   const [rows, setRows] = useState(null);
+  const [src, setSrc] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const load = async () => {
     setBusy(true); setErr('');
-    try { const r = await api(`/visitors/recent${domain ? `?domain=${encodeURIComponent(domain)}` : ''}`); if (r.success) setRows(r.visitors || []); else setErr(r.error || 'Failed'); } catch (e) { setErr(e.message); } finally { setBusy(false); }
+    try { const r = await api(`/visitors/recent${domain ? `?domain=${encodeURIComponent(domain)}` : ''}`); if (r.success) { setRows(r.visitors || []); setSrc(r.source || ''); } else setErr(r.error || 'Failed'); } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   return (
     <div className="an-section" data-testid="an-last-visitors" style={{ gridColumn: "1 / -1" }}>
@@ -37,7 +38,7 @@ export default function LastVisitors({ domain }) {
           ))}
         </div>
       )}
-      <p style={{ fontSize: 12, opacity: 0.6, marginTop: 10 }}>{t('an.lastVisitorsNote', 'Real people only (bots filtered out), last 24 hours. Visitor totals refresh daily.')}</p>
+      <p style={{ fontSize: 12, opacity: 0.6, marginTop: 10 }}>{src === 'server_logs' ? t('an.lastVisitorsLogsNote', 'Real people only (bots filtered out), from the latest 24 hours of server logs. Logs update about once a day.') : t('an.lastVisitorsNote', 'Real people only (bots filtered out), last 24 hours. Visitor totals refresh daily.')}</p>
     </div>
   );
 }
