@@ -1,5 +1,13 @@
 'use strict'
 // eSIM BulkSMS texts in the bots' languages (en, fr, zh, hi, fa). Missing keys fall back to English.
+// Start times in New York time: "11:00 AM ET" today, "Dec 1, 11:00 AM ET" on another day.
+const LOC = { en: 'en-US', fr: 'fr-FR', zh: 'zh-CN', hi: 'hi-IN', fa: 'fa-IR-u-ca-gregory' }
+const etDay = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(d)
+function etAt(at, lang = 'en') {
+  const d = new Date(at); if (isNaN(d)) return ''
+  const o = { timeZone: 'America/New_York' }, loc = LOC[lang] || 'en-US', time = new Intl.DateTimeFormat(loc, { ...o, hour: 'numeric', minute: '2-digit' }).format(d)
+  return `${etDay(d) === etDay(new Date()) ? '' : `${new Intl.DateTimeFormat(loc, { ...o, month: 'short', day: 'numeric' }).format(d)}, `}${time} ET`
+}
 const money = (x) => `$${Number(x).toFixed(2).replace(/\.00$/, '')}`
 
 const en = {
@@ -17,7 +25,7 @@ const en = {
   next_free: (d) => `👉 Next day with room: ${d} — tap it to book that day.`,
   free: 'free',
   hour_q: (d, parts, f, t) => `🕐 Start hour on ${d} (ET). Free capacity per hour is shown. Your campaign: ${parts} SMS (it may run over several hours).\n\nOnly hours when it's ${f}:00–${t}:00 across the mainland USA are offered. Recipients in Alaska, Hawaii or Atlantic Canada may get the text later the same day.`,
-  booking: (o) => `🧾 <b>Booking ${o.code}</b>\n${o.parts} SMS × $${o.unit} · ${o.date} from ${o.hour}:00 ET · ends ~${o.end} ET\nTotal: <b>$${o.price}</b>${o.wallet != null ? ` · wallet $${o.wallet}` : ''}\n\nThe slot is held for ${o.hold} minutes while you pay. SMS that fail or never go out are refunded to your wallet.`,
+  booking: (o) => `🧾 <b>Booking ${o.code}</b>\n${o.parts} SMS × $${o.unit} · ${o.start} · ends ~${o.end} ET\nTotal: <b>$${o.price}</b>${o.wallet != null ? ` · wallet $${o.wallet}` : ''}\n\nThe slot is held for ${o.hold} minutes while you pay. SMS that fail or never go out are refunded to your wallet.`,
   wallet_low: (p) => `⚠️ Your wallet needs ${money(p)}. Top up, or pay with crypto / bank.`,
   one_min_balance: (p) => `💳 Sending a text needs at least ${money(p.min)} in your wallet. You have ${money(p.bal)}. Add funds to send.`,
   one_receipt: (p) => `💳 ${money(p.charged)} charged · balance ${money(p.bal)}`,
@@ -80,12 +88,12 @@ const en = {
   err_tests_used: (n) => `You've used your ${n} test texts for this campaign.`,
   err_quota_used: 'Your daily SMS allowance is used up. Try again after the reset.',
   err_opted: 'This number opted out of receiving texts.',
-  n_booking: (v, d, h) => `✅ Booking confirmed: ${v} SMS from ${d} ${h}:00 ET. We'll tell you when sending starts.`,
+  n_booking: (v, at, now) => now ? `✅ Booking confirmed: ${v} SMS. Sending starts now.` : `✅ Booking confirmed: ${v} SMS. Starts ${etAt(at, 'en')}. We'll tell you when sending starts.`,
   n_refund_cancel: (v, d, p) => `↩️ Booking of ${v} SMS on ${d} cancelled. ${money(p)} refunded to your wallet.`,
   n_refund_unsent: (name, parts, a) => `↩️ Campaign “${name}”: ${parts} SMS failed or couldn’t be sent. ${money(a)} refunded to your wallet.`,
   n_quota: (t) => `⛔ Your daily SMS allowance is used up. Texts over the allowance were not sent. It resets at ${t} UTC.`,
-  n_started: (name) => `🚀 Campaign “${name}” started sending.`,
-  n_progress: (name, pct, s, tot, eta) => `📈 Campaign “${name}” — ${pct}% done (${s}/${tot} sent).${eta ? ` About ${eta} left.` : ''}`,
+  n_started: (name, at) => `🚀 Campaign “${name}” started sending${at ? ` at ${etAt(at, 'en')}` : ''}.`,
+  n_progress: (name, pct, s, tot, eta, at) => `📈 Campaign “${name}” — ${pct}% done (${s}/${tot} sent).${at ? ` Started ${etAt(at, 'en')}.` : ''}${eta ? ` About ${eta} left.` : ''}`,
   n_late: (name, sent, total) => `⏳ Campaign “${name}” is running behind: ${sent} of ${total} texts out so far. Sending continues automatically; anything not delivered within 2 days of the start is refunded.`,
   n_inbound: (from, text) => `💬 Reply from ${from}:\n${text}`,
   n_inbound_stop: (from, text) => `💬 Reply from ${from} (opted out — blocked for all future campaigns):\n${text}`,
@@ -106,7 +114,7 @@ const fr = {
   next_free: (d) => `👉 Prochain jour disponible : ${d} — touchez-le pour réserver ce jour.`,
   free: 'libres',
   hour_q: (d, parts, f, t) => `🕐 Heure de début le ${d} (ET). La capacité libre par heure est affichée. Votre campagne : ${parts} SMS (peut durer plusieurs heures).\n\nSeules les heures où il est ${f}h–${t}h sur tout le territoire continental des USA sont proposées. En Alaska, à Hawaï ou au Canada atlantique, le SMS peut arriver plus tard le même jour.`,
-  booking: (o) => `🧾 <b>Réservation ${o.code}</b>\n${o.parts} SMS × ${o.unit} $ · ${o.date} à partir de ${o.hour}:00 ET · fin ~${o.end} ET\nTotal : <b>${o.price} $</b>${o.wallet != null ? ` · portefeuille ${o.wallet} $` : ''}\n\nLe créneau est réservé ${o.hold} minutes pendant le paiement. Les SMS en échec ou non envoyés sont remboursés sur votre portefeuille.`,
+  booking: (o) => `🧾 <b>Réservation ${o.code}</b>\n${o.parts} SMS × ${o.unit} $ · ${o.start} · fin ~${o.end} ET\nTotal : <b>${o.price} $</b>${o.wallet != null ? ` · portefeuille ${o.wallet} $` : ''}\n\nLe créneau est réservé ${o.hold} minutes pendant le paiement. Les SMS en échec ou non envoyés sont remboursés sur votre portefeuille.`,
   wallet_low: (p) => `⚠️ Il faut ${money(p)} dans votre portefeuille. Rechargez, ou payez en crypto / virement.`,
   one_min_balance: (p) => `💳 Pour envoyer un texto, votre portefeuille doit contenir au moins ${money(p.min)}. Vous avez ${money(p.bal)}. Rechargez pour envoyer.`,
   one_receipt: (p) => `💳 ${money(p.charged)} débité · solde ${money(p.bal)}`,
@@ -169,12 +177,12 @@ const fr = {
   err_tests_used: (n) => `Vous avez utilisé vos ${n} SMS tests pour cette campagne.`,
   err_quota_used: 'Votre quota SMS du jour est épuisé. Réessayez après la remise à zéro.',
   err_opted: 'Ce numéro s’est désinscrit des SMS.',
-  n_booking: (v, d, h) => `✅ Réservation confirmée : ${v} SMS à partir du ${d} ${h}:00 ET. Nous vous préviendrons au démarrage.`,
+  n_booking: (v, at, now) => now ? `✅ Réservation confirmée : ${v} SMS. L’envoi démarre maintenant.` : `✅ Réservation confirmée : ${v} SMS. Début ${etAt(at, 'fr')}. Nous vous préviendrons au démarrage.`,
   n_refund_cancel: (v, d, p) => `↩️ Réservation de ${v} SMS le ${d} annulée. ${money(p)} remboursés sur votre portefeuille.`,
   n_refund_unsent: (name, parts, a) => `↩️ Campagne « ${name} » : ${parts} SMS en échec ou non envoyés. ${money(a)} remboursés sur votre portefeuille.`,
   n_quota: (t) => `⛔ Votre quota SMS du jour est épuisé. Les SMS au-delà n’ont pas été envoyés. Remise à zéro à ${t} UTC.`,
-  n_started: (name) => `🚀 La campagne « ${name} » a commencé l’envoi.`,
-  n_progress: (name, pct, s, tot, eta) => `📈 Campagne « ${name} » — ${pct}% effectué (${s}/${tot} envoyés).${eta ? ` Encore environ ${eta}.` : ''}`,
+  n_started: (name, at) => `🚀 La campagne « ${name} » a commencé l’envoi${at ? ` à ${etAt(at, 'fr')}` : ''}.`,
+  n_progress: (name, pct, s, tot, eta, at) => `📈 Campagne « ${name} » — ${pct}% effectué (${s}/${tot} envoyés).${at ? ` Démarrée ${etAt(at, 'fr')}.` : ''}${eta ? ` Encore environ ${eta}.` : ''}`,
   n_late: (name, sent, total) => `⏳ La campagne « ${name} » a du retard : ${sent} sur ${total} textos envoyés. L’envoi continue automatiquement ; tout ce qui n’est pas livré dans les 2 jours est remboursé.`,
   n_inbound: (from, text) => `💬 Réponse de ${from} :\n${text}`,
   n_inbound_stop: (from, text) => `💬 Réponse de ${from} (désinscrit — bloqué pour toutes les futures campagnes) :\n${text}`,
@@ -195,7 +203,7 @@ const zh = {
   next_free: (d) => `👉 最近有空位的日期：${d} — 点击即可预订该日。`,
   free: '可用',
   hour_q: (d, parts, f, t) => `🕐 ${d} 的开始时间（ET），显示每小时可用容量。您的活动：${parts} 条短信（可能持续数小时）。\n\n仅提供美国本土各地均处于 ${f}:00–${t}:00 的时段。阿拉斯加、夏威夷或加拿大大西洋地区的收件人可能在当天稍晚收到。`,
-  booking: (o) => `🧾 <b>预订 ${o.code}</b>\n${o.parts} 条 × $${o.unit} · ${o.date} ${o.hour}:00 ET 开始 · 约 ${o.end} ET 结束\n合计：<b>$${o.price}</b>${o.wallet != null ? ` · 钱包 $${o.wallet}` : ''}\n\n付款期间时段保留 ${o.hold} 分钟。失败或未发出的短信将退款到您的钱包。`,
+  booking: (o) => `🧾 <b>预订 ${o.code}</b>\n${o.parts} 条 × $${o.unit} · ${o.start} · 约 ${o.end} ET 结束\n合计：<b>$${o.price}</b>${o.wallet != null ? ` · 钱包 $${o.wallet}` : ''}\n\n付款期间时段保留 ${o.hold} 分钟。失败或未发出的短信将退款到您的钱包。`,
   wallet_low: (p) => `⚠️ 您的钱包需要 ${money(p)}。请充值，或使用加密货币 / 银行支付。`,
   one_min_balance: (p) => `💳 发送短信需要钱包至少有 ${money(p.min)}。您当前有 ${money(p.bal)}。请充值后发送。`,
   one_receipt: (p) => `💳 已扣 ${money(p.charged)} · 余额 ${money(p.bal)}`,
@@ -258,12 +266,12 @@ const zh = {
   err_tests_used: (n) => `此活动的 ${n} 次测试已用完。`,
   err_quota_used: '今日短信额度已用完，请在重置后再试。',
   err_opted: '此号码已退订短信。',
-  n_booking: (v, d, h) => `✅ 预订已确认：${v} 条短信，${d} ${h}:00 ET 开始。开始发送时会通知您。`,
+  n_booking: (v, at, now) => now ? `✅ 预订已确认：${v} 条短信。现在开始发送。` : `✅ 预订已确认：${v} 条短信。开始时间 ${etAt(at, 'zh')}。开始发送时会通知您。`,
   n_refund_cancel: (v, d, p) => `↩️ ${d} 的 ${v} 条短信预订已取消，${money(p)} 已退回您的钱包。`,
   n_refund_unsent: (name, parts, a) => `↩️ 活动“${name}”：${parts} 条短信失败或未能发出，${money(a)} 已退回您的钱包。`,
   n_quota: (t) => `⛔ 今日短信额度已用完，超出部分未发送。将于 ${t} UTC 重置。`,
-  n_started: (name) => `🚀 活动“${name}”已开始发送。`,
-  n_progress: (name, pct, s, tot, eta) => `📈 活动“${name}” — 已完成 ${pct}%（已发送 ${s}/${tot}）。${eta ? ` 预计还需约 ${eta}。` : ''}`,
+  n_started: (name, at) => `🚀 活动“${name}”已${at ? `于 ${etAt(at, 'zh')} ` : ''}开始发送。`,
+  n_progress: (name, pct, s, tot, eta, at) => `📈 活动“${name}” — 已完成 ${pct}%（已发送 ${s}/${tot}）。${at ? ` 开始于 ${etAt(at, 'zh')}。` : ''}${eta ? ` 预计还需约 ${eta}。` : ''}`,
   n_late: (name, sent, total) => `⏳ 活动“${name}”进度滞后：已发送 ${sent}/${total} 条。发送会自动继续；开始后 2 天内未送达的部分将退款。`,
   n_inbound: (from, text) => `💬 来自 ${from} 的回复：\n${text}`,
   n_inbound_stop: (from, text) => `💬 来自 ${from} 的回复（已退订 — 所有后续活动均已屏蔽）：\n${text}`,
@@ -284,7 +292,7 @@ const hi = {
   next_free: (d) => `👉 अगला खाली दिन: ${d} — उस दिन बुक करने के लिए टैप करें।`,
   free: 'खाली',
   hour_q: (d, parts, f, t) => `🕐 ${d} को शुरू होने का समय (ET)। हर घंटे की खाली क्षमता दिखाई गई है। आपका अभियान: ${parts} SMS (कई घंटे चल सकता है)।\n\nकेवल वे घंटे दिखाए गए हैं जब पूरे मुख्य USA में ${f}:00–${t}:00 हो। अलास्का, हवाई या अटलांटिक कनाडा में SMS उसी दिन थोड़ा बाद पहुँच सकता है।`,
-  booking: (o) => `🧾 <b>बुकिंग ${o.code}</b>\n${o.parts} SMS × $${o.unit} · ${o.date} ${o.hour}:00 ET से · ~${o.end} ET तक\nकुल: <b>$${o.price}</b>${o.wallet != null ? ` · वॉलेट $${o.wallet}` : ''}\n\nभुगतान के दौरान स्लॉट ${o.hold} मिनट के लिए रोका गया है। विफल या न भेजे गए SMS का पैसा वॉलेट में लौटता है।`,
+  booking: (o) => `🧾 <b>बुकिंग ${o.code}</b>\n${o.parts} SMS × $${o.unit} · ${o.start} · ~${o.end} ET तक\nकुल: <b>$${o.price}</b>${o.wallet != null ? ` · वॉलेट $${o.wallet}` : ''}\n\nभुगतान के दौरान स्लॉट ${o.hold} मिनट के लिए रोका गया है। विफल या न भेजे गए SMS का पैसा वॉलेट में लौटता है।`,
   wallet_low: (p) => `⚠️ आपके वॉलेट में ${money(p)} चाहिए। टॉप-अप करें या क्रिप्टो / बैंक से भुगतान करें।`,
   one_min_balance: (p) => `💳 टेक्स्ट भेजने के लिए वॉलेट में कम से कम ${money(p.min)} होना चाहिए। आपके पास ${money(p.bal)} है। भेजने के लिए फंड जोड़ें।`,
   one_receipt: (p) => `💳 ${money(p.charged)} काटे गए · बैलेंस ${money(p.bal)}`,
@@ -347,12 +355,12 @@ const hi = {
   err_tests_used: (n) => `आपने इस अभियान के ${n} टेस्ट SMS इस्तेमाल कर लिए हैं।`,
   err_quota_used: 'आज की SMS सीमा खत्म हो गई है। रीसेट के बाद फिर कोशिश करें।',
   err_opted: 'इस नंबर ने SMS पाने से ऑप्ट-आउट किया है।',
-  n_booking: (v, d, h) => `✅ बुकिंग पुष्ट: ${v} SMS, ${d} ${h}:00 ET से। भेजना शुरू होने पर हम बताएँगे।`,
+  n_booking: (v, at, now) => now ? `✅ बुकिंग पुष्ट: ${v} SMS। भेजना अभी शुरू हो रहा है।` : `✅ बुकिंग पुष्ट: ${v} SMS। शुरू: ${etAt(at, 'hi')}। भेजना शुरू होने पर हम बताएँगे।`,
   n_refund_cancel: (v, d, p) => `↩️ ${d} की ${v} SMS बुकिंग रद्द। ${money(p)} आपके वॉलेट में लौटाए गए।`,
   n_refund_unsent: (name, parts, a) => `↩️ अभियान “${name}”: ${parts} SMS विफल रहे या भेजे नहीं जा सके। ${money(a)} आपके वॉलेट में लौटाए गए।`,
   n_quota: (t) => `⛔ आज की SMS सीमा खत्म हो गई। सीमा से ऊपर के SMS नहीं भेजे गए। ${t} UTC पर रीसेट होगा।`,
-  n_started: (name) => `🚀 अभियान “${name}” भेजना शुरू हुआ।`,
-  n_progress: (name, pct, s, tot, eta) => `📈 अभियान “${name}” — ${pct}% पूरा (${s}/${tot} भेजे गए)।${eta ? ` लगभग ${eta} शेष।` : ''}`,
+  n_started: (name, at) => `🚀 अभियान “${name}” भेजना शुरू हुआ${at ? ` (${etAt(at, 'hi')})` : ''}।`,
+  n_progress: (name, pct, s, tot, eta, at) => `📈 अभियान “${name}” — ${pct}% पूरा (${s}/${tot} भेजे गए)।${at ? ` शुरू: ${etAt(at, 'hi')}।` : ''}${eta ? ` लगभग ${eta} शेष।` : ''}`,
   n_late: (name, sent, total) => `⏳ अभियान “${name}” देर से चल रहा है: अब तक ${total} में से ${sent} संदेश भेजे गए। भेजना अपने-आप जारी रहेगा; शुरू होने के 2 दिन में न पहुँचे संदेश रिफंड होंगे।`,
   n_inbound: (from, text) => `💬 ${from} से जवाब:\n${text}`,
   n_inbound_stop: (from, text) => `💬 ${from} से जवाब (ऑप्ट-आउट — सभी भविष्य के अभियानों के लिए ब्लॉक):\n${text}`,
@@ -373,7 +381,7 @@ const fa = {
   next_free: (d) => `👉 نزدیک‌ترین روز با ظرفیت: ${d} — برای رزرو آن روز لمس کنید.`,
   free: 'آزاد',
   hour_q: (d, parts, f, t) => `🕐 ساعت شروع در ${d} (ET). ظرفیت آزاد هر ساعت نشان داده شده. کمپین شما: ${parts} پیامک (ممکن است چند ساعت طول بکشد).\n\nفقط ساعت‌هایی ارائه می‌شود که در کل سرزمین اصلی آمریکا ${f}:00 تا ${t}:00 باشد. گیرندگان آلاسکا، هاوایی یا کانادای آتلانتیک ممکن است همان روز کمی دیرتر دریافت کنند.`,
-  booking: (o) => `🧾 <b>رزرو ${o.code}</b>\n${o.parts} پیامک × $${o.unit} · ${o.date} از ${o.hour}:00 ET · پایان ~${o.end} ET\nمجموع: <b>$${o.price}</b>${o.wallet != null ? ` · کیف پول $${o.wallet}` : ''}\n\nزمان شما ${o.hold} دقیقه برای پرداخت نگه داشته می‌شود. پیامک‌های ناموفق یا ارسال‌نشده به کیف پول بازپرداخت می‌شوند.`,
+  booking: (o) => `🧾 <b>رزرو ${o.code}</b>\n${o.parts} پیامک × $${o.unit} · ${o.start} · پایان ~${o.end} ET\nمجموع: <b>$${o.price}</b>${o.wallet != null ? ` · کیف پول $${o.wallet}` : ''}\n\nزمان شما ${o.hold} دقیقه برای پرداخت نگه داشته می‌شود. پیامک‌های ناموفق یا ارسال‌نشده به کیف پول بازپرداخت می‌شوند.`,
   wallet_low: (p) => `⚠️ کیف پول شما به ${money(p)} نیاز دارد. شارژ کنید یا با رمزارز / بانک بپردازید.`,
   one_min_balance: (p) => `💳 برای ارسال پیامک، کیف پول شما باید حداقل ${money(p.min)} داشته باشد. موجودی شما ${money(p.bal)} است. برای ارسال شارژ کنید.`,
   one_receipt: (p) => `💳 ${money(p.charged)} کسر شد · موجودی ${money(p.bal)}`,
@@ -436,12 +444,12 @@ const fa = {
   err_tests_used: (n) => `${n} پیامک آزمایشی این کمپین را استفاده کرده‌اید.`,
   err_quota_used: 'سهمیه پیامک امروز تمام شده. بعد از بازنشانی دوباره امتحان کنید.',
   err_opted: 'این شماره دریافت پیامک را لغو کرده است.',
-  n_booking: (v, d, h) => `✅ رزرو تأیید شد: ${v} پیامک از ${d} ${h}:00 ET. هنگام شروع ارسال خبرتان می‌کنیم.`,
+  n_booking: (v, at, now) => now ? `✅ رزرو تأیید شد: ${v} پیامک. ارسال همین حالا شروع می‌شود.` : `✅ رزرو تأیید شد: ${v} پیامک. شروع: ${etAt(at, 'fa')}. هنگام شروع ارسال خبرتان می‌کنیم.`,
   n_refund_cancel: (v, d, p) => `↩️ رزرو ${v} پیامک در ${d} لغو شد. ${money(p)} به کیف پول شما بازگشت.`,
   n_refund_unsent: (name, parts, a) => `↩️ کمپین «${name}»: ${parts} پیامک ناموفق بود یا ارسال نشد. ${money(a)} به کیف پول شما بازگشت.`,
   n_quota: (t) => `⛔ سهمیه پیامک امروز تمام شد. پیامک‌های بیش از سهمیه ارسال نشدند. بازنشانی ساعت ${t} UTC.`,
-  n_started: (name) => `🚀 ارسال کمپین «${name}» شروع شد.`,
-  n_progress: (name, pct, s, tot, eta) => `📈 کمپین «${name}» — ${pct}٪ انجام شد (${s}/${tot} ارسال‌شده).${eta ? ` حدود ${eta} باقی مانده.` : ''}`,
+  n_started: (name, at) => `🚀 ارسال کمپین «${name}» شروع شد${at ? ` (${etAt(at, 'fa')})` : ''}.`,
+  n_progress: (name, pct, s, tot, eta, at) => `📈 کمپین «${name}» — ${pct}٪ انجام شد (${s}/${tot} ارسال‌شده).${at ? ` شروع: ${etAt(at, 'fa')}.` : ''}${eta ? ` حدود ${eta} باقی مانده.` : ''}`,
   n_late: (name, sent, total) => `⏳ کمپین «${name}» عقب است: تاکنون ${sent} از ${total} پیامک ارسال شده. ارسال خودکار ادامه دارد؛ هرچه تا ۲ روز پس از شروع تحویل نشود بازپرداخت می‌شود.`,
   n_inbound: (from, text) => `💬 پاسخ از ${from}:\n${text}`,
   n_inbound_stop: (from, text) => `💬 پاسخ از ${from} (لغو اشتراک — برای همه کمپین‌های آینده مسدود شد):\n${text}`,
@@ -641,7 +649,7 @@ const SHORT = {
     when_q: (o) => `🚀 <b>4/4 · When</b> · ${o.parts} SMS\n${o.nowPrice != null ? `🚀 Now: <b>$${o.nowPrice}</b>` : o.later ? `🚀 Today from ${o.later} ET: <b>$${o.laterPrice}</b>` : o.lines && o.quiet ? (o.win ? QN.en(o.win) : '🌙 Quiet hours now — schedule instead.') : '⏳ Today is full — schedule instead.'}\n📅 ${o.minHours} h+ ahead: <b>$${o.schedPrice}</b> <s>$${o.list}</s>\n💬 Replies ${o.replyFee ? `on (+$${o.fee})` : `off · +$${o.fee} to add`}`,
     day_q: '📅 Pick a day (ET):',
     hour_q: (d, parts) => `🕐 Start time on ${d} (ET) · ${parts} SMS`,
-    booking: (o) => `🧾 <b>Booking ${o.code}</b>\n${o.parts} SMS · ${o.date} ${o.hour}:00 ET (ends ~${o.end})\nTotal <b>$${o.price}</b>${o.wallet != null ? ` · wallet $${o.wallet}` : ''}\n⏳ Held ${o.hold} min · unsent texts are refunded`,
+    booking: (o) => `🧾 <b>Booking ${o.code}</b>\n${o.parts} SMS · ${o.start} (ends ~${o.end})\nTotal <b>$${o.price}</b>${o.wallet != null ? ` · wallet $${o.wallet}` : ''}\n⏳ Held ${o.hold} min · unsent texts are refunded`,
     disc_line: (pct, list) => `🏷 −${pct}% (was $${list})`,
     now_line: '🚀 Starts right away once paid.',
     replies_line: (f) => `💬 Replies +$${f}`,
@@ -671,7 +679,7 @@ const SHORT = {
     when_q: (o) => `🚀 <b>4/4 · Quand</b> · ${o.parts} SMS\n${o.nowPrice != null ? `🚀 Maintenant : <b>${o.nowPrice} $</b>` : o.later ? `🚀 Aujourd’hui dès ${o.later} ET : <b>${o.laterPrice} $</b>` : o.lines && o.quiet ? (o.win ? QN.fr(o.win) : '🌙 Heures calmes — programmez plutôt.') : '⏳ Complet aujourd’hui — programmez plutôt.'}\n📅 ${o.minHours} h+ à l’avance : <b>${o.schedPrice} $</b> <s>${o.list} $</s>\n💬 Réponses ${o.replyFee ? `activées (+${o.fee} $)` : `désactivées · +${o.fee} $ pour ajouter`}`,
     day_q: '📅 Choisissez un jour (ET) :',
     hour_q: (d, parts) => `🕐 Heure de début le ${d} (ET) · ${parts} SMS`,
-    booking: (o) => `🧾 <b>Réservation ${o.code}</b>\n${o.parts} SMS · ${o.date} ${o.hour}:00 ET (fin ~${o.end})\nTotal <b>${o.price} $</b>${o.wallet != null ? ` · portefeuille ${o.wallet} $` : ''}\n⏳ Bloquée ${o.hold} min · SMS non envoyés remboursés`,
+    booking: (o) => `🧾 <b>Réservation ${o.code}</b>\n${o.parts} SMS · ${o.start} (fin ~${o.end})\nTotal <b>${o.price} $</b>${o.wallet != null ? ` · portefeuille ${o.wallet} $` : ''}\n⏳ Bloquée ${o.hold} min · SMS non envoyés remboursés`,
     disc_line: (pct, list) => `🏷 −${pct} % (au lieu de ${list} $)`,
     now_line: '🚀 Démarre immédiatement après paiement.',
     replies_line: (f) => `💬 Réponses +${f} $`,
@@ -701,7 +709,7 @@ const SHORT = {
     when_q: (o) => `🚀 <b>4/4 · 发送时间</b> · ${o.parts} 条\n${o.nowPrice != null ? `🚀 立即：<b>$${o.nowPrice}</b>` : o.later ? `🚀 今天 ${o.later} ET 起：<b>$${o.laterPrice}</b>` : o.lines && o.quiet ? (o.win ? QN.zh(o.win) : '🌙 现在是免打扰时段 — 请预约。') : '⏳ 今天已满 — 请预约。'}\n📅 提前 ${o.minHours} 小时：<b>$${o.schedPrice}</b> <s>$${o.list}</s>\n💬 回复 ${o.replyFee ? `已开启（+$${o.fee}）` : `关闭 · +$${o.fee} 开启`}`,
     day_q: '📅 选择日期（ET）：',
     hour_q: (d, parts) => `🕐 ${d} 开始时间（ET）· ${parts} 条`,
-    booking: (o) => `🧾 <b>预订 ${o.code}</b>\n${o.parts} 条 · ${o.date} ${o.hour}:00 ET（约 ${o.end} 结束）\n合计 <b>$${o.price}</b>${o.wallet != null ? ` · 钱包 $${o.wallet}` : ''}\n⏳ 保留 ${o.hold} 分钟 · 未发出的短信退款`,
+    booking: (o) => `🧾 <b>预订 ${o.code}</b>\n${o.parts} 条 · ${o.start}（约 ${o.end} 结束）\n合计 <b>$${o.price}</b>${o.wallet != null ? ` · 钱包 $${o.wallet}` : ''}\n⏳ 保留 ${o.hold} 分钟 · 未发出的短信退款`,
     disc_line: (pct, list) => `🏷 −${pct}%（原价 $${list}）`,
     now_line: '🚀 付款后立即开始发送。',
     replies_line: (f) => `💬 回复 +$${f}`,
@@ -731,7 +739,7 @@ const SHORT = {
     when_q: (o) => `🚀 <b>4/4 · कब</b> · ${o.parts} SMS\n${o.nowPrice != null ? `🚀 अभी: <b>$${o.nowPrice}</b>` : o.later ? `🚀 आज ${o.later} ET से: <b>$${o.laterPrice}</b>` : o.lines && o.quiet ? (o.win ? QN.hi(o.win) : '🌙 अभी शांत समय है — शेड्यूल करें।') : '⏳ आज भर गया — शेड्यूल करें।'}\n📅 ${o.minHours} घंटे+ पहले: <b>$${o.schedPrice}</b> <s>$${o.list}</s>\n💬 जवाब ${o.replyFee ? `चालू (+$${o.fee})` : `बंद · +$${o.fee} में जोड़ें`}`,
     day_q: '📅 दिन चुनें (ET):',
     hour_q: (d, parts) => `🕐 ${d} को शुरू होने का समय (ET) · ${parts} SMS`,
-    booking: (o) => `🧾 <b>बुकिंग ${o.code}</b>\n${o.parts} SMS · ${o.date} ${o.hour}:00 ET (~${o.end} तक)\nकुल <b>$${o.price}</b>${o.wallet != null ? ` · वॉलेट $${o.wallet}` : ''}\n⏳ ${o.hold} मिनट के लिए रोकी गई · न भेजे गए SMS का पैसा वापस`,
+    booking: (o) => `🧾 <b>बुकिंग ${o.code}</b>\n${o.parts} SMS · ${o.start} (~${o.end} तक)\nकुल <b>$${o.price}</b>${o.wallet != null ? ` · वॉलेट $${o.wallet}` : ''}\n⏳ ${o.hold} मिनट के लिए रोकी गई · न भेजे गए SMS का पैसा वापस`,
     disc_line: (pct, list) => `🏷 −${pct}% (पहले $${list})`,
     now_line: '🚀 भुगतान के तुरंत बाद शुरू।',
     replies_line: (f) => `💬 जवाब +$${f}`,
@@ -761,7 +769,7 @@ const SHORT = {
     when_q: (o) => `🚀 <b>۴/۴ · زمان</b> · ${o.parts} پیامک\n${o.nowPrice != null ? `🚀 همین حالا: <b>$${o.nowPrice}</b>` : o.later ? `🚀 امروز از ${o.later} ET: <b>$${o.laterPrice}</b>` : o.lines && o.quiet ? (o.win ? QN.fa(o.win) : '🌙 الان ساعت سکوت است — زمان‌بندی کنید.') : '⏳ امروز پر است — زمان‌بندی کنید.'}\n📅 ${o.minHours} ساعت+ جلوتر: <b>$${o.schedPrice}</b> <s>$${o.list}</s>\n💬 پاسخ‌ها ${o.replyFee ? `روشن (+$${o.fee})` : `خاموش · +$${o.fee} برای افزودن`}`,
     day_q: '📅 یک روز انتخاب کنید (ET):',
     hour_q: (d, parts) => `🕐 ساعت شروع در ${d} (ET) · ${parts} پیامک`,
-    booking: (o) => `🧾 <b>رزرو ${o.code}</b>\n${o.parts} پیامک · ${o.date} ${o.hour}:00 ET (پایان ~${o.end})\nمجموع <b>$${o.price}</b>${o.wallet != null ? ` · کیف پول $${o.wallet}` : ''}\n⏳ ${o.hold} دقیقه نگه داشته می‌شود · پیامک‌های ارسال‌نشده بازپرداخت می‌شوند`,
+    booking: (o) => `🧾 <b>رزرو ${o.code}</b>\n${o.parts} پیامک · ${o.start} (پایان ~${o.end})\nمجموع <b>$${o.price}</b>${o.wallet != null ? ` · کیف پول $${o.wallet}` : ''}\n⏳ ${o.hold} دقیقه نگه داشته می‌شود · پیامک‌های ارسال‌نشده بازپرداخت می‌شوند`,
     disc_line: (pct, list) => `🏷 −${pct}% (قبلاً $${list})`,
     now_line: '🚀 بلافاصله پس از پرداخت شروع می‌شود.',
     replies_line: (f) => `💬 پاسخ‌ها +$${f}`,
@@ -845,6 +853,15 @@ const REVIEW = {
   fa: { rv_q: (to, n) => `📬 <b>بررسی سریع پیامک ${n === 1 ? 'اول' : 'دوم'} شما</b> به ${to}\nآیا به گوشی‌شان رسید؟`, rv_stars: '⭐ به سرویس چه امتیازی می‌دهید؟ (۱ = بد، ۵ = عالی)', rv_thanks: '✅ نظر ثبت شد — متشکریم!', rv_comment_q: '💬 توضیحی دارید؟ به همین پیام پاسخ دهید (اختیاری).', rv_comment_ok: '🙏 متشکریم — نظر شما ذخیره شد.', rv_no_note: '🔍 متأسفیم — همین حالا خط ارسال را دوباره بررسی می‌کنیم.', rv_yes: '✅ بله، رسید', rv_no: '❌ نه', rv_unsure: '🤷 مطمئن نیستم', rv_cp_q: (name) => `🎉 <b>کمپین شما «${name}» کامل شد!</b>\n⭐ به سرویس چه امتیازی می‌دهید؟ (۱ = بد، ۵ = عالی)` },
 }
 for (const [l, d] of Object.entries(REVIEW)) Object.assign(LANGS[l], d)
+
+const START = {
+  en: { starts_at: (at, now) => now ? 'Sending starts now' : `Starts ${etAt(at, 'en')}` },
+  fr: { starts_at: (at, now) => now ? 'L’envoi démarre maintenant' : `Début ${etAt(at, 'fr')}` },
+  zh: { starts_at: (at, now) => now ? '现在开始发送' : `开始时间 ${etAt(at, 'zh')}` },
+  hi: { starts_at: (at, now) => now ? 'भेजना अभी शुरू' : `शुरू: ${etAt(at, 'hi')}` },
+  fa: { starts_at: (at, now) => now ? 'ارسال همین حالا شروع می‌شود' : `شروع: ${etAt(at, 'fa')}` },
+}
+for (const [l, d] of Object.entries(START)) Object.assign(LANGS[l], d)
 
 const pack = (lang) => LANGS[lang] || en
 function t(lang, key, ...args) {
@@ -1115,4 +1132,4 @@ const SPAM = {
   fa: { test_spam: '📥 ممنون — یعنی این خط فیلتر می‌شود. تست بعدی از <b>خط دیگری</b> ارسال می‌شود.', spam_words: 'کلماتی که فیلتر اسپم را فعال می‌کنند', spam_safer: 'نسخه امن‌تر', rv_spam: '📥 در اسپم', btn: { arrived_yes: '✅ بله، در صندوق ورودی', arrived_spam: '📥 بله، ولی در اسپم', test_other_line: '🔁 تست از خط دیگر' } },
 }
 for (const [l, d] of Object.entries(SPAM)) { const { btn: b, ...rest } = d; Object.assign(LANGS[l], rest); Object.assign(LANGS[l].btn, b) }
-module.exports = { t, btn, allLabels, LANGS, QN }
+module.exports = { t, btn, allLabels, LANGS, QN, etAt }
