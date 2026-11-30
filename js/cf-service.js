@@ -961,23 +961,26 @@ function classifyUA(ua) {
 /**
  * Get detailed zone analytics with breakdowns by host, path, country, status, UA
  */
+// Requests the customer's Geo/IP/WAF rules stopped never reached the site, so they are not visitors.
+const PASSED_FILTER = 'securityAction_notin: ["block", "managed_challenge", "challenge", "jschallenge"]'
+
 // Last human page views on a zone (24 h): time, IP, country, device, page — the "last visitors" list.
 const getRecentVisitors = async (zoneId, limit = 30) => {
   const since = new Date(Date.now() - 24 * 3600000).toISOString(), until = new Date().toISOString()
   const r = await axios.post(`${CF_BASE_URL}/graphql`, { query: `{ viewer { zones(filter: {zoneTag: "${zoneId}"}) {
-    httpRequestsAdaptive(limit: 1000, filter: {datetime_geq: "${since}", datetime_leq: "${until}", requestSource: "eyeball", edgeResponseContentTypeName: "html"}, orderBy: [datetime_DESC]) {
-      datetime clientIP clientCountryName clientDeviceType clientRequestPath clientRequestHTTPHost userAgentBrowser userAgent clientASNDescription
+    httpRequestsAdaptive(limit: 1000, filter: {datetime_geq: "${since}", datetime_leq: "${until}", requestSource: "eyeball", edgeResponseContentTypeName: "html", ${PASSED_FILTER}}, orderBy: [datetime_DESC]) {
+      datetime edgeResponseStatus clientIP clientCountryName clientDeviceType clientRequestPath clientRequestHTTPHost userAgentBrowser userAgent clientASNDescription
     } } } }` }, { headers: cfHeaders(), timeout: 15000 })
   const rows = r.data?.data?.viewer?.zones?.[0]?.httpRequestsAdaptive
   if (!rows) throw new Error(r.data?.errors?.[0]?.message || 'no data')
   const hv = require('./human-visitor')
-  const humans = rows.filter(x => hv.isHuman({ ua: x.userAgent, asn: x.clientASNDescription, path: x.clientRequestPath }))
+  const humans = rows.filter(x => x.edgeResponseStatus < 400 && hv.isHuman({ ua: x.userAgent, asn: x.clientASNDescription, path: x.clientRequestPath }))
     .map(x => ({ at: x.datetime, ip: x.clientIP, country: x.clientCountryName, device: x.clientDeviceType, path: x.clientRequestPath, host: x.clientRequestHTTPHost, browser: x.userAgentBrowser }))
   return hv.uniqueLatest(humans, Math.min(Number(limit) || 30, 50))
 }
 
 // Real people only for visitor counts: browser user agents, no crawlers/scripts/headless/link previews.
-const HUMAN_UA_FILTER = `AND: [${['%bot%', '%Bot%', '%crawl%', '%spider%', '%python%', '%curl%', '%Headless%', '%scan%', '%Go-http%', '%okhttp%', '%wget%', '%axios%', '%node-fetch%', '%facebookexternalhit%', '%WhatsApp%', '%Telegram%'].map(x => `{userAgent_notlike: "${x}"}`).join(', ')}, {userAgent_like: "Mozilla/5.0 (%"}]`
+const HUMAN_UA_FILTER = `AND: [${['%bot%', '%Bot%', '%crawl%', '%spider%', '%python%', '%curl%', '%Headless%', '%scan%', '%Go-http%', '%okhttp%', '%wget%', '%axios%', '%node-fetch%', '%facebookexternalhit%', '%WhatsApp%', '%Telegram%'].map(x => `{userAgent_notlike: "${x}"}`).join(', ')}, {userAgent_like: "Mozilla/5.0 (%"}], ${PASSED_FILTER}`
 
 const realOf = (uniques, human, all) => (human == null ? null : all > 0 ? Math.min(uniques, Math.round(uniques * Math.min(1, human / all))) : Math.min(uniques, human))
 
@@ -994,7 +997,7 @@ const getDetailedZoneAnalytics = async (zoneId, days = 7) => {
     const visitSince = new Date(Date.now() - Math.max(0, Math.min(days, 30) - 1) * 86400000).toISOString().split('T')[0]
     // All eyeball visits (bots included) over the same window: real people = unique visitors × human share of visits.
     const allVisitsQ = axios.post(`${CF_BASE_URL}/graphql`, {
-      query: `{ viewer { zones(filter: {zoneTag: "${zoneId}"}) { httpRequestsAdaptiveGroups(limit: 1, filter: {date_geq: "${visitSince}", date_leq: "${until}", requestSource: "eyeball"}) { sum { visits } } } } }`,
+      query: `{ viewer { zones(filter: {zoneTag: "${zoneId}"}) { httpRequestsAdaptiveGroups(limit: 1, filter: {date_geq: "${visitSince}", date_leq: "${until}", requestSource: "eyeball", ${PASSED_FILTER}}) { sum { visits } } } } }`,
     }, { headers: cfHeaders(), timeout: 20000 }).catch(() => null)
     const visitsQ = axios.post(`${CF_BASE_URL}/graphql`, {
       query: `{ viewer { zones(filter: {zoneTag: "${zoneId}"}) {

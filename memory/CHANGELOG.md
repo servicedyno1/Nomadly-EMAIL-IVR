@@ -4092,3 +4092,8 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 ## 2026-11-28 23:45 UTC — "Bird refused 3 calls" alert was one number retried
 - RCA: campaign 23b96079: 2 destinations refused (+19892842656 cause 21 ×6, +15733519304 cause 38 ×5) while 28+ calls connected/billed in the same window. Per-lead logic already fails a number after 3 refusals when others connect; the alert counted attempts.
 - bird-alert.js: refusal alert only when 3+ DIFFERENT numbers are refused within 5 min (shows numbers + attempts). Callengine failover 16/0, dest_causes 12/0. Deployed main 3862b5f + WL overlay (bird-alert.js).
+
+## 2026-11-30 — Geo Cloak blocked visitors shown in HostPanel Last Visitors (@Xx0011x45, infoclickcheck.cfd)
+- RCA: "Allow only US, PL" rule was live and blocking (VN/MY → 403 firewallCustom), but getRecentVisitors/visitor counts read ALL Cloudflare requests, incl. blocked ones and CF block-page assets (/cdn-cgi/*, e.g. KR 59.14.17.58).
+- Fix: cf-service PASSED_FILTER (securityAction_notin block/challenges) on recent list + human visit counts; recent list also requires edgeResponseStatus < 400; human-visitor NOISE_PATH adds /cdn-cgi/, hidden dirs, wp-content/themes.
+- Deployed app-main (workspace) + app-wl/app-voodoo/app-proshop (wlh overlay updated, backup .bak-geoblocked). Verified live: recent list now PL/US/CA only (+RO/JP from before the rule was created at 07:59Z).
