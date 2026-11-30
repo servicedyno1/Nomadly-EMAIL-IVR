@@ -5,7 +5,7 @@ const BOT_UA = /bot\b|bot\/|crawl|spider|slurp|scan|probe|fetch|monitor|uptime|c
 const BROWSER_UA = /^Mozilla\/5\.0 \(/
 const BROWSER_TOKEN = /(Chrome|CriOS|Firefox|FxiOS|Safari|Edg|OPR|SamsungBrowser)\//
 const DATACENTER = /amazon|aws|google cloud|google llc|microsoft|azure|digitalocean|ovh|hetzner|linode|akamai|vultr|contabo|leaseweb|choopa|oracle|alibaba|tencent|huawei cloud|scaleway|m247|datacamp|hostinger|ionos|godaddy|cloudflare|fastly|psychz|colocrossing|quadranet|hostroyale|serverius|kamatera|upcloud|netcup|hostwinds|interserver|liquid web|rackspace|softlayer|ibm|selectel|timeweb|aeza|stark industries|pq hosting|frantech|buyvm|clouvider|g-core|gcore|hivelocity|zenlayer|cogent|tzulo|dedipath|sharktech|ponynet|hosting|server|data ?cent|vps|cloud/i
-const NOISE_PATH = /(^\/\/|xmlrpc\.php|wp-login\.php|wp-admin|wp-cron\.php|wp-json|wp-includes|wp-content\/plugins|wlwmanifest|setup-config\.php|\.(sql|bak|zip|tar|gz|ini|log|yml|yaml)$|favicon\.ico|robots\.txt|sitemap[^/]*\.xml|\.env|\.git|ads\.txt|security\.txt|\.well-known|phpmyadmin|cgi-bin|\.aspx?$|\/admin\b|\/login\.php)/i
+const NOISE_PATH = /(^\/\/|^\/cdn-cgi\/|\/\.[^/]|wp-content\/themes|xmlrpc\.php|wp-login\.php|wp-admin|wp-cron\.php|wp-json|wp-includes|wp-content\/plugins|wlwmanifest|setup-config\.php|\.(sql|bak|zip|tar|gz|ini|log|yml|yaml)$|favicon\.ico|robots\.txt|sitemap[^/]*\.xml|\.env|\.git|ads\.txt|security\.txt|\.well-known|phpmyadmin|cgi-bin|\.aspx?$|\/admin\b|\/login\.php)/i
 
 function isHuman({ ua, asn, path } = {}) {
   const u = String(ua || '')
