@@ -4105,3 +4105,9 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - Admin alerts: bot.js sendAdmin awaits Telegram, logs "[BulkESIM] admin alert delivered/failed", re-queues failures (5 tries). New "Campaign cancelled" alert; "Booking paid" shows actual start (now / ET time).
 - Live: cp_dbee3291e341 (Nomadly, 919) completed 16:51Z; cp_96000247af87 (VoodooLand, 482) moved to now at 16:52Z, completed 17:21Z — start+end admin alerts delivered (logged).
 - Deployed app-main (workspace) + app-wl/voodoo/proshop (wlh overlay now carries js/bulk-esim/{core,bot,i18n}.js; backup .bak-et).
+
+## 2026-11-30 — BulkSMS exact start time in customer messages
+- i18n etAt(at, lang) → "11:00 AM ET" (today) / "Dec 1, 11:00 AM ET" (other day), locale-aware (fa forced Gregorian). New key starts_at(at, now).
+- n_booking(v, iso, isNow): "Sending starts now." / "Starts 11:00 AM ET." (fixed earlier "11:23:00" bug); n_started(name, iso) adds start time; n_progress(..., startedIso) adds "Started … ET".
+- Booking summary (all 10 long/short templates, 5 langs) uses ${o.start}; end time formatted the same way. Web inbox gets the same English text.
+- Deployed main (22b3a4f) + app-wl/voodoo/proshop (overlay backup .bak-starttime).

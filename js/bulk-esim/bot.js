@@ -12,7 +12,7 @@ const wallet = (db) => {
   return { balance: w.balance, debit: async (c, a) => { const ok = await w.debit(c, a); if (ok && a > 0) await rec(c, 'bulksms-payment', a); return ok }, credit: async (c, a) => { await w.credit(c, a); if (a > 0) await rec(c, 'bulksms-refund', a) } }
 }
 const { saveUpload } = require('./storage')
-const { t, btn, allLabels, QN } = require('./i18n')
+const { t, btn, allLabels, QN, etAt } = require('./i18n')
 
 const PRODUCT_KEY = 'bulk-esim-sms'
 const BTN = btn('en')
@@ -321,7 +321,7 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
     const c = await B.cfg()
     // Same one-screen checkout as every other product: wallet + crypto coins (+ bank) on one invoice.
     const st = B.etParts(b.mode === 'now' ? Date.now() : b.startAt), en = B.etParts(b.estimatedCompletion)
-    const summary = say('booking', { code: b._id.slice(-6), parts: b.volume, date: st.date, hour: String(st.hour).padStart(2, '0'), end: `${String(en.hour).padStart(2, '0')}:${String(en.minute).padStart(2, '0')}`, price: b.price, unit: b.unitPrice, wallet: null, hold: c.holdMinutes }) + (b.replyFee ? `\n${say('replies_line', b.replyFee)}` : '') + (b.valFee ? `\n${say('val_line', { n: Math.round(b.valFee / valRate()), fee: b.valFee.toFixed(2) })}` : '') + (b.discountPct ? `\n${say('disc_line', b.discountPct, b.listPrice)}` : b.mode === 'now' ? `\n${say('now_line')}` : '')
+    const summary = say('booking', { code: b._id.slice(-6), parts: b.volume, start: say('starts_at', b.startAt, b.mode === 'now'), date: st.date, hour: String(st.hour).padStart(2, '0'), end: etAt(b.estimatedCompletion, lang).replace(/ ET$/, ''), price: b.price, unit: b.unitPrice, wallet: null, hold: c.holdMinutes }) + (b.replyFee ? `\n${say('replies_line', b.replyFee)}` : '') + (b.valFee ? `\n${say('val_line', { n: Math.round(b.valFee / valRate()), fee: b.valFee.toFixed(2) })}` : '') + (b.discountPct ? `\n${say('disc_line', b.discountPct, b.listPrice)}` : b.mode === 'now' ? `\n${say('now_line')}` : '')
     await put('bseBookingId', b._id); await put('dpProductKey', PRODUCT_KEY); await put('dpProductName', `eSIM BulkSMS ${b.volume} SMS`); await put('dpPrice', b.price); await put('bseSummary', summary)
     await go('none'); await goto['digital-product-pay'](); return true
   }

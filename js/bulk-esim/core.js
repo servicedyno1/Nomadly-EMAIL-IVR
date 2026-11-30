@@ -837,8 +837,7 @@ async function confirmBooking(bid, { method, amount, ref } = {}) {
     alert(`📦 Booking ${bid} (${b.volume} SMS on ${b.date}) needs ${r.need} more line(s)${r.ok ? ` — buying ${r.ok}` : ''}${r.ok < r.need ? `. ${r.need - r.ok} still missing: ${r.error || 'approve with /bulkprovision'}` : ''}.`)
   }
   if (b.campaignId) { await queueCampaign(b.campaignId, b); await refundTestCharges(b.campaignId, b.type === 'paid') }
-  const etStart = etParts(b.mode === 'now' ? Date.now() : b.startAt)
-  await notify(b.cid, 'booking', 'n_booking', [b.volume, etStart.date, `${pad2(etStart.hour)}:${pad2(b.mode === 'now' ? etStart.minute : 0)}`.replace(/:00$/, '')], { bookingId: bid })
+  await notify(b.cid, 'booking', 'n_booking', [b.volume, (b.mode === 'now' ? new Date() : b.startAt).toISOString(), b.mode === 'now'], { bookingId: bid })
   const cpName = b.campaignId ? (await C('bsCampaigns').findOne({ _id: b.campaignId }))?.name : null
   const first = Object.keys((await C('bsBookings').findOne({ _id: bid }, { projection: { allocation: 1 } }))?.allocation || {}).sort()[0]
   const sendsAt = b.mode === 'now' || !first ? 'now' : fmtEt(new Date(`${first}:00:00Z`))
@@ -1602,7 +1601,7 @@ async function finishCampaigns() {
   for (const cp of await C('bsCampaigns').find({ status: { $in: ['scheduled', 'running'] } }).toArray()) {
     const open = await C('bsMessages').countDocuments({ campaignId: cp._id, test: false, status: { $in: ['queued', 'processing', 'submitted'] } })
     const started = await C('bsMessages').countDocuments({ campaignId: cp._id, test: false, status: { $ne: 'queued' } })
-    if (cp.status === 'scheduled' && started) { await C('bsCampaigns').updateOne({ _id: cp._id }, { $set: { status: 'running', startedAt: new Date() } }); await setBooking(cp.bookingId, 'processing'); await notify(cp.cid, 'campaign', 'n_started', [cp.name], { campaignId: cp._id }); alert(`📣 <b>Campaign started</b>\n👤 ${await userTag(cp.cid)} (${cp.cid})\n📋 ${cp.name}\n🆔 <code>${cp._id}</code>\n📊 ${cp.total || cp.parts || '?'} SMS`) }
+    if (cp.status === 'scheduled' && started) { await C('bsCampaigns').updateOne({ _id: cp._id }, { $set: { status: 'running', startedAt: new Date() } }); await setBooking(cp.bookingId, 'processing'); await notify(cp.cid, 'campaign', 'n_started', [cp.name, new Date().toISOString()], { campaignId: cp._id }); alert(`📣 <b>Campaign started</b>\n👤 ${await userTag(cp.cid)} (${cp.cid})\n📋 ${cp.name}\n🆔 <code>${cp._id}</code>\n📊 ${cp.total || cp.parts || '?'} SMS`) }
     if (open && !cp.lateNotified && cp.scheduledAt && Date.now() - new Date(cp.scheduledAt).getTime() > 2 * HOUR && started < (cp.stats?.queued || 0) / 2) { const r = await C('bsCampaigns').updateOne({ _id: cp._id, lateNotified: { $ne: true } }, { $set: { lateNotified: true } }); if (r.modifiedCount) alert(`⏳ ${cp.cid} “${cp.name}” [${cp._id}] is running behind: ${cp.stats?.sent || 0} of ${cp.stats?.queued || 0} texts out 2 h after its start. Check lines / balance (/bulk).`) }
     // Progress milestones to the customer at 25/50/75% with an ETA (once each; completion is handled below).
     if (started && open) {
@@ -1615,7 +1614,7 @@ async function finishCampaigns() {
           const elapsedMin = cp.startedAt ? (Date.now() - new Date(cp.startedAt).getTime()) / MIN : 0
           const rate = elapsedMin > 0 ? sentN / elapsedMin : 0
           const eta = rate > 0 ? fmtEta(Math.ceil((total - sentN) / rate)) : null
-          await notify(cp.cid, 'campaign', 'n_progress', [cp.name, Math.max(...hit), sentN, total, eta], { campaignId: cp._id })
+          await notify(cp.cid, 'campaign', 'n_progress', [cp.name, Math.max(...hit), sentN, total, eta, cp.startedAt ? new Date(cp.startedAt).toISOString() : null], { campaignId: cp._id })
         }
       }
     }
