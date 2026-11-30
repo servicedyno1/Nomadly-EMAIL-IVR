@@ -25,7 +25,7 @@ async function domainStats(domain, plan) {
     } catch (_) { a = null }
   }
   if (!a?.success) return null
-  const total = a.totals?.uniqueVisitors || 0
+  const total = a.totals?.realVisitors ?? a.totals?.uniqueVisitors ?? 0
   const vs = (a.byCountry || []).map(c => ({ cc: c.country, v: c.visitors ?? c.requests ?? 0 })).filter(c => c.v > 0)
   const sum = vs.reduce((s, c) => s + c.v, 0) || 1
   return { domain, total, top: vs.slice(0, 5).map(c => ({ ...c, pct: Math.round((c.v / sum) * 1000) / 10 })) }

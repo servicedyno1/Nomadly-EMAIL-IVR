@@ -97,7 +97,7 @@ function summarize(entries, days, newest, domain) {
   for (const c of Object.keys(seenCc)) cc[c] = cc[c] || { requests: 0, threats: 0 }
   return {
     success: true, days, source: 'server_logs', logsUpdatedAt: newest ? new Date(newest).toISOString() : null,
-    totals: { requests: rows.length, uniqueVisitors: seen.size, bandwidth: bytes, threats: 0, pageviews: pv },
+    totals: { requests: rows.length, uniqueVisitors: seen.size, realVisitors: seen.size, bandwidth: bytes, threats: 0, pageviews: pv },
     trafficQuality: { estimatedHuman: human, estimatedBot: bot, botPercentage: rows.length ? Math.round((bot / rows.length) * 100) : 0 },
     timeseries,
     byHost: Object.entries(hosts).map(([host, requests]) => ({ host, requests })),
@@ -112,8 +112,10 @@ function summarize(entries, days, newest, domain) {
 // Last 24 h of what the logs hold (the archive refreshes about daily, so this ends at its last update).
 function recent(entries, domain, limit = 30) {
   const newest = entries.reduce((m, r) => Math.max(m, r.at), 0)
-  return entries.filter(r => r.at >= newest - 86400000 && classifyUA(r.ua) !== 'bot' && isPage(r)).sort((a, b) => b.at - a.at).slice(0, limit)
+  const hv = require('./human-visitor')
+  const rows = entries.filter(r => r.at >= newest - 86400000 && !PROXY_IPS.has(r.ip) && classifyUA(r.ua) !== 'bot' && isPage(r) && hv.isHuman({ ua: r.ua, path: r.path }))
     .map(r => ({ at: new Date(r.at).toISOString(), ip: r.ip, country: country(r.ip), device: device(r.ua), path: r.path, host: domain, browser: browser(r.ua) }))
+  return hv.uniqueLatest(rows, limit)
 }
 
 async function getLogAnalytics(opts) {
