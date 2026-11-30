@@ -4,8 +4,12 @@ import { ArrowLeft, Zap, Clock, CalendarDays, MessageCircleReply, Loader2 } from
 import { api, money } from '../../api';
 import { WalletPay } from '../../WalletPay';
 
-const hh = (h) => `${String(h).padStart(2, '0')}:00 UTC`;
-const days = () => Array.from({ length: 14 }, (_, i) => new Date(Date.now() + i * 864e5).toISOString().slice(0, 10));
+// Scheduling is in New York time (ET).
+const ET = 'America/New_York';
+const hh = (h) => `${String(h).padStart(2, '0')}:00 ET`;
+const etDate = (t) => new Intl.DateTimeFormat('en-CA', { timeZone: ET, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t));
+const etTime = (t) => `${new Intl.DateTimeFormat('en-GB', { timeZone: ET, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(t))} ET`;
+const days = () => [...new Set(Array.from({ length: 15 }, (_, i) => etDate(Date.now() + i * 864e5)))].slice(0, 14);
 
 // Step 4 — now / later today / a scheduled day (cheaper 24 h+ ahead), optional paid replies, booking summary, pay from wallet.
 export function StepWhen({ campaign, prices, onBack, onDone }) {
@@ -25,8 +29,8 @@ export function StepWhen({ campaign, prices, onBack, onDone }) {
     <div className="space-y-4" data-testid="bulksms-booking">
       <h3 className="font-semibold text-lg">Booking #{booking.code}</h3>
       <dl className="grid grid-cols-2 gap-3 text-sm">
-        <div><dt className="text-[var(--c-muted)]">Starts</dt><dd data-testid="bulksms-booking-start">{booking.date} · {hh(booking.hour)}</dd></div>
-        <div><dt className="text-[var(--c-muted)]">Done by about</dt><dd>{new Date(booking.end).toISOString().slice(11, 16)} UTC</dd></div>
+        <div><dt className="text-[var(--c-muted)]">Starts</dt><dd data-testid="bulksms-booking-start">{booking.mode === 'now' ? 'Right away once paid' : `${booking.date} · ${hh(booking.hour)}`}</dd></div>
+        <div><dt className="text-[var(--c-muted)]">Done by about</dt><dd>{etTime(booking.end)}</dd></div>
         <div><dt className="text-[var(--c-muted)]">Texts</dt><dd>{booking.volume.toLocaleString()} × {money(booking.unit)}</dd></div>
         <div><dt className="text-[var(--c-muted)]">Total</dt><dd className="text-lg font-semibold" data-testid="bulksms-booking-price">{money(booking.price)}{booking.discountPct ? <span className="civr-pill civr-pill-ok ml-2">−{booking.discountPct}%</span> : null}</dd></div>
       </dl>
@@ -40,8 +44,8 @@ export function StepWhen({ campaign, prices, onBack, onDone }) {
     <div className="space-y-5" data-testid="bulksms-when">
       <h3 className="font-semibold text-lg">When should it go out?</h3>
       <div className="grid sm:grid-cols-3 gap-3">
-        <Option icon={Zap} title="Send now" price={w.now?.price} sub={w.now ? `Starts ${hh(w.now.hour)}` : 'No room this hour'} disabled={!w.now || busy} onClick={() => book({ now: true })} testid="bulksms-when-now" />
-        <Option icon={Clock} title="Later today" price={w.later?.price} sub={w.later ? `Starts ${hh(w.later.hour)}` : 'Nothing left today'} disabled={!w.later || busy} onClick={() => book({ date: new Date().toISOString().slice(0, 10), hour: w.later.hour })} testid="bulksms-when-later" />
+        <Option icon={Zap} title="Send now" price={w.now?.price} sub={w.now ? 'Starts right away' : 'No line free right now'} disabled={!w.now || busy} onClick={() => book({ now: true })} testid="bulksms-when-now" />
+        <Option icon={Clock} title="Later today" price={w.later?.price} sub={w.later ? `Starts ${hh(w.later.hour)}` : 'Nothing left today'} disabled={!w.later || busy} onClick={() => book({ date: etDate(Date.now()), hour: w.later.hour })} testid="bulksms-when-later" />
         <Option icon={CalendarDays} title="Schedule" price={w.schedule?.price} sub={`${w.schedule?.pct || prices.discountPct}% off ${w.schedule?.minHours || prices.discountHours} h+ ahead`} onClick={() => setDay(days()[1])} testid="bulksms-when-schedule" />
       </div>
       {day && (

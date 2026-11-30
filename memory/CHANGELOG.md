@@ -4097,3 +4097,11 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - RCA: "Allow only US, PL" rule was live and blocking (VN/MY → 403 firewallCustom), but getRecentVisitors/visitor counts read ALL Cloudflare requests, incl. blocked ones and CF block-page assets (/cdn-cgi/*, e.g. KR 59.14.17.58).
 - Fix: cf-service PASSED_FILTER (securityAction_notin block/challenges) on recent list + human visit counts; recent list also requires edgeResponseStatus < 400; human-visitor NOISE_PATH adds /cdn-cgi/, hidden dirs, wp-content/themes.
 - Deployed app-main (workspace) + app-wl/app-voodoo/app-proshop (wlh overlay updated, backup .bak-geoblocked). Verified live: recent list now PL/US/CA only (+RO/JP from before the rule was created at 07:59Z).
+
+## 2026-11-30 — eSIM BulkSMS: send-now instant, ET scheduling, reliable admin start/end alerts
+- Campaign data lives in the SHARED bulkesim DB (BULK_ESIM_MONGO_URL / BULK_ESIM_DB=bulkesim), cid = "<Brand>:<chatId>" (e.g. Nomadly:6152873792). Main DB (DB_NAME=test) has no bs* data.
+- "Send now" = empty allocation → every text due immediately (was: next hour bucket with free capacity → up to ~60 min wait).
+- Scheduling shown/picked in New York time (America/New_York, DST-aware): core etParts/etToUtc/fmtEt/etToday/etAvailability; createBooking({date,hour,et:true}); scheduled allocation may run into the next UTC day (spanSlots); availability counts previous-day spill-over. Bot (all 5 langs) + CloudIVR web (StepWhen/CampaignList + /bulksms/availability & /book) show ET. CRM API sendAt stays absolute ISO.
+- Admin alerts: bot.js sendAdmin awaits Telegram, logs "[BulkESIM] admin alert delivered/failed", re-queues failures (5 tries). New "Campaign cancelled" alert; "Booking paid" shows actual start (now / ET time).
+- Live: cp_dbee3291e341 (Nomadly, 919) completed 16:51Z; cp_96000247af87 (VoodooLand, 482) moved to now at 16:52Z, completed 17:21Z — start+end admin alerts delivered (logged).
+- Deployed app-main (workspace) + app-wl/voodoo/proshop (wlh overlay now carries js/bulk-esim/{core,bot,i18n}.js; backup .bak-et).

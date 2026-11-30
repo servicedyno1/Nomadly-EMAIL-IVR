@@ -61,7 +61,7 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
       const c = await B.cfg(), cps = await B.db().collection('bsCampaigns').find({ cid, status: { $ne: 'draft' } }).sort({ createdAt: -1 }).limit(20).toArray()
       const bookings = await B.db().collection('bsBookings').find({ cid }).sort({ createdAt: -1 }).limit(20).toArray()
       const campaigns = []
-      for (const cp of cps) { const b = bookings.find(x => x.campaignId === cp._id); campaigns.push({ ...pub(cp), report: await B.report(cp._id).catch(() => null), booking: b ? { id: b._id, code: b._id.slice(-6), status: b.status, date: b.date, hour: b.hour, price: b.price, end: b.estimatedCompletion } : null }) }
+      for (const cp of cps) { const b = bookings.find(x => x.campaignId === cp._id); campaigns.push({ ...pub(cp), report: await B.report(cp._id).catch(() => null), booking: b ? { id: b._id, code: b._id.slice(-6), status: b.status, date: B.etParts(b.startAt).date, hour: B.etParts(b.startAt).hour, startsAt: b.startAt, mode: b.mode, price: b.price, end: b.estimatedCompletion } : null }) }
       const bill = await B.singleTextMode(cid).catch(() => ({ paid: false }))
       res.json({ ready: await B.ready(), window: await B.sendWindow(), usage: await B.usage(cid), balance: r2(await w.balance(req.webChatId).catch(() => 0)),
         prices: { plain: c.pricePlain, link: c.priceLink, minVolume: c.minVolume, maxVolume: c.maxVolume, replyFee: c.replyFee, discountPct: c.scheduleDiscountPct, discountHours: c.scheduleMinHours, quietStart: c.quietStart, quietEnd: c.quietEnd, sessionHours: c.sessionHours },
@@ -139,15 +139,15 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
     r.post('/bulksms/campaigns/:id/replies', h(async (req, res) => { await B.setReplies(cidOf(req), req.params.id, !!req.body?.on); res.json(await B.whenOptions(cidOf(req), req.params.id)) }))
     r.get('/bulksms/availability', h(async (req, res) => {
       const date = String(req.query.date || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return bad(res, 'date', 'Pick a day.')
-      const cp = await campaignOf(cidOf(req), String(req.query.campaignId || '')), a = await B.availability(date)
+      const cp = await campaignOf(cidOf(req), String(req.query.campaignId || '')), a = await B.etAvailability(date)
       const next = cp && (!a.capacity || a.dayFree < cp.parts) ? await B.nextFreeDay(cp.parts, date) : null
       res.json({ date, capacity: a.capacity, dayFree: a.dayFree, slots: a.slots.filter(s => s.free > 0).map(s => ({ hour: s.hour, free: s.free })), next: next?.date || null })
     }))
     r.post('/bulksms/campaigns/:id/book', h(async (req, res) => {
-      const b = req.body || {}, opts = b.now ? { now: true } : { date: String(b.date || new Date().toISOString().slice(0, 10)), hour: Number(b.hour) }
+      const b = req.body || {}, opts = b.now ? { now: true } : { date: String(b.date || B.etToday()), hour: Number(b.hour), et: true }
       const x = await B.createBooking(cidOf(req), { campaignId: req.params.id, ...opts }); if (x.error) return fail(res, x)
       const k = x.booking
-      res.json({ booking: { id: k._id, code: k._id.slice(-6), date: k.date, hour: k.hour, end: k.estimatedCompletion, price: k.price, unit: k.unitPrice, volume: k.volume, replyFee: k.replyFee || 0, discountPct: k.discountPct || 0, listPrice: k.listPrice, mode: k.mode, holdMinutes: (await B.cfg()).holdMinutes } })
+      res.json({ booking: { id: k._id, code: k._id.slice(-6), date: B.etParts(k.startAt).date, hour: B.etParts(k.startAt).hour, end: k.estimatedCompletion, price: k.price, unit: k.unitPrice, volume: k.volume, replyFee: k.replyFee || 0, discountPct: k.discountPct || 0, listPrice: k.listPrice, mode: k.mode, holdMinutes: (await B.cfg()).holdMinutes } })
     }))
     r.post('/bulksms/bookings/:id/pay', h(async (req, res) => {
       const cid = cidOf(req), chatId = req.webChatId, k = await B.db().collection('bsBookings').findOne({ _id: req.params.id, cid }); if (!k) return bad(res, 'not_found', 'Booking not found.', 404)

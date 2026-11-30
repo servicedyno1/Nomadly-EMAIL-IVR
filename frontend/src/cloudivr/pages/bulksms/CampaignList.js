@@ -22,7 +22,7 @@ export function CampaignList({ campaigns, onNew, onChange }) {
         return (
           <div key={c.id} className="civr-card p-5" data-testid={`bulksms-campaign-${c.id}`}>
             <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0"><div className="font-semibold truncate">{c.name}</div><div className="text-xs text-[var(--c-muted)] mt-0.5">{c.volume.toLocaleString()} numbers{c.booking ? ` · #${c.booking.code} · ${c.booking.date} ${String(c.booking.hour).padStart(2, '0')}:00 UTC · ${money(c.booking.price)}` : ''}</div></div>
+              <div className="min-w-0"><div className="font-semibold truncate">{c.name}</div><div className="text-xs text-[var(--c-muted)] mt-0.5">{c.volume.toLocaleString()} numbers{c.booking ? ` · #${c.booking.code} · ${c.booking.mode === 'now' ? 'sent now' : `${c.booking.date} ${String(c.booking.hour).padStart(2, '0')}:00 ET`} · ${money(c.booking.price)}` : ''}</div></div>
               <span className={`civr-pill ${TONE[status] || ''}`} data-testid={`bulksms-campaign-status-${c.id}`}>{String(status).replace(/_/g, ' ')}</span>
             </div>
             <div className="h-2 rounded-full bg-[#1f1f1f] mt-4 overflow-hidden"><div className="h-full bg-[#818cf8] transition-[width] duration-700" style={{ width: `${pct}%` }} /></div>
