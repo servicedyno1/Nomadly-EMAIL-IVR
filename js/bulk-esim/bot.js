@@ -36,7 +36,7 @@ async function homeArgs(cid) {
 }
 const home = async (send, chatId, lang) => { B.warmUp({ roles: 'tester' }).catch(() => {}); const r = { ...(await B.ready()), oneLeft: await oneLeftFor(chatId) }, win = await B.sendWindow(); return send(chatId, t(lang, 'home', await homeArgs(B.cidOf(brand(), chatId))) + (r.one ? '' : `\n\n${t(lang, 'off_one')}`) + (win.open ? '' : `\n\n${(QN[lang] || QN.en)(win)}`), homeKb(btn(lang), r)) }
 const valRate = () => B.VAL_RATE()
-const days = () => Array.from({ length: 7 }, (_, i) => new Date(Date.now() + i * 86400000).toISOString().slice(0, 10))
+const days = () => [...new Set(Array.from({ length: 8 }, (_, i) => B.etParts(Date.now() + i * 86400000).date))].slice(0, 7)
 
 // Returns true when the message was handled here (anything but an explicit false).
 const handle = async (ctx) => (await flow(ctx)) !== false
@@ -100,7 +100,7 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
     }
     if (message === L.bookings) {
       const bs = await B.db().collection('bsBookings').find({ cid }).sort({ createdAt: -1 }).limit(10).toArray()
-      const txt = bs.length ? bs.map(b => `• <code>${b._id.slice(-6)}</code> ${b.date} ${String(b.hour).padStart(2, '0')}:00 UTC · ${b.volume} SMS · $${b.price} · <b>${say(`st_${b.status}`)}</b>${b.refundedUnsent ? ` · ↩️ $${b.refundedUnsent}` : ''}`).join('\n') : say('bookings_none')
+      const txt = bs.length ? bs.map(b => `• <code>${b._id.slice(-6)}</code> ${B.fmtEt(b.startAt)} · ${b.volume} SMS · $${b.price} · <b>${say(`st_${b.status}`)}</b>${b.refundedUnsent ? ` · ↩️ $${b.refundedUnsent}` : ''}`).join('\n') : say('bookings_none')
       return send(chatId, `${say('bookings_title')}\n${txt}`, kb([...(bs.some(b => ['awaiting_payment', 'scheduled', 'confirmed', 'provisioning'].includes(b.status)) ? [[L.cancelBk]] : []), [L.back]]))
     }
     if (message === L.cancelBk) { await go('bse-cancel'); return send(chatId, say('cancel_q'), kb([[L.back]])) }
@@ -320,7 +320,8 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
   async function showBooking(b) {
     const c = await B.cfg()
     // Same one-screen checkout as every other product: wallet + crypto coins (+ bank) on one invoice.
-    const summary = say('booking', { code: b._id.slice(-6), parts: b.volume, date: b.date, hour: String(b.hour).padStart(2, '0'), end: b.estimatedCompletion.toISOString().slice(11, 16), price: b.price, unit: b.unitPrice, wallet: null, hold: c.holdMinutes }) + (b.replyFee ? `\n${say('replies_line', b.replyFee)}` : '') + (b.valFee ? `\n${say('val_line', { n: Math.round(b.valFee / valRate()), fee: b.valFee.toFixed(2) })}` : '') + (b.discountPct ? `\n${say('disc_line', b.discountPct, b.listPrice)}` : b.mode === 'now' ? `\n${say('now_line')}` : '')
+    const st = B.etParts(b.mode === 'now' ? Date.now() : b.startAt), en = B.etParts(b.estimatedCompletion)
+    const summary = say('booking', { code: b._id.slice(-6), parts: b.volume, date: st.date, hour: String(st.hour).padStart(2, '0'), end: `${String(en.hour).padStart(2, '0')}:${String(en.minute).padStart(2, '0')}`, price: b.price, unit: b.unitPrice, wallet: null, hold: c.holdMinutes }) + (b.replyFee ? `\n${say('replies_line', b.replyFee)}` : '') + (b.valFee ? `\n${say('val_line', { n: Math.round(b.valFee / valRate()), fee: b.valFee.toFixed(2) })}` : '') + (b.discountPct ? `\n${say('disc_line', b.discountPct, b.listPrice)}` : b.mode === 'now' ? `\n${say('now_line')}` : '')
     await put('bseBookingId', b._id); await put('dpProductKey', PRODUCT_KEY); await put('dpProductName', `eSIM BulkSMS ${b.volume} SMS`); await put('dpPrice', b.price); await put('bseSummary', summary)
     await go('none'); await goto['digital-product-pay'](); return true
   }
@@ -329,7 +330,7 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
     if (message === L.replies_add(fee) || message === L.replies_off) { await B.setReplies(cid, info.bseCampaign, message !== L.replies_off); return askWhen() }
     const laterH = message.startsWith(L.later) ? parseInt(message.slice(L.later.length).trim(), 10) : NaN
     if (message === L.now || laterH >= 0) {
-      const r = await B.createBooking(cid, { campaignId: info.bseCampaign, ...(message === L.now ? { now: true } : { date: new Date().toISOString().slice(0, 10), hour: laterH }) })
+      const r = await B.createBooking(cid, { campaignId: info.bseCampaign, ...(message === L.now ? { now: true } : { date: B.etToday(), hour: laterH, et: true }) })
       if (r.error === 'off_now') return askWhen()
       if (r.error === 'err_slot' || r.error === 'err_no_lines') { await send(chatId, `⚠️ ${say('now_gone')}`); return askWhen() }
       if (r.error) return send(chatId, `⚠️ ${errText(lang, r)}`)
@@ -339,9 +340,9 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
     return send(chatId, say('pick_option'))
   }
   if (action === 'bse-day') {
-    const ahead = /^\d{4}-\d{2}-\d{2}$/.test(message) ? Math.round((Date.parse(`${message}T00:00:00Z`) - Date.parse(new Date().toISOString().slice(0, 10))) / 86400000) : -1
+    const ahead = /^\d{4}-\d{2}-\d{2}$/.test(message) ? Math.round((Date.parse(`${message}T00:00:00Z`) - Date.parse(B.etToday())) / 86400000) : -1
     if (!(ahead >= 0 && ahead <= 14)) return send(chatId, say('pick_option'))
-    const { slots, capacity, dayFree } = await B.availability(message), cp = await B.db().collection('bsCampaigns').findOne({ _id: info.bseCampaign }), c = await B.cfg()
+    const { slots, capacity, dayFree } = await B.etAvailability(message), cp = await B.db().collection('bsCampaigns').findOne({ _id: info.bseCampaign }), c = await B.cfg()
     if (!capacity) return send(chatId, `⚠️ ${say('err_no_lines')}`)
     const open = slots.filter(s => s.free > 0)
     if (!open.length || dayFree < cp.parts) { const n = await B.nextFreeDay(cp.parts, message); return send(chatId, `${say('no_cap_day')}${n ? `\n${say('next_free', n.date)}` : ''}`, kb([...(n ? [[n.date]] : []), ...days().map(d => [d]), [L.back]])) }
@@ -350,7 +351,7 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
   }
   if (action === 'bse-hour') {
     const h = parseInt(String(message), 10); if (!(h >= 0 && h < 24)) return send(chatId, say('pick_option'))
-    const r = await B.createBooking(cid, { date: info.bseDay, hour: h, campaignId: info.bseCampaign })
+    const r = await B.createBooking(cid, { date: info.bseDay, hour: h, campaignId: info.bseCampaign, et: true })
     if (r.error === 'err_slot') { const cp = await B.db().collection('bsCampaigns').findOne({ _id: info.bseCampaign }), n = await B.nextFreeDay(cp?.parts || 500, info.bseDay); await go('bse-day'); return send(chatId, `⚠️ ${errText(lang, r)}${n ? `\n${say('next_free', n.date)}` : ''}`, kb([...(n ? [[n.date]] : []), ...days().map(d => [d]), [L.back]])) }
     if (r.error) return send(chatId, `⚠️ ${errText(lang, r)}`)
     return showBooking(r.booking)
@@ -513,6 +514,15 @@ async function admin(chatId, message, say) {
   }
 }
 
+// Admin alerts are awaited and logged; a failed send goes back on the queue (5 tries).
+async function sendAdmin(bot, n) {
+  const id = process.env.TELEGRAM_ADMIN_CHAT_ID, title = String(n.text).split('\n')[1]?.replace(/<[^>]+>/g, '').slice(0, 80)
+  if (!id) return true
+  try {
+    await bot.sendMessage(id, `${n.text}\n— <b>${process.env.CHAT_BOT_NAME || 'Nomadly Bot'}</b>`, { parse_mode: 'HTML', disable_web_page_preview: true })
+    console.log(`[BulkESIM] admin alert delivered: ${title}`); return true
+  } catch (e) { console.log(`[BulkESIM] admin alert failed (try ${(n.tries || 0) + 1}): ${title} — ${e.message}`); return false }
+}
 // Deliver this bot's notices (and refunds) from the shared queue, in each user's language.
 function startNotices(bot, db) {
   const col = () => B.db().collection('bsNotify'); BOT = bot
@@ -527,7 +537,7 @@ function startNotices(bot, db) {
         const n = r?.value !== undefined ? r.value : r; if (!n) break
         if (n.type === 'refund' && n.amount) await wallet(db).credit(n.chatId, Number(n.amount))
         if (n.silent) continue
-        if (n.type === 'admin') { await T?.notifyAdmin?.(n.text); continue }
+        if (n.type === 'admin') { if (!(await sendAdmin(bot, n))) await col().updateOne({ _id: n._id }, { $set: { sent: (n.tries || 0) >= 4 }, $inc: { tries: 1 } }); continue }
         if (n.type === 'channel') { await require('./review-post').post(bot, db, n.review).catch(e => console.log(`[ReviewPost] ${e.message}`)); continue }
         if (n.type === 'channel_campaign') { await require('./review-post').postCampaign(bot, db, n.campaign).catch(e => console.log(`[CampaignPost] ${e.message}`)); continue }
         const lang = (await db.collection('state').findOne({ _id: String(n.chatId) }, { projection: { userLanguage: 1 } }).catch(() => null))?.userLanguage || 'en'

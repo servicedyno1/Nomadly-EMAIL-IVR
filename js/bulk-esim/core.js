@@ -670,7 +670,8 @@ async function reservedBySlot(dates, { paidOnly = false } = {}) {
 // left of it pro rata ("send now"). `dayFree` caps the whole day (per-line daily limits).
 async function availability(date) {
   const c = await cfg(), cap = await capacity(date, c), next = new Date(new Date(`${date}T00:00:00Z`).getTime() + DAY).toISOString().slice(0, 10)
-  const res = await reservedBySlot([date, next]), maint = (await C('bsConfig').findOne({ _id: 'maintenance' }))?.slots || []
+  const prev = new Date(new Date(`${date}T00:00:00Z`).getTime() - DAY).toISOString().slice(0, 10)
+  const res = await reservedBySlot([prev, date, next]), maint = (await C('bsConfig').findOne({ _id: 'maintenance' }))?.slots || []
   const dayFree = Math.max(0, cap.perDay - Object.entries(res).filter(([k]) => k.startsWith(date)).reduce((a, [, v]) => a + v, 0))
   return { capacity: cap.perHour, perDay: cap.perDay, dayFree, lines: cap.lines, projected: cap.projected, slots: Array.from({ length: 24 }, (_, h) => { const k = slotKey(date, h), start = new Date(`${k}:00:00Z`).getTime(), end = start + HOUR, past = end < Date.now() + 5 * MIN, frac = start <= Date.now() ? (end - Date.now()) / HOUR : 1, quiet = !hourOpen(date, h, c.quietStart, c.quietEnd); return { hour: h, key: k, quiet, now: start <= Date.now() && !past, free: past || quiet || maint.includes(k) || c.emergencyStop ? 0 : Math.min(dayFree, Math.max(0, Math.floor(cap.perHour * frac) - (res[k] || 0))) } }) }
 }
@@ -680,6 +681,19 @@ const priced = (c, parts, unit, startAt) => { const pct = discountFor(c, startAt
 // "Send now or schedule?" for a campaign: can it start this hour (and what would it cost), else the earliest hour today, and the
 // scheduled price (−scheduleDiscountPct from tomorrow at this hour onwards).
 // "Now" = the current hour, or the next one when fewer than 5 minutes of it are left (null in the last minutes of the UTC day).
+// Scheduling is shown and picked in New York time (ET); slots and bookings stay in UTC underneath.
+const ET = 'America/New_York', pad2 = (n) => String(n).padStart(2, '0')
+const etParts = (t) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: ET, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(t)).map(x => [x.type, x.value])); return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour), minute: Number(p.minute) } }
+const etToUtc = (date, hour) => { for (const off of [5, 4]) { const t = new Date(new Date(`${date}T${pad2(hour)}:00:00Z`).getTime() + off * HOUR), p = etParts(t); if (p.date === date && p.hour === Number(hour)) return t } return null }
+const fmtEt = (t) => { const p = etParts(t); return `${p.date} ${pad2(p.hour)}:${pad2(p.minute)} ET` }
+const etToday = () => etParts(Date.now()).date
+// The 24 hours of a New York day, each mapped onto its UTC slot.
+async function etAvailability(etDate) {
+  const hrs = Array.from({ length: 24 }, (_, h) => ({ h, t: etToUtc(etDate, h) })).filter(x => x.t), dates = [...new Set(hrs.map(x => x.t.toISOString().slice(0, 10)))], av = {}
+  for (const d of dates) av[d] = await availability(d)
+  const a0 = av[dates[0]]
+  return { capacity: a0.capacity, perDay: a0.perDay, lines: a0.lines, projected: a0.projected, dayFree: dates.reduce((n, d) => n + av[d].dayFree, 0), slots: hrs.map(({ h, t }) => { const d = t.toISOString().slice(0, 10); return { ...av[d].slots[t.getUTCHours()], hour: h, utcDate: d, utcHour: t.getUTCHours() } }) }
+}
 const nowSlot = () => { const d = new Date(), h = d.getUTCHours(), left = 60 - d.getUTCMinutes(); if (left > 5) return { date: today(), hour: h }; return h === 23 ? null : { date: today(), hour: h + 1 } }
 // What can go out right now: send = a working service line (single texts, "send now"), test = tester or service line.
 // Working = usable, healthy, has a number, on an account with credit, and sending not paused.
@@ -716,12 +730,12 @@ async function whenOptions(cid, campaignId) {
   const c = await cfg(), cp = await C('bsCampaigns').findOne({ _id: campaignId, cid }); if (!cp) return E('err_campaign')
   const win = await sendWindow()
   const unit = cp.withLinks ? c.priceLink : c.pricePlain, t = today(), h = nowSlot()?.hour ?? 24, { slots, dayFree, capacity: cap } = await availability(t), live = (await ready()).send
-  const fits = (from) => !!allocate(slots, from, cp.parts, dayFree), nowOk = live && h < 24
+  const fits = (from) => !!allocate(slots, from, cp.parts, dayFree), nowOk = live
   // "Send now" is offered whenever a line is live. A batch bigger than today's capacity blasts immediately and the
   // engine auto-orders more lines while sending (up to maxVolume). "Earliest today" still hints the cheaper scheduled rate.
   const later = live && cap > 0 && !nowOk ? slots.find(s => s.hour > h && s.free > 0 && fits(s.hour)) : null
   const fee = cp.replies ? c.replyFee : 0, r2 = (x) => Math.round((x + fee) * 100) / 100, full = priced(c, cp.parts, unit, new Date()), disc = priced(c, cp.parts, unit, new Date(Date.now() + c.scheduleMinHours * HOUR + MIN))
-  return { parts: cp.parts, replyFee: fee, now: nowOk ? { hour: h, price: r2(full.price) } : null, later: later ? { hour: later.hour, price: r2(full.price) } : null, lines: cap > 0, off: cap > 0 && !live, quiet: !win.open || (live && cap > 0 && !nowOk && !later && slots.slice(h).every(s => s.quiet || s.free === 0)), window: win, schedule: { pct: disc.pct, price: r2(disc.price), list: r2(disc.list), minHours: c.scheduleMinHours } }
+  return { parts: cp.parts, replyFee: fee, now: nowOk ? { hour: etParts(Date.now()).hour, price: r2(full.price) } : null, later: later ? { hour: etParts(new Date(`${later.key}:00:00Z`)).hour, price: r2(full.price) } : null, lines: cap > 0, off: cap > 0 && !live, quiet: !win.open || (live && cap > 0 && !nowOk && !later && slots.slice(h).every(s => s.quiet || s.free === 0)), window: win, schedule: { pct: disc.pct, price: r2(disc.price), list: r2(disc.list), minHours: c.scheduleMinHours } }
 }
 // Today's BulkSMS campaign window in UTC (8am–9pm in every mainland US zone) and whether it is open now.
 async function sendWindow() {
@@ -741,8 +755,9 @@ async function lock(key, ms = 8000) {
 const unlock = (key) => C('bsLocks').deleteOne({ _id: key })
 // Holds capacity for `holdMinutes` while the customer pays. type: 'paid' | 'free'.
 // Volume = SMS parts. Price = parts × (link/phone or plain rate). The day's allowance must have room for the whole booking.
-async function createBooking(cid, { date, hour, volume, type = 'paid', campaignId, now = false }) {
-  if (now) { if (!(await ready()).send) return E('off_now'); if (!(await sendWindow()).open) return E('err_slot'); const ns = nowSlot() || { date: today(), hour: new Date().getUTCHours() }; date = ns.date; hour = ns.hour }
+async function createBooking(cid, { date, hour, volume, type = 'paid', campaignId, now = false, et = false }) {
+  if (now) { if (!(await ready()).send) return E('off_now'); if (!(await sendWindow()).open) return E('err_slot'); date = today(); hour = new Date().getUTCHours() }
+  else if (et) { const u = /^\d{4}-\d{2}-\d{2}$/.test(String(date)) && Number.isInteger(Number(hour)) ? etToUtc(String(date), Number(hour)) : null; if (!u || u.getTime() + HOUR < Date.now() + 5 * MIN) return E('err_slot'); date = u.toISOString().slice(0, 10); hour = u.getUTCHours() }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || isNaN(Date.parse(date)) || !(Number.isInteger(Number(hour)) && hour !== null && hour !== '' && Number(hour) >= 0 && Number(hour) < 24)) return E('err_slot')
   const c = await cfg(), cu = await C('bsCustomers').findOne({ _id: cid }), cp = campaignId ? await C('bsCampaigns').findOne({ _id: campaignId, cid }) : null
   const v = Math.round(Number(cp ? cp.parts : volume)), listUnit = cp?.withLinks ? c.priceLink : c.pricePlain, limit = cu?.dailyLimit ?? c.defaultDailyLimit
@@ -759,15 +774,19 @@ async function createBooking(cid, { date, hour, volume, type = 'paid', campaignI
   if (used + v > limit) return E('err_allowance_day', Math.max(0, limit - used), dayKey(startAt, c))
   if (!(await lock(`book:${date}`))) return E('err_busy')
   try {
-    const { slots, dayFree } = await availability(date)
-    // Scheduled bookings must fit the day's open capacity; "send now" blasts immediately (empty allocation = all due now)
-    // and the engine auto-orders lines while it sends, so a batch bigger than today's capacity is never refused.
-    const alloc = now ? (allocate(slots, Number(hour), v, dayFree) || {}) : allocate(slots, Number(hour), v, dayFree)
+    // "Send now" starts immediately (empty allocation = every text due now) and the engine auto-orders lines while it sends.
+    // Scheduled bookings must fit open capacity from the chosen hour, running on into the next UTC day if needed.
+    const { slots, dayFree } = now ? { slots: [], dayFree: 0 } : await spanSlots(date)
+    const alloc = now ? {} : allocate(slots, Number(hour), v, dayFree)
     if (!now && !alloc) { if (v > dayFree) await unmet(cid, date, v); return E('err_slot') }
     const pr = priced(c, v, listUnit, startAt), vf = type === 'paid' && cp?.validate && !cp.validatedAt ? cp.valFee || 0 : 0
     const b = { _id: id('bk'), cid, campaignId: campaignId || null, type, mode: now ? 'now' : 'scheduled', date, hour: Number(hour), startAt, estimatedCompletion: Object.keys(alloc).length ? new Date(`${Object.keys(alloc).pop()}:59:59Z`) : new Date(startAt.getTime() + 6 * HOUR), volume: v, unitPrice: pr.unit, listUnit, discountPct: pr.pct, listPrice: Math.round((pr.list + fee + vf) * 100) / 100, replyFee: fee, valFee: vf, allocation: alloc, price: type === 'free' ? 0 : Math.round((pr.price + fee + vf) * 100) / 100, status: 'awaiting_payment', paymentStatus: type === 'free' ? 'free' : 'unpaid', holdUntil: new Date(Date.now() + c.holdMinutes * MIN), history: [{ status: 'awaiting_payment', at: new Date() }], createdAt: new Date() }
     await C('bsBookings').insertOne(b); await C('bsDemand').deleteOne({ _id: `${cid}:${date}` }).catch(() => {}); return { booking: b }
   } finally { await unlock(`book:${date}`) }
+}
+async function spanSlots(date) {
+  const next = new Date(new Date(`${date}T00:00:00Z`).getTime() + DAY).toISOString().slice(0, 10), a = await availability(date), b = await availability(next)
+  return { slots: [...a.slots, ...b.slots.map(s => ({ ...s, hour: s.hour + 24 }))], dayFree: a.dayFree + b.dayFree }
 }
 const VAL_RATE = () => Number(process.env.RATE_LEAD_VALIDATOR)
 // After the one checkout: keep only numbers that passed validation, re-price the booking and say how much goes back
@@ -781,7 +800,7 @@ async function applyValidation(bid, valid, paid) {
   const k = checkContent(cp.content, cp.withLinks, cp.optOut); let total = 0
   keep.forEach((_, i) => { total += k.segs[i % k.parts.length] })
   const pr = priced(c, total, b.listUnit, b.startAt), price = Math.round((pr.price + (b.replyFee || 0) + (b.valFee || 0)) * 100) / 100
-  const { slots, dayFree } = await availability(b.date), alloc = b.mode === 'now' ? (allocate(slots, b.hour, total, dayFree) || {}) : (allocate(slots, b.hour, total, dayFree) || b.allocation)
+  const alloc = b.mode === 'now' ? {} : await (async () => { const { slots, dayFree } = await spanSlots(b.date); return allocate(slots, b.hour, total, dayFree) || b.allocation })()
   const removed = all.length - keep.length, refund = Math.max(0, Math.round((paid - price) * 100) / 100), saved = Math.round((refund - (b.valFee || 0)) * 100) / 100
   const sk = new Set(cp.skipped || [])
   await C('bsCampaigns').updateOne({ _id: cp._id }, { $set: { contacts: keep.filter(p => !sk.has(p)), skipped: keep.filter(p => sk.has(p)), parts: total, volume: keep.length, validated: true, validatedAt: new Date(), valRemoved: removed, valSaved: saved, valFee: b.valFee || 0, 'stats.skipped': keep.filter(p => sk.has(p)).length } })
@@ -804,7 +823,7 @@ const setBooking = (bid, status, extra = {}) => C('bsBookings').updateOne({ _id:
 async function confirmBooking(bid, { method, amount, ref } = {}) {
   const b = await C('bsBookings').findOne({ _id: bid }); if (!b) return E('err_not_found')
   if (!['pending', 'awaiting_payment'].includes(b.status)) return { ...E('err_not_waiting'), refund: b.price }
-  if (b.holdUntil < new Date() && b.mode !== 'now') { const { slots, dayFree } = await availability(b.date); if (!allocate(slots, b.hour, b.volume, dayFree)) { await setBooking(bid, 'failed', { note: 'Hold expired and the slot filled up' }); return { ...E('err_hold_full'), refund: b.price } } }
+  if (b.holdUntil < new Date() && b.mode !== 'now') { const { slots, dayFree } = await spanSlots(b.date); if (!allocate(slots, b.hour, b.volume, dayFree)) { await setBooking(bid, 'failed', { note: 'Hold expired and the slot filled up' }); return { ...E('err_hold_full'), refund: b.price } } }
   const c0 = await cfg(), quotaDay = await reserve(b.cid, b.volume, c0, dayKey(b.startAt, c0))
   if (!quotaDay) { await setBooking(bid, 'failed', { note: 'daily allowance full' }); return { ...E('err_allowance_day', 0, dayKey(b.startAt, c0)), refund: b.price } }
   await C('bsBookings').updateOne({ _id: bid }, { $set: { quotaDay } }); b.quotaDay = quotaDay
@@ -818,9 +837,12 @@ async function confirmBooking(bid, { method, amount, ref } = {}) {
     alert(`📦 Booking ${bid} (${b.volume} SMS on ${b.date}) needs ${r.need} more line(s)${r.ok ? ` — buying ${r.ok}` : ''}${r.ok < r.need ? `. ${r.need - r.ok} still missing: ${r.error || 'approve with /bulkprovision'}` : ''}.`)
   }
   if (b.campaignId) { await queueCampaign(b.campaignId, b); await refundTestCharges(b.campaignId, b.type === 'paid') }
-  await notify(b.cid, 'booking', 'n_booking', [b.volume, b.date, String(b.hour).padStart(2, '0')], { bookingId: bid })
+  const etStart = etParts(b.mode === 'now' ? Date.now() : b.startAt)
+  await notify(b.cid, 'booking', 'n_booking', [b.volume, etStart.date, `${pad2(etStart.hour)}:${pad2(b.mode === 'now' ? etStart.minute : 0)}`.replace(/:00$/, '')], { bookingId: bid })
   const cpName = b.campaignId ? (await C('bsCampaigns').findOne({ _id: b.campaignId }))?.name : null
-  alert(`💰 <b>Booking paid</b>\n👤 ${await userTag(b.cid)} (${b.cid})\n📋 ${cpName || bid}${b.campaignId ? `\n🆔 <code>${b.campaignId}</code>` : ''}\n📊 ${b.volume} SMS · $${amount ?? b.price} via ${method || 'wallet'}${ref ? ` (ref: ${ref})` : ''}\n📅 ${b.date} ${String(b.hour).padStart(2, '0')}:00 UTC${b.mode === 'now' ? ' (send now)' : ''}`)
+  const first = Object.keys((await C('bsBookings').findOne({ _id: bid }, { projection: { allocation: 1 } }))?.allocation || {}).sort()[0]
+  const sendsAt = b.mode === 'now' || !first ? 'now' : fmtEt(new Date(`${first}:00:00Z`))
+  alert(`💰 <b>Booking paid</b>\n👤 ${await userTag(b.cid)} (${b.cid})\n📋 ${cpName || bid}${b.campaignId ? `\n🆔 <code>${b.campaignId}</code>` : ''}\n📊 ${b.volume} SMS · $${amount ?? b.price} via ${method || 'wallet'}${ref ? ` (ref: ${ref})` : ''}\n📅 sending starts ${sendsAt}${b.mode === 'now' ? ' (send now)' : ' (scheduled)'}`)
   audit('booking_confirm', { bookingId: bid, method }); return { ok: true }
 }
 async function cancelBooking(bid, { by = 'customer', cid } = {}) {
@@ -834,6 +856,7 @@ async function cancelBooking(bid, { by = 'customer', cid } = {}) {
   if (b.campaignId) await C('bsCampaigns').updateOne({ _id: b.campaignId }, { $set: { status: 'cancelled' } })
   if (b.quotaDay) await unreserve(b.cid, b.quotaDay, b.volume)
   if (paid) await notify(b.cid, 'refund', 'n_refund_cancel', [b.volume, b.date, b.price], { amount: b.price, bookingId: bid })
+  if (b.campaignId) alert(`🛑 <b>Campaign cancelled</b> before sending (by ${esc(by)})\n👤 ${await userTag(b.cid)} (${b.cid})\n🆔 <code>${b.campaignId}</code>\n📊 ${b.volume} SMS${paid ? ` · ↩️ $${b.price} refunded` : ''}`)
   audit('booking_cancel', { bookingId: bid, by }); return { ok: true, refunded: paid ? b.price : 0 }
 }
 // Dead lines (failed, or suspended for cancelDeadAfterDays without recovery) are cancelled with Spenza so the plan stops billing —
@@ -1920,4 +1943,4 @@ const db = () => S.db
 
 // Live (non-simulated) use needs the shared database so all bots use one pool and one Spenza rate limit.
 const configured = () => P.configured() && (P.dry() || !!process.env.BULK_ESIM_MONGO_URL)
-module.exports = { provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
+module.exports = { etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
