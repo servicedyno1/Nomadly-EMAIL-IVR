@@ -8,6 +8,9 @@ const LOW = { multitel: 20, infobip: 20, spenza: 25 }
 const STOP = { multitel: 10, infobip: 10, spenza: 10 }
 const EUR_USD = 1.08
 const state = {}
+const log = (...a) => console.log('[Providers]', ...a)
+// MultiTEL is no longer a number provider on this bot (NUMBER_PROVIDERS): its up/down changes are logged, not alerted.
+const quiet = (p) => (p === 'multitel' && !require('./multitel').selling()) || (p === '2chat' && !require('./twochat').selling())
 let notify = () => {}
 // Alert timestamps survive restarts (file), so a redeploy doesn't repeat the same low-balance alert.
 const SEEN_FILE = process.env.PROVIDER_HEALTH_SEEN_FILE || require('path').join(require('os').tmpdir(), 'provider-health-alerts.json')
@@ -22,6 +25,8 @@ const CHECKS = {
     if (mt.isBlocked()) throw new Error('login refused (paused for 6h)')
     const r = await mt.api('get', 'getbalance')
     if (String(r?.status?.code) !== '200') throw new Error(r?.status?.msg || 'no answer')
+    // getbalance answers even when the account can't really be used; inventory needs a fully working login (a 401 here blocks + throws).
+    await mt.api('get', 'inventory')
     return Number(r.response?.balance)
   },
   infobip: async () => {
@@ -40,6 +45,16 @@ const CHECKS = {
     }
     return NaN
   },
+  // 2Chat has no balance API; an expired plan answers HTTP 402 "Account Expired" on every call.
+  '2chat': async () => {
+    const tc = require('./twochat')
+    if (!tc.enabled()) return null
+    try { await axios.get('https://api.p.2chat.io/open/info', { headers: { 'X-User-API-Key': process.env.TWOCHAT_API_KEY }, timeout: 15000 }) } catch (e) {
+      if (e.response?.status === 402) throw new Error(`account expired — renew it in the 2Chat billing portal (${e.response.data?.detail || 'HTTP 402'})`)
+      throw e
+    }
+    return NaN
+  },
   spenza: async () => {
     const sp = require('./spenza')
     if (typeof sp.creditBalance !== 'function') return null
@@ -52,9 +67,10 @@ async function check(p) {
   try {
     const bal = await CHECKS[p]()
     if (bal === null) return
-    s.fails = 0; s.checkedAt = new Date(); s.reason = null
+    s.fails = 0; s.checkedAt = new Date(); s.reason = null; s.oks = (s.oks || 0) + 1
     if (Number.isFinite(bal)) s.balance = bal
-    if (s.down) { s.down = false; alert(`✅ [Providers] ${p} is back up${Number.isFinite(bal) ? ` — balance $${bal.toFixed(2)}` : ''}. Its numbers are on sale again.`) }
+    // Back up only after 2 good checks in a row (one lucky answer between refusals is not a recovery).
+    if (s.down && s.oks >= 2) { s.down = false; if (quiet(p)) log(`${p} answers again (not selling here — no alert)`); else if (once(`${process.env.DB_NAME}:${p}-up`, 30 * 60000)) alert(`✅ [Providers] ${p} is back up${Number.isFinite(bal) ? ` — balance $${bal.toFixed(2)}` : ''}. Its numbers are on sale again.`) }
     if (p === 'bird' && bal === 0 && once('bird-empty', 12 * 3600000)) { s.lowAlertAt = Date.now(); alert(`🚨 [Providers] Bird wallet is empty (HTTP 402). Calls, lookups and eSIMs will fail — top up Bird now.`) }
     // Separate throttles: "low" (under WARN) and "numbers hidden" (under STOP) each alert at most once per 12h.
     const stop = Number.isFinite(bal) && STOP[p] != null && bal < STOP[p]
@@ -63,8 +79,8 @@ async function check(p) {
       alert(`⚠️ [Providers] ${p} balance is low: $${bal.toFixed(2)} (alert below $${LOW[p]}). Orders keep going — if the provider refuses one for low balance it waits and completes automatically after the top-up. Top it up so orders, calls and texts keep working.`)
     }
   } catch (e) {
-    s.fails++; s.checkedAt = new Date(); s.reason = e.response?.status ? `HTTP ${e.response.status}` : e.message
-    if (!s.down && s.fails >= 2) { s.down = true; alert(`🚨 [Providers] ${p} is DOWN (${s.reason}). Its stock is hidden and new orders go to the backup provider.`) }
+    s.fails++; s.oks = 0; s.checkedAt = new Date(); s.reason = e.response?.status ? `HTTP ${e.response.status}` : e.message
+    if (!s.down && s.fails >= 2) { s.down = true; if (quiet(p)) log(`${p} not answering (${s.reason}) — not selling here, no alert`); else if (once(`${process.env.DB_NAME}:${p}-down`, 30 * 60000)) alert(`🚨 [Providers] ${p} is DOWN (${s.reason}). Its stock is hidden and new orders go to the backup provider.`) }
   }
 }
 
@@ -136,4 +152,4 @@ function numbersFull(p, count, phone) {
   if (once(`${p}-numbers-full`, 6 * 3600000)) alert(`🚨 [Providers] ${p} refused to sell ${phone}: the account is at its maximum of phone numbers (${count} held). The customer was refunded and ${p} numbers are hidden from search for 2 hours. Ask ${p} support to raise the number limit, or release unused numbers.`)
 }
 
-module.exports = { start, tick, isDown, isLow, snapshot, buyWithBackup, alert, numbersFull, LOW, STOP }
+module.exports = { start, tick, isDown, isLow, snapshot, buyWithBackup, alert, numbersFull, LOW, STOP, _check: check, _setNotify: (fn) => { notify = fn } }
