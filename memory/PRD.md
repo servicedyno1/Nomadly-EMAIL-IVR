@@ -903,3 +903,4 @@ Per-minute/usage rates appear ONLY on /pricing (UsageRates). In-app and landing 
 - All 4 bots healthy (DB connected, 0 restarts, ~1.9h since deploy), no nginx 5xx, disk 43%, RAM OK.
 - BulkSMS: booking paid 19:33:29 → started 19:33:35 (immediate start OK) → completed 19:57:35; admin start/end alerts delivered.
 - Open: Multitel inventory login rejected every ~20 min on app-main (IP lockout risk); Telnyx blocked + Twilio inactive (known); SignalWire 401 at boot; hosta-api 74 restarts (older, not in last 72h).
+- hosta-api 74 restarts = all graceful SIGINT/exit 0 from hosta.sh auto-deploys (git pushes, 2026-10-07→11-27); 0 crashes, 0 OOM, port 5200 serving 200. Its logs show Mollie API 401s (payments key missing/invalid) and domain-provider 401 / Openprovider creds missing.
