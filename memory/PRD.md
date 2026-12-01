@@ -931,3 +931,8 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 ## 2026-12-01 — WhiteLabel sync failure fixed
 - Cause: "Sync main → WhiteLabel" run 46687141370 stopped on add/add conflicts. `js/routes/sales.js` and `frontend/src/pages/SalesDashboard.js` originally existed only on WhiteLabel. Editing them in the main workspace added them to main as new files, so there was no shared base for a 3-way merge.
 - Fix: pushed main's versions (WhiteLabel's code plus the revenue-coverage changes) to WhiteLabel as 9e086818, then re-ran the sync. It succeeded and pushed 9d2ce71e. The Deploy whitelabel run 46689821574 succeeded and app-wl, app-voodoo and app-proshop are healthy. Future main edits to these files will sync normally because both branches are now identical.
+
+## 2026-12-01 — Extra-number first-month line (CloudIVR web)
+- The $6.75 charge was correct: the extra number is charged only for the days until its main number renews, minus a 10% coupon, then $25/month. The partial first charge stays.
+- Checkout (`frontend/src/cloudivr/pages/buy/Checkout.js` `firstMonth` prop, data-testid `buy-first-month-note`) now shows "First month: $X (until D Mon), then $25.00/month" before payment. The old coupon line "first month · then $total/month" is hidden for extra numbers because it showed the partial amount as the monthly price.
+- Deployed via GitHub main 87ab0ec4 (Deploy app-main succeeded).

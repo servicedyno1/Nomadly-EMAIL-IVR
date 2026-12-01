@@ -59,7 +59,7 @@ export function CouponField({ total, coupon, setCoupon, initialCode }) {
 }
 
 // Pay for the picked number from the wallet or with crypto; auto-renew starts switched on.
-export default function Checkout({ pick, planObj, total, balance, coins, busy, onPay, onTopUp, coupon, setCoupon, initialCode, cryptoOk = true, cryptoMin = 0, label, autoRenewDefault = true, textingOffer = null }) {
+export default function Checkout({ pick, planObj, total, balance, coins, busy, onPay, onTopUp, coupon, setCoupon, initialCode, cryptoOk = true, cryptoMin = 0, label, autoRenewDefault = true, textingOffer = null, firstMonth = null }) {
   const [tx, setTx] = useState({ on: false, zip: '' });
   const { usZip } = useSavedAddress(!!textingOffer?.available);
   useEffect(() => { if (usZip) setTx(v => (v.zip ? v : { ...v, zip: usZip })); }, [usZip]);
@@ -85,8 +85,9 @@ export default function Checkout({ pick, planObj, total, balance, coins, busy, o
     <div className="civr-card p-6 mt-6" data-testid="buy-summary">
       <div className="flex flex-col md:flex-row md:items-center gap-4">
         <div className="flex-1"><div className="font-mono text-xl" data-testid="buy-summary-number">{pick.phoneNumber}</div><div className="text-sm text-[#a1a1aa]">{label || `${planObj?.name} plan · monthly`}{!label && <button type="button" onClick={() => document.querySelector('[data-testid="buy-plan-picker"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' })} className="ml-2 underline underline-offset-2 hover:text-[#818cf8]" data-testid="buy-change-plan">Change plan</button>}</div></div>
-        <div className="text-right">{coupon && <div className="font-mono text-sm text-[#a1a1aa] line-through" data-testid="buy-total-before">{money(total + addOn)}</div>}<div className="font-mono text-3xl" data-testid="buy-total">{money(due)}</div>{addOn > 0 && <div className="text-xs text-[var(--c-muted)]" data-testid="buy-total-texting">{`Includes Texting Number ${money(addOn)}`}</div>}{coupon && <div className="text-xs text-[#a1a1aa]">first month · then {money(total)}/month</div>}</div>
+        <div className="text-right">{coupon && <div className="font-mono text-sm text-[#a1a1aa] line-through" data-testid="buy-total-before">{money(total + addOn)}</div>}<div className="font-mono text-3xl" data-testid="buy-total">{money(due)}</div>{addOn > 0 && <div className="text-xs text-[var(--c-muted)]" data-testid="buy-total-texting">{`Includes Texting Number ${money(addOn)}`}</div>}{coupon && !firstMonth && <div className="text-xs text-[#a1a1aa]">first month · then {money(total)}/month</div>}</div>
       </div>
+      {firstMonth && <div className="mt-3 text-sm text-[var(--c-text,#e4e4e7)]" data-testid="buy-first-month-note">{`First month: ${money(due)} (until ${new Date(firstMonth.until).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}), then ${money(firstMonth.monthly)}/month`}</div>}
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-6">
         {short > 0 && cryptoOk
           ? <div className="civr-card p-4 text-sm" data-testid="civr-checkout-wallet-short"><div className="flex items-center gap-2 font-semibold"><WalletIcon className="w-4 h-4" />Wallet {money(balance)}</div><div className="text-xs text-[#a1a1aa] mt-1">{money(short)} short · <button type="button" onClick={() => onTopUp(short)} className="underline font-semibold text-[var(--c-accent)]" data-testid="civr-checkout-wallet-topup">Top up</button></div></div>
