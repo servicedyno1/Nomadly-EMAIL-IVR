@@ -53338,7 +53338,8 @@ async function resumeInterruptedLeadJobs(attempt = 0) {
   try {
     const all = await findInterruptedJobs()
     const jobs = (all || []).filter(j => Date.now() - new Date(j.updatedAt || 0).getTime() > 60_000)
-    if (jobs.length < (all || []).length && attempt < 15) setTimeout(() => resumeInterruptedLeadJobs(attempt + 1), 60_000).unref?.()
+    // Keep checking while another slot still holds a job — the old slot can drain for 30+ minutes on long orders.
+    if (jobs.length < (all || []).length) setTimeout(() => resumeInterruptedLeadJobs(attempt + 1), 60_000).unref?.()
     if (jobs.length === 0) return
     log(`[LeadJobs] Found ${jobs.length} interrupted job(s) — resuming generation`)
 
