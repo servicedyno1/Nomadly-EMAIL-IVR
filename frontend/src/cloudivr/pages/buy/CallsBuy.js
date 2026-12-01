@@ -23,7 +23,10 @@ const readResume = (params) => {
 };
 
 // Every country and type, for a plan's own number and for extra numbers alike (outside the plan's countries adds a monthly charge).
-const planCountries = (catalog) => catalog.countries;
+const TOP = ['US', 'CA'];
+// Extra numbers: USA and Canada lead the list (most extras are North American).
+const planCountries = (catalog, extra) => !extra ? catalog.countries
+  : [...TOP.map(c => catalog.countries.find(x => x.code === c)).filter(Boolean), ...catalog.countries.filter(x => !TOP.includes(x.code))];
 
 function SearchForm({ catalog, q, setQ, onSearch, busy, extra }) {
   const list = planCountries(catalog, extra);

@@ -53323,10 +53323,13 @@ process.on('unhandledRejection', (reason) => {
 process.on('SIGTERM', () => log(`[SIGTERM] Memory at signal: ${_formatMem()} · uptime=${Math.round(process.uptime())}s`))
 
 // ── Resume interrupted lead jobs from previous deployment ──
-async function resumeInterruptedLeadJobs() {
+// A job another slot is still saving (every 10 s) is left alone, so blue/green deploys never run it twice; re-checked each minute.
+async function resumeInterruptedLeadJobs(attempt = 0) {
   try {
-    const jobs = await findInterruptedJobs()
-    if (!jobs || jobs.length === 0) return
+    const all = await findInterruptedJobs()
+    const jobs = (all || []).filter(j => Date.now() - new Date(j.updatedAt || 0).getTime() > 60_000)
+    if (jobs.length < (all || []).length && attempt < 15) setTimeout(() => resumeInterruptedLeadJobs(attempt + 1), 60_000).unref?.()
+    if (jobs.length === 0) return
     log(`[LeadJobs] Found ${jobs.length} interrupted job(s) — resuming generation`)
 
     // Safe send — never throws on Telegram errors (chat not found, bot blocked, etc.)

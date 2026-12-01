@@ -32,8 +32,11 @@ function init(deps) {
   setInterval(run, 2 * 60000).unref?.()
 }
 
+// These flows persist and resume their own work after a restart (leadJobs), so a marker would only raise a false alarm.
+const SELF_RESUMING = new Set(['buyLeadsSelectFormat'])
+
 async function begin({ chatId, key, message, info }) {
-  if (!D) return null
+  if (!D || SELF_RESUMING.has(key)) return null
   try {
     const { _id, ...snapshot } = info || {}
     const _idm = crypto.randomUUID()

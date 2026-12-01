@@ -936,3 +936,8 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - The $6.75 charge was correct: the extra number is charged only for the days until its main number renews, minus a 10% coupon, then $25/month. The partial first charge stays.
 - Checkout (`frontend/src/cloudivr/pages/buy/Checkout.js` `firstMonth` prop, data-testid `buy-first-month-note`) now shows "First month: $X (until D Mon), then $25.00/month" before payment. The old coupon line "first month · then $total/month" is hidden for extra numbers because it showed the partial amount as the monthly price.
 - Deployed via GitHub main 87ab0ec4 (Deploy app-main succeeded).
+
+## 2026-12-01 — Leads false alarm + lead-job double-run + USA/Canada first
+- Alert for 7868676636 (buyLeadsSelectFormat, $100) was a false alarm. Lead orders persist in `leadJobs` and resume by themselves. `interrupted-purchases.js` now skips `buyLeadsSelectFormat` (SELF_RESUMING), and the marker was marked resolved.
+- Found a blue/green race: the new slot resumed lead jobs at boot while the old slot was still running them, so the job ran on both for about 2 minutes, and the old slot's shutdown flush then overwrote the status to "interrupted". `resumeInterruptedLeadJobs` now skips jobs saved within the last 60 s and re-checks every minute (up to 15 times). Verified on deploy 90b6e21c: the new slot waited, then resumed at 20:21:41 after the old slot stopped, with no overlap.
+- On the extra-number page (CallsBuy `planCountries` with extra), USA and Canada are listed first. This could not be shown in preview because the preview catalog has no US/CA.
