@@ -33,7 +33,7 @@ function costProfit(revenue) {
 
 // walletLedger usage types that represent real usage revenue (NOT product
 // purchases already captured in `transactions` — avoids double counting).
-const CALL_USAGE_TYPES = ['outbound_call', 'connection_fee', 'twilio_bridge_per_minute', 'inbound_call', 'call_recording', 'caller-name', 'sip_per_minute', 'sip_ring', 'overage_charge', 'ivr_inbound']
+const CALL_USAGE_TYPES = ['outbound_call', 'connection_fee', 'twilio_bridge_per_minute', 'inbound_call', 'call_recording', 'caller-name', 'sip_per_minute', 'sip_ring', 'overage_charge', 'ivr_inbound', 'ai_agent_call', 'text_relay_call', 'twilio_per_minute_overage']
 const SMS_USAGE_TYPES = ['sms', 'outbound_sms']
 const MARKETPLACE_TYPES = ['marketplace_access']
 
@@ -41,7 +41,19 @@ const SALE_TYPES = new Set([
   'domain', 'hosting', 'hosting-renewal', 'hosting-upgrade', 'vps', 'phone-number', 'phone-sub-number', 'cloudphone-subscription', 'cloudphone-upgrade',
   'plan-subscription', 'virtual-card', 'digital-product', 'digital-product-purchase',
   'leads', 'purchase', 'esim',
+  'vps-renewal', 'vps-upgrade',
+  'bulksms-payment',
+  'esim-purchase', 'esim-renewal', 'esim-sms', 'esim-number-replace', 'mobile-number-purchase', 'number-replace', 'travel-esim',
+  'hosted-sms-setup', 'hosted-sms-renewal', 'hosted-sms-text', 'hosted-sms-inbound',
+  'fax-number', 'fax-number-renewal',
+  'lead-check', 'short-link', 'email-blast', 'bundle', 'reseller-priority',
 ])
+// Refunds of these services come straight off revenue and profit (a refunded text/eSIM/number was never earned).
+const NETTED_REFUNDS = {
+  'bulksms-refund': 'bulksms-payment', 'esim-refund': 'esim-purchase', 'esim-number-refund': 'esim-number-replace',
+  'mobile-number-refund': 'mobile-number-purchase', 'travel-esim-refund': 'travel-esim', 'hosted-sms-refund': 'hosted-sms-setup',
+  'lead-check-refund': 'lead-check',
+}
 // admin-credit is REAL MONEY (a manual deposit made by the operator on behalf of
 // a user who paid out-of-band), NOT a promotional bonus. It belongs in deposits.
 const DEPOSIT_TYPES = new Set(['wallet-topup', 'topup', 'deposit', 'admin-credit'])
@@ -52,7 +64,14 @@ function categoryOf(type) {
   const t = String(type || '').toLowerCase()
   if (t.startsWith('domain')) return 'Domains'
   if (t === 'hosting' || t === 'hosting-renewal' || t === 'hosting-upgrade') return 'Hosting'
-  if (t === 'vps') return 'VPS'
+  if (t === 'vps' || t === 'vps-renewal' || t === 'vps-upgrade') return 'VPS'
+  if (t.startsWith('bulksms')) return 'Bulk SMS'
+  if (t.startsWith('esim-') || t.startsWith('travel-esim') || t.startsWith('mobile-number') || t === 'number-replace') return 'eSIM'
+  if (t.startsWith('hosted-sms')) return 'Texting Numbers'
+  if (t.startsWith('fax-number')) return 'Fax'
+  if (t === 'lead-check' || t === 'lead-check-refund') return 'Leads'
+  if (t === 'short-link') return 'Short Links'
+  if (t === 'email-blast') return 'Email Blast'
   if (t === 'phone-number' || t === 'phone-sub-number' || t === 'cloudphone-subscription' || t === 'cloudphone-upgrade') return 'Cloud Phone'
   if (t === 'plan-subscription') return 'Subscriptions'
   if (t === 'leads') return 'Leads'
@@ -63,6 +82,7 @@ function categoryOf(type) {
 // group: 'sale' | 'deposit' | 'bonus' | 'refund' | 'adjustment'
 function groupOf(type) {
   const t = String(type || '').toLowerCase()
+  if (NETTED_REFUNDS[t]) return 'sale'
   if (REFUND_TYPES.has(t) || t.includes('refund')) return 'refund'
   if (DEPOSIT_TYPES.has(t) || t.includes('topup') || t.includes('deposit')) return 'deposit'
   if (BONUS_TYPES.has(t) || t.includes('bonus')) return 'bonus'
@@ -146,12 +166,13 @@ function dayKey(d) { return d.toISOString().slice(0, 10) }
 function normalizeTxn(doc) {
   const date = normDate(doc.createdAt) || normDate(doc.updatedAt)
   const type = doc.type
+  const reversal = !!NETTED_REFUNDS[String(type || '').toLowerCase()]
   const group = groupOf(type)
   const category = categoryOf(type)
   const amount = Number(doc.amount) || 0
   // NGN safety (in practice all rows are USD)
   const ngnScale = String(doc.currency || 'USD').toUpperCase() === 'NGN' ? (1 / 1360) : 1
-  const amountUsd = amount * ngnScale
+  const amountUsd = (reversal ? -Math.abs(amount) : amount) * ngnScale
   const isSale = group === 'sale'
   const md = doc.metadata || {}
   // ── Discount / membership-tier fields (present on newer sales) ──
@@ -161,9 +182,9 @@ function normalizeTxn(doc) {
   const couponDiscount = isSale ? (Number(md.couponDiscount) || 0) * ngnScale : 0
   // 14-day plan-upgrade credit: a discount on the new plan's list price (comes out of profit).
   const upgradeCredit = isSale && /upgrade$/.test(String(type)) ? (Number(md.creditApplied ?? md.credit) || 0) * ngnScale : 0
-  const listUsd = isSale ? (Number(md.listPrice) > 0 ? Number(md.listPrice) * ngnScale : amountUsd + loyaltyDiscount + couponDiscount + upgradeCredit) : 0
+  const listUsd = reversal ? amountUsd : isSale ? (Number(md.listPrice) > 0 ? Number(md.listPrice) * ngnScale : amountUsd + loyaltyDiscount + couponDiscount + upgradeCredit) : 0
   const loyaltyTier = String(md.loyaltyTier || 'bronze').toLowerCase()
-  const cost = isSale ? costFromList(listUsd) : 0
+  const cost = reversal ? -costFromList(Math.abs(amountUsd)) : isSale ? costFromList(listUsd) : 0
   let product = category
   if (category === 'Domains' && md.domain) product = md.domain
   else if ((category === 'Hosting' || category === 'VPS') && md.plan) product = md.plan
@@ -175,6 +196,7 @@ function normalizeTxn(doc) {
     type,
     category,
     group,
+    reversal,
     subgroup: subgroupOf(type, group),
     amountUsd,
     listUsd,
@@ -240,6 +262,12 @@ function hostingLoyalty(h, tx, paid, coupon) {
   return { loyaltyDiscount: 0, loyaltyTier: md.loyaltyTier || 'bronze' }
 }
 
+const LEGACY_PAY_TYPES = {
+  'Phone Leads': 'leads', 'Validate Leads': 'lead-check', DigitalProduct: 'digital-product', 'Bit.ly Link': 'short-link',
+  Plan: 'plan-subscription', VirtualCard: 'virtual-card', VPSPlan: 'vps', VPSUpgrade: 'vps-upgrade', VPSPlanChange: 'vps-upgrade',
+  EmailBlast: 'email-blast', Bundle: 'bundle', ResellerPriority: 'reseller-priority',
+}
+const LEGACY_PAY_RE = /^Wallet,(Phone Leads|Validate Leads|DigitalProduct|Bit\.ly Link|Plan|VirtualCard|VPSPlan|VPSUpgrade|VPSPlanChange|EmailBlast|Bundle:[^,]*|ResellerPriority),/
 async function loadSalesTxns(db, filter = {}) {
   const raw = await db.collection('transactions').find(filter).toArray()
   const chat = filter.chatId != null ? String(filter.chatId) : null
@@ -292,6 +320,24 @@ async function loadSalesTxns(db, filter = {}) {
     if (match) { match._payMatched = true; continue }
     raw.push({ _id: `PAY-${p._id}`, chatId: f[3], type: 'phone-number', amount, currency: 'USD', status: 'completed', createdAt: at, metadata: { priceSource: 'payments' } })
   }
+  // Bot purchases that only write a legacy `payments` row ("Wallet,<Kind>,<item>,$<price>,<chatId>,…"): count them
+  // unless a transaction for the same chat + amount exists within 10 minutes.
+  let legacy = []
+  try { legacy = await db.collection('payments').find({ val: LEGACY_PAY_RE }).toArray() } catch (_) {}
+  for (const p of legacy) {
+    const f = String(p.val).split(',')
+    const kind = f[1].startsWith('Bundle:') ? 'Bundle' : f[1]
+    let type = LEGACY_PAY_TYPES[kind]
+    if (kind === 'VPSUpgrade' && f[2] === 'vps-renew') type = 'vps-renewal'
+    const pi = f.findIndex((x, i) => i >= 2 && /^\$\d+(\.\d+)?$/.test(x))
+    const amount = pi > 0 ? Number(f[pi].slice(1)) : 0
+    const chatId = pi > 0 ? f[pi + 1] : ''
+    const at = new Date(f.find((x) => /GMT/.test(x)) || NaN)
+    if (!type || amount <= 0 || !chatId || isNaN(at.getTime()) || (chat && chatId !== chat)) continue
+    const dup = raw.find((t) => !t._legacyMatched && String(t.chatId) === chatId && (Math.abs((Number(t.amount) || 0) - amount) < 0.01 || t.type === type) && near(t.createdAt, at) && groupOf(t.type) === 'sale')
+    if (dup) { dup._legacyMatched = true; continue }
+    raw.push({ _id: `LP-${p._id}`, chatId, type, amount, currency: 'USD', status: 'completed', createdAt: at, metadata: { product: kind === 'Bundle' ? f[1] : (f[2] || kind), priceSource: 'payments' } })
+  }
   return raw.filter((t) => !t._superseded)
 }
 async function loadUsage(db, since, until) {
@@ -330,7 +376,8 @@ async function loadUsage(db, since, until) {
 // ── Core report builder ──
 function buildReport(rows, usage, since, until) {
   const sales = rows.filter((r) => r.group === 'sale')
-  const refunds = rows.filter((r) => r.group === 'refund')
+  // Netted refunds are negative sale rows (they reduce revenue) and still show in the refunds total.
+  const refunds = rows.filter((r) => r.group === 'refund' || r.reversal)
   const deposits = rows.filter((r) => r.group === 'deposit')
   const bonuses = rows.filter((r) => r.group === 'bonus')
   const adjustments = rows.filter((r) => r.group === 'adjustment')
@@ -364,8 +411,8 @@ function buildReport(rows, usage, since, until) {
     loyaltyDiscountTotal += s.loyaltyDiscount
     couponDiscountTotal += s.couponDiscount
     upgradeCreditTotal += s.upgradeCredit
-    addCat(s.category, s.amountUsd, s.cost, 1)
-    addTier(s.loyaltyTier, s.amountUsd, s.listUsd, s.totalDiscount, s.cost, 1)
+    addCat(s.category, s.amountUsd, s.cost, s.reversal ? 0 : 1)
+    addTier(s.loyaltyTier, s.amountUsd, s.listUsd, s.totalDiscount, s.cost, s.reversal ? 0 : 1)
   }
   // fold in usage (calls / sms / marketplace) — flat margin, no discounts
   for (const [cat, u] of Object.entries(usage.byCat)) {
@@ -376,7 +423,7 @@ function buildReport(rows, usage, since, until) {
     addCat(cat, u.revenue, cost, u.count)
   }
 
-  const refundTotal = refunds.reduce((a, r) => a + r.amountUsd, 0)
+  const refundTotal = refunds.reduce((a, r) => a + Math.abs(r.amountUsd), 0)
   const depositTotal = deposits.reduce((a, r) => a + r.amountUsd, 0)
   const bonusTotal = bonuses.reduce((a, r) => a + r.amountUsd, 0)
   const adjustmentTotal = adjustments.reduce((a, r) => a + r.amountUsd, 0)
@@ -387,7 +434,7 @@ function buildReport(rows, usage, since, until) {
   const adminCreditTotal = deposits.filter((r) => r.subgroup === 'admin-credit').reduce((a, r) => a + r.amountUsd, 0)
   const firstDepositBonusTotal = bonuses.filter((r) => r.subgroup === 'first-deposit').reduce((a, r) => a + r.amountUsd, 0)
   const otherBonusTotal = bonusTotal - welcomeBonusTotal - firstDepositBonusTotal
-  const orders = sales.length
+  const orders = sales.filter((r) => !r.reversal).length
 
   // Welcome bonuses granted per day — tracked ONLY for the separate "Promo Credit
   // Issued" panel. Per owner policy, bonuses are promotional store credit (not a
@@ -411,7 +458,7 @@ function buildReport(rows, usage, since, until) {
     if (!s.date) continue
     const day = dayKey(s.date)
     bump(day, s.amountUsd, s.cost)
-    tsMap[day].orders += 1
+    tsMap[day].orders += s.reversal ? 0 : 1
   }
   for (const [day, cats] of Object.entries(usage.byDay)) {
     for (const [cat, rev] of Object.entries(cats)) {
@@ -478,7 +525,7 @@ function buildReport(rows, usage, since, until) {
     prodMap[key] = prodMap[key] || { product: s.product, category: s.category, revenue: 0, profit: 0, orders: 0 }
     prodMap[key].revenue += s.amountUsd
     prodMap[key].profit += s.profit
-    prodMap[key].orders += 1
+    prodMap[key].orders += s.reversal ? 0 : 1
   }
   const topProducts = Object.values(prodMap).sort((a, b) => b.revenue - a.revenue).slice(0, 10)
     .map((p) => ({ ...p, revenue: round2(p.revenue), profit: round2(p.profit) }))
@@ -489,7 +536,7 @@ function buildReport(rows, usage, since, until) {
     custMap[s.chatId] = custMap[s.chatId] || { chatId: s.chatId, revenue: 0, profit: 0, orders: 0 }
     custMap[s.chatId].revenue += s.amountUsd
     custMap[s.chatId].profit += s.profit
-    custMap[s.chatId].orders += 1
+    custMap[s.chatId].orders += s.reversal ? 0 : 1
   }
   const topCustomers = Object.values(custMap).sort((a, b) => b.revenue - a.revenue).slice(0, 10)
     .map((c) => ({ ...c, revenue: round2(c.revenue), profit: round2(c.profit) }))
