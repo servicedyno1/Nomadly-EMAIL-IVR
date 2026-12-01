@@ -915,4 +915,5 @@ Approved plan: `/app/plan/plan.md`. Solo-developer site with four case studies (
 - **Email**: Emergent managed email; `EMAIL_FROM_NAME=Richbayo`. Recipient = editor's "Send enquiry emails to" or ADMIN_EMAIL. Reply-To is NOT the visitor (playbook rule): email has a "Reply to <name>" mailto button instead.
 - **Spam rules**: honeypot, <2.5s fill ignored, 3 per IP per hour, same email+message within 24h ignored.
 - **Tested**: iteration_331 (backend 16/16, frontend all flows; sign-out redirect fixed after). Real delivery to the owner's inbox and the owner's own sign-up are not yet confirmed.
-- **Not done / backlog**: own domain + standalone publish decision; owner photo; Phase 2 (testimonials, articles, visitor confirmation email, stats); Phase 3 (packages/deposits, client area, languages).
+- **Live**: https://richbayo.com on the DO droplet (see DEPLOYMENT_STATE.md "richbayo.com"). Redeploy: scripts/deploy_richbayo.sh.
+- **Not done / backlog**: MX for hi@richbayo.com; Clerk production keys; owner photo; Phase 2 (testimonials, articles, visitor confirmation email, stats); Phase 3 (packages/deposits, client area, languages).

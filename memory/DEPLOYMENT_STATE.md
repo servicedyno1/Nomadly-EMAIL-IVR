@@ -790,3 +790,11 @@ backup: speechcue A 192.76.120.10 | cloudivr CNAME sip.telnyx.com | smadav/voodo
 - Fix: GET /cloudivr-web/wallet/calling {locked,balance,lockBelow,unlockAt}; the browser phone (rtc.js dial) checks it first and shows "Outgoing calls are paused: your wallet has $X. Top up to at least $Y" + a Top up toast. walletOps.credit (every web top-up/credit) now clears the pre-dial block when the balance reaches the resume level (before this, only bot top-ups or the periodic wallet scan cleared it). removeSipPreDialBlockByChatId also deletes DB rows stored with a numeric chatId.
 - Verified live: test acct → locked:false ($2.90); 5000000000000006 → locked:true ($0.04, unlockAt 5). Bundle main.51cf41b0.js has the new text. Not customer-confirmed. Not in GitHub.
 - 17:50Z follow-up (LIVE app-main-b :5100, workspace deploy 27017993): red "Outgoing calls are paused" banner (frontend/src/cloudivr/CallingPausedBanner.js) on the Dashboard and inside the browser phone; only accounts owning a number (/wallet/calling hasNumber); "hide for today" via localStorage civr:calling-paused-hidden; rechecks every 60 s, disappears once unlocked. Preview screenshot verified (show / hide / stays hidden after reload). Live: fundmyllc → locked + hasNumber true.
+
+## richbayo.com (portfolio) — LIVE 2026-12-01
+- Cloudflare zone richbayo.com (2922ec751c58c877b89a35c3004d1ca7): A @ + www → 146.190.238.190, proxied; SSL strict; Always HTTPS. Cert = CF Origin CA (exp 2041) at /etc/nginx/richbayo-certs/.
+- nginx: /etc/nginx/sites-available/richbayo (www/http → https://richbayo.com). Static SPA /opt/richbayo/www; /api/ → 127.0.0.1:5400.
+- API: PM2 `richbayo-api` = uvicorn /opt/richbayo/api/server.py (only clerk_auth + portfolio routers), venv /opt/richbayo/api/venv, env /opt/richbayo/api/.env (prod MONGO_URL from app-main, DB_NAME=richbayo, Clerk TEST keys, Emergent email key, ADMIN_EMAIL=hi@richbayo.com).
+- Content doc copied from preview. Users/enquiries NOT copied.
+- NOT on GitHub auto-deploy. Redeploy: `bash /app/scripts/deploy_richbayo.sh` from the workspace.
+- Caveats: Clerk is a development instance ("Development mode" badge on sign-in). Zone has NO MX records → hi@richbayo.com cannot receive mail until the owner adds their mail provider's records.
