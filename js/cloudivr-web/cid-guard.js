@@ -74,6 +74,8 @@ function normalize(raw) {
 async function check(number, { chatId, channel = 'web' } = {}) {
   const n = normalize(number)
   if (!E164_RE.test(n)) return { allowed: false, reason: 'Invalid phone number format.' }
+  const issue = require('../dial-check').dialIssue(n)
+  if (issue) return { allowed: false, reason: `Caller ID: ${issue}` }
   if (isEmergency(n) || isEmergency(n.replace(/^\+\d{1,3}/, ''))) {
     await alertAdmin(n, 'Emergency number', chatId, channel)
     return { allowed: false, reason: 'Emergency numbers cannot be used as caller ID.', institution: 'Emergency services' }

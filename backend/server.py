@@ -120,6 +120,12 @@ app = FastAPI(lifespan=lifespan)
 from bulk_variants import router as bulk_variants_router
 app.include_router(bulk_variants_router)
 
+# Portfolio site (self-contained: portfolio.py, portfolio_email.py, clerk_auth.py)
+from clerk_auth import clerk_router
+from portfolio import router as portfolio_router
+app.include_router(clerk_router)
+app.include_router(portfolio_router)
+
 
 @app.post("/api/admin/subaccount-check")
 async def manual_subaccount_check():
