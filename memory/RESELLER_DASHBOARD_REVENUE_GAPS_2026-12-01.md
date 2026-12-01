@@ -24,3 +24,13 @@ walletLedger debits: ai_agent_call (AI agent calls), text_relay_call (relay call
 VPS auto-renewals (vps-expiry-scheduler) charge the wallet but write NO transaction → never counted (also true on main).
 Bot purchases that only write `payments` (no transaction): Phone Leads, Validate Leads, DigitalProduct, Bit.ly Link, some Plan buys.
 Refund types for the above (bulksms-refund, esim-refund, hosted-sms-refund, mobile-number-refund, esim-number-refund, lead-check-refund…) must be netted against those sales once counted.
+
+## FIXED + LIVE 2026-12-01 ~15:41-15:55Z (on top of CI deploy main 29fb3a4 / WL f2ec721)
+- js/routes/sales.js (now in main workspace too; sync_whitelabel.py no longer treats it or frontend/src/pages/SalesDashboard.js as brand files → Save to GitHub carries them to WhiteLabel):
+  new sale types (bulk SMS, eSIM*, texting numbers, fax, lead-check, short-link, email-blast, bundle, vps-renewal/upgrade), AI/relay/overage call usage,
+  NETTED_REFUNDS (bulksms/esim/esim-number/mobile-number/travel-esim/hosted-sms/lead-check refunds = negative sales), legacy `payments`-only purchases merged with dedupe.
+  Live result: Smadav $3,748.55→$4,122.30 (eligible $425.07→$537.19); Voodoo $739.88→$1,496.45 (eligible $26.14→$253.12); ProShop $30→$30.33.
+- SalesDashboard.js colours for new categories; 3 WL frontends rebuilt (build.prev-sales kept).
+- VPS: vps-expiry-scheduler logs `vps-renewal` txn on auto-renew; _index.js logs vps-renewal / vps-upgrade after manual renew/upgrade. Live on all 4.
+- Tests: vps autorenew/manual suites pass; sales discount/loyalty suites pass; test_purchase_txn_records 37/39 (same 2 failures with the old sales.js).
+- ⚠️ INCIDENT: my `pm2 reload app-main-b` at 15:41:34Z killed a live Cloud Phone purchase (chat 1303863581 @onelifeblood, $120 debited 15:41:32, number +18254358741 never ordered, no transaction). LESSON: before any reload, check for in-flight purchases (recent "Achat/Buying" / state actions), not only active calls.

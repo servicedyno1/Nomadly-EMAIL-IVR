@@ -59,12 +59,12 @@ DOC_PATTERNS = [
 BRAND_PATTERNS = [
     'frontend/.env.production',
     'frontend/src/branding.js',
-    'frontend/src/pages/SalesDashboard.js',
     'frontend/public/smadav-*',
     'frontend/public/brand-placeholder-*',
     'js/branding.js',
-    'js/routes/sales.js',
 ]
+# The reseller sales dashboard (js/routes/sales.js + frontend/src/pages/SalesDashboard.js) now lives on main and is carried
+# to WhiteLabel like any shared file (2026-12-01) — main does not mount or import it.
 
 # CloudIVR web — the white-label bots don't serve it, so its changes stay on main.
 # A web file is still carried when synced code imports/requires it (see deps_of).

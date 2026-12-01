@@ -922,3 +922,8 @@ Approved plan: `/app/plan/plan.md`. Solo-developer site with four case studies (
 See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brands. Fixed + hot-patched: invalid caller IDs accepted; landing/web trial now say when a custom caller ID couldn't be shown; web trial shows both test numbers. Needs Save to GitHub. Open: Telegram webhook has no secret check (forged updates possible).
 - 2026-12-01 round 2: Telegram webhook secret check (all 4 bots), SIP test page no longer calls blocked Telnyx, MultiTEL random-401 handling (10 min pause, 6 h only after 3 rounds), QA fake users removed. Hot-patched; needs Save to GitHub.
 - 2026-12-01: Reseller sales dashboard revenue-gap audit (report only) → RESELLER_DASHBOARD_REVENUE_GAPS_2026-12-01.md. Bulk SMS, eSIM, leads, digital products, short links, AI/relay calls, VPS renewals not counted.
+
+## 2026-12-01 — Interrupted wallet purchase safeguard
+- Incident: Nomadly user 1303863581 paid $120 (Cloud IVR Business, +18254358741) but a pm2 reload mid-purchase killed delivery. Resumed: number active (retell), single net charge, wallet $70.26.
+- New `js/interrupted-purchases.js`: every wallet checkout writes a marker (`interruptedPurchases` collection); on boot/every 2 min, markers from a dead process older than 5 min are recovered. Cloud phone: refund-to-wallet + restore state + replay the pay tap (user gets French/EN/etc "finishing your purchase" message), skip if number already delivered. Other products: user told "team is checking" + admin alert (no auto-action).
+- Wired in `_index.js` runCheckoutTap; deployed to all 4 brands.

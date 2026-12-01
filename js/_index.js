@@ -656,6 +656,7 @@ const backupNums = require('./backup-numbers.js') // backup numbers (forwarding 
 
 // ── New UX Enhancement Utilities ──
 const { generateTransactionId, logTransaction, updateTransactionStatus, getUserTransactions } = require('./transaction-id.js')
+const interruptedPurchases = require('./interrupted-purchases.js')
 const { purchaseEntry, dropDuplicatePurchases } = require('./tx-history-purchases.js')
 const { handleError, safeRefund, safeExecute } = require('./error-handler.js')
 const { createProgressTracker } = require('./progress-tracker.js')
@@ -4236,6 +4237,7 @@ const loadData = async () => {
   notifyGroupsCol = db.collection('notifyGroups')
   phoneNumbersOf = db.collection('phoneNumbersOf')
   require('./bird-spend').init(db)
+  interruptedPurchases.init({ db, walletOf, state, atomicIncrement, bot, log, send: (c, t) => bot?.sendMessage(c, t), notifyAdmin: (t) => { try { notifyAdmin?.(t) } catch (_) {} } })
   botFax.init(db, { notifyAdmin: (t) => { try { notifyAdmin?.(t) } catch (_) {} }, push: (id, text) => (require('./cloudivr-web/notify').isWebChatId(id) ? require('./cloudivr-web/notify').push(id, text, null, { kind: 'fax' }) : bot?.sendMessage(id, text)).catch?.(() => {}) })
   require('./fax-sales').start({ db, log })
   require('./esim-price-announce').start({ db, log, get bot() { return bot } })
@@ -11181,7 +11183,9 @@ bot?.on('message', msg => {
       log(`[Checkout] walletOk handler missing for ${walletOkKey} (step ${step})`)
       return send(chatId, trans('t.someIssue'))
     }
-    return handler(u.usd)
+    // A restart between the charge and the delivery is finished/flagged on the next boot (interrupted-purchases.js).
+    const _ipId = await interruptedPurchases.begin({ chatId, key: walletOkKey, message, info: { ...info, action: info?.action || walletOkKey } })
+    try { return await handler(u.usd) } finally { interruptedPurchases.end(_ipId) }
   }
   // Domain taken → check sibling TLDs in parallel and offer tappable, priced alternatives.
   const suggestHostingDomainAlternatives = async (query) => {
@@ -40347,6 +40351,11 @@ const upgradeVPSDetails = async (chatId, lang, vpsDetails) => {
       return false
     }
 
+    // Record the paid renewal / upgrade as a sale (earnings dashboards read `transactions`).
+    if (Number(vpsDetails.totalPrice) > 0) {
+      logTransaction(db, { chatId, type: vpsDetails.upgradeType === 'vps-renew' ? 'vps-renewal' : 'vps-upgrade', amount: Number(vpsDetails.totalPrice), currency: 'USD', status: 'completed', metadata: { plan: vpsDetails.plan || vpsDetails.name || null, vpsId: vpsDetails._id || null, upgradeType: vpsDetails.upgradeType } })
+        .catch(e => log('[VPS] renewal/upgrade transaction not logged: ' + e.message))
+    }
     await set(state, chatId, 'action', 'none')
     send(chatId, message, translation('o', lang))
 

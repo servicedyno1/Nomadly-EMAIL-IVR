@@ -58,6 +58,11 @@ async function renewFromWallet(p, price, d, now) {
     Object.assign(set, { _uncancelPending: true, _uncancelPendingSince: now })
   }
   await vpsPlansOf.updateOne({ _id: claimed._id }, { $set: set, $unset: unset })
+  // Record the renewal as a sale (earnings dashboards read `transactions`).
+  if (d.db) {
+    await require('./transaction-id').logTransaction(d.db, { chatId: claimed.chatId, type: 'vps-renewal', amount: Number(price), currency: 'USD', status: 'completed', metadata: { plan: claimed.planName || claimed.plan || claimed.name || null, vpsId: claimed.vpsId || null, months, auto: true, chargedNgn: deduct.chargedNgn || null } })
+      .catch(e => log(`[VPS Scheduler] renewal transaction not logged for ${claimed.vpsId}: ${e.message}`))
+  }
 
   const inst = instOf(claimed)
   const provider = inst ? (d.providerForRecord || vpsProvider.getProviderForRecord)(claimed) : null
