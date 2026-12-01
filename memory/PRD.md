@@ -927,3 +927,7 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Incident: Nomadly user 1303863581 paid $120 (Cloud IVR Business, +18254358741) but a pm2 reload mid-purchase killed delivery. Resumed: number active (retell), single net charge, wallet $70.26.
 - New `js/interrupted-purchases.js`: every wallet checkout writes a marker (`interruptedPurchases` collection); on boot/every 2 min, markers from a dead process older than 5 min are recovered. Cloud phone: refund-to-wallet + restore state + replay the pay tap (user gets French/EN/etc "finishing your purchase" message), skip if number already delivered. Other products: user told "team is checking" + admin alert (no auto-action).
 - Wired in `_index.js` runCheckoutTap; deployed to all 4 brands.
+
+## 2026-12-01 — WhiteLabel sync failure fixed
+- Cause: "Sync main → WhiteLabel" run 46687141370 stopped on add/add conflicts. `js/routes/sales.js` and `frontend/src/pages/SalesDashboard.js` originally existed only on WhiteLabel. Editing them in the main workspace added them to main as new files, so there was no shared base for a 3-way merge.
+- Fix: pushed main's versions (WhiteLabel's code plus the revenue-coverage changes) to WhiteLabel as 9e086818, then re-ran the sync. It succeeded and pushed 9d2ce71e. The Deploy whitelabel run 46689821574 succeeded and app-wl, app-voodoo and app-proshop are healthy. Future main edits to these files will sync normally because both branches are now identical.
