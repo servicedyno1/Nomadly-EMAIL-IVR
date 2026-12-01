@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { Show, useAuth, useClerk } from '@clerk/react';
 import ClerkAuthProvider from '../../components/auth/ClerkAuthProvider';
 import { pp, API } from '../paths';
@@ -29,12 +29,13 @@ const useApi = () => {
 const OwnerArea = () => {
   const api = useApi();
   const { signOut } = useClerk();
+  const navigate = useNavigate();
   const [me, setMe] = useState(null);
   const [error, setError] = useState('');
   const [tab, setTab] = useState('inbox');
 
   useEffect(() => { api('/me').then(setMe).catch((e) => setError(e.message)); }, [api]);
-  const out = () => signOut({ redirectUrl: pp('/') });
+  const out = () => { navigate(pp('/')); signOut({ redirectUrl: pp('/') }); };
 
   if (error) return <p className="pf-form__error" data-testid="pf-owner-error">{error}</p>;
   if (!me) return <p className="pf-mono" data-testid="pf-owner-loading">Loading…</p>;

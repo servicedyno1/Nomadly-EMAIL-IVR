@@ -905,3 +905,14 @@ Per-minute/usage rates appear ONLY on /pricing (UsageRates). In-app and landing 
 - Open: Multitel inventory login rejected every ~20 min on app-main (IP lockout risk); Telnyx blocked + Twilio inactive (known); SignalWire 401 at boot; hosta-api 74 restarts (older, not in last 72h).
 - hosta-api 74 restarts = all graceful SIGINT/exit 0 from hosta.sh auto-deploys (git pushes, 2026-10-07→11-27); 0 crashes, 0 OOM, port 5200 serving 200. Its logs show Mollie API 401s (payments key missing/invalid) and domain-provider 401 / Openprovider creds missing.
 - 2026-11-30 20:42Z jujucloud.com (repo servicedyno1/Hosta, formerly Nameword; push to main auto-deploys to /opt/hosta): commit 2a9e69c — Mollie supports org access token (adds profileId on /payments,/methods,/sessions; profileId() from MOLLIE_PROFILE_ID) + removed legacy Openprovider/ConnectReseller contact creation at sign-up. Droplet /opt/hosta/backend/.env: MOLLIE_API_KEY = CloudIVR org token (from app-main MOLLIE_CLOUDIVR_API_KEY), MOLLIE_PROFILE_ID=pfl_iaN53NK6UE (jujucloud profile, live). Backup in /opt/hosta/config/. Verified: quote lists cards/Apple Pay/iDEAL etc, live payment create OK. Old MOLLIE_API_KEY (also in app-main env) is dead.
+
+## Portfolio / hire-me site (added 2026-12-01)
+Approved plan: `/app/plan/plan.md`. Solo-developer site with four case studies (CloudIVR, Jujucloud, Noteller, Dealdeo), enquiry form, owner inbox + content editor.
+- **Where**: isolated section inside this repo. Frontend `frontend/src/portfolio/` (+ `components/auth/ClerkAuthProvider.jsx`), backend `portfolio.py`, `portfolio_email.py`, `clerk_auth.py`. Only shared-file edits: router include in `backend/server.py`, route lines in `frontend/src/App.js`.
+- **URLs**: `/portfolio/*` on preview/shared hosts; site root on hosts listed in `REACT_APP_PORTFOLIO_DOMAINS` (not set yet). `/sign-in`, `/sign-up` (non-CloudIVR hosts) are the owner sign-in pages.
+- **Data**: Mongo `portfolio_content` (one doc, key=site, overrides `DEFAULT_CONTENT`), `portfolio_enquiries`, `portfolio_users` (roles admin/member).
+- **Auth**: Emergent-managed Clerk (email + Google). `ADMIN_EMAIL=hi@richbayo.com` becomes admin on first verified sign-in. Owner signs up themselves.
+- **Email**: Emergent managed email; `EMAIL_FROM_NAME=Richbayo`. Recipient = editor's "Send enquiry emails to" or ADMIN_EMAIL. Reply-To is NOT the visitor (playbook rule): email has a "Reply to <name>" mailto button instead.
+- **Spam rules**: honeypot, <2.5s fill ignored, 3 per IP per hour, same email+message within 24h ignored.
+- **Tested**: iteration_331 (backend 16/16, frontend all flows; sign-out redirect fixed after). Real delivery to the owner's inbox and the owner's own sign-up are not yet confirmed.
+- **Not done / backlog**: own domain + standalone publish decision; owner photo; Phase 2 (testimonials, articles, visitor confirmation email, stats); Phase 3 (packages/deposits, client area, languages).

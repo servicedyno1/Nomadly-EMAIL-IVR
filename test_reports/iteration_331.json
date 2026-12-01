@@ -1,0 +1,36 @@
+{
+  "summary": "Portfolio (/portfolio) end-to-end backend + frontend test. Public pages, case studies, info pages, enquiry form (validation, honeypot, fast-submit, duplicate), role-gated owner area (/portfolio/owner) with Clerk admin/member users, inbox status persistence with filter counts, content editor save-and-reflect-on-public (restored afterwards), non-https book-call rejection, access tab, and mobile 390 px layout all verified. Regression smoke for / (Nomadly admin) and /cloudivr still loads (HTTP 200). One real bug found: sign-out from the owner area lands on /sign-in instead of /portfolio.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Owner.jsx", "issue": "Sign-out sends the user to /sign-in, not /portfolio. signOut({redirectUrl: pp('/')}) is called, but <Show when='signed-out'><Navigate to='/sign-in' replace /></Show> races ahead and overrides Clerk's redirect. Fix: await signOut() first (without redirectUrl) then navigate via react-router, or remove the <Navigate> inside the signed-out branch while a sign-out is in progress.", "selector": "[data-testid=\"pf-owner-signout-btn\"]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_portfolio_api.py",
+    "/app/backend/tests/portfolio_clerk_tokens.py",
+    "/app/test_reports/pytest/portfolio_results.xml"
+  ],
+  "action_items": [
+    "Fix owner sign-out so the final location is /portfolio (per spec). The signed-out <Navigate to='/sign-in'> inside Owner.jsx fires before Clerk's redirectUrl resolves; easiest fix is signOut() then navigate('/portfolio') with useNavigate, or gate the Navigate on a non-pending signOut state."
+  ],
+  "critical_code_review_comments": [
+    "Owner.jsx: <Show when='signed-out'><Navigate to='/sign-in'/></Show> races with signOut({redirectUrl: pp('/')}) and wins; see the sign-out bug above.",
+    "Start.jsx: submit() doesn't reset state back to 'idle' after success; fine because it unmounts to the success view, but if error is set the button label still shows 'Request a quote' which is correct — no change needed.",
+    "portfolio.py:_notify silently uses an admin email when notify_email isn't set — ok, but a short comment near _admin_emails() would document the intent.",
+    "Home images use loading='lazy'; make sure case-study pages do too (they are below the fold and might show empty space) — observed fine in tests after scroll."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_portfolio_api.py",
+    "/app/backend/tests/portfolio_clerk_tokens.py"
+  ],
+  "success_rate": {"backend": "100% (16/16 ran, 1 skipped because the sole-admin-guard requires only 1 admin and preview DB has 2)", "frontend": "~92% (12/13 flows; sign-out redirect is wrong)"},
+  "test_credentials": "Preview Clerk (test instance). Admin: hi@richbayo.com (Clerk id user_3MriWqpCR9VqjigECVjbFAOKgLz). Member: portfolio.member+clerk_test@example.com. Run `python3 /app/backend/tests/portfolio_clerk_tokens.py` to regenerate fresh jwt + single-use ticket + session_id in /tmp/clerk_out.json. notify_email stays delivered@resend.dev in the DB — not changed.",
+  "seed_data_creation": "Created a few TEST_ enquiries via /api/portfolio/enquiries during tests; duplicate-and-honeypot tests are idempotent. Content editor changes were saved and then restored to the original site_name/headline. Clerk users 'hi@richbayo.com' and 'portfolio.member+clerk_test@example.com' now exist in the dev Clerk instance; they match ADMIN_EMAIL and are needed for future test runs — do NOT delete them.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Clerk tickets are single-use: rerun portfolio_clerk_tokens.py for each UI run. pytest file reuses jwts (generated at script run time, short-lived ~60s) so run token generator immediately before pytest. Enquiry rate limit is 3/hr per IP; when it hits, just wait or delete the newest few documents from portfolio_enquiries (TEST_ prefixed). The sign-out bug is reproducible from /portfolio/owner — Sign out button lands on /sign-in.",
+  "rca of the issue": "Owner.jsx renders <Show when='signed-out'><Navigate to='/sign-in' replace /></Show>. When the signed-out Sign-out button calls signOut({redirectUrl: pp('/')}), Clerk updates the auth state before completing its own redirect; react-router sees the signed-out branch and navigates to /sign-in first, overriding Clerk's target. Mitigation: call signOut() without redirectUrl and navigate('/portfolio') explicitly after await, or render the Navigate only when a sign-out is not in progress (e.g. track an isSigningOut flag)."
+}

@@ -278,3 +278,13 @@
 ## PRODUCTION CloudIVR API test account (2026-11-24)
 - `api-test@cloudivr.net` (chatId 5999999999999102, `qa: true`) — complimentary API access (`apiAccess.grant: true`, 30 days), $25 admin test credit.
 - Password + API key were sent ONLY to the admin Telegram chat (not stored here). Re-run `node scripts/setup_api_test_account.js` from the live app-main release to rotate both (revokes old keys; credit is not re-added).
+
+## Portfolio site (`/portfolio` on preview) — owner area uses Emergent-managed Clerk
+- Real owner (ADMIN_EMAIL): `hi@richbayo.com` — signs up themselves; no password is seeded.
+- Clerk test users (preview instance), roles set in `portfolio_users`:
+  - `owner+clerk_test@example.com` / `Test-pass-12345!` — role `admin`
+  - `visitor+clerk_test@example.com` / `Test-pass-12345!` — role `member` (no access)
+- Headless browsers cannot pass Clerk's bot check. Run `python3 /app/backend/tests/portfolio_clerk_tokens.py`
+  → writes `/tmp/clerk_out.json` with `{admin,member}: {id, jwt (API bearer, 1h), ticket}`.
+  UI sign-in: open `<preview>/sign-in?__clerk_ticket=<ticket>` (lands on `/portfolio/owner`).
+- Email testing: set "Send enquiry emails to" = `delivered@resend.dev`; never leave it as the saved value.
