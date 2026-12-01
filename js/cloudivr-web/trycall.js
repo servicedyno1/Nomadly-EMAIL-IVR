@@ -131,7 +131,7 @@ function routes(router, { db, h, voiceService, telnyxApi, getTelnyxResources = (
         if (r?.invalidNumber) return bad(res, 400, 'invalid_number', `${r.error.replace('Nothing was charged', 'Your free call is still unused')}`)
         return bad(res, 424, 'call_failed', 'We could not place the call right now. Try again in a minute.')
       }
-      await calls.updateOne({ _id: doc._id }, { $set: { callControlId: r.callControlId, callerIdRejected: !!r.callerIdRejected } })
+      await calls.updateOne({ _id: doc._id }, { $set: { callControlId: r.callControlId, callerIdRejected: !!r.callerIdRejected, calledFrom: callerId } })
       setTimeout(() => { Promise.resolve(telnyxApi.hangupCall(r.callControlId)).catch(() => {}) }, (RING_SECONDS + MAX_SECONDS) * 1000).unref?.()
     }
     log(`[CloudIVR-Web] free test call (we call you) → ${d.to} for ${email}${displayCallerId ? ` showAs ${displayCallerId}` : ''}${dryRun() ? ' (DRY RUN)' : ''}`)
@@ -200,7 +200,7 @@ function routes(router, { db, h, voiceService, telnyxApi, getTelnyxResources = (
       phase = 'no_answer'
       await markNoAnswer(c)
     }
-    res.json({ id: c._id, kind: c.kind, to: c.to, showAs: c.showAs || null, callerIdRejected: !!c.callerIdRejected, phase, digits, menu: Object.fromEntries(Object.entries(MENU).map(([k, v]) => [k, v.label])), dryRun: !!c.dryRun })
+    res.json({ id: c._id, kind: c.kind, to: c.to, showAs: c.showAs || null, callerIdRejected: !!c.callerIdRejected, calledFrom: c.callerIdRejected ? c.calledFrom || null : null, phase, digits, menu: Object.fromEntries(Object.entries(MENU).map(([k, v]) => [k, v.label])), dryRun: !!c.dryRun })
   }))
 }
 

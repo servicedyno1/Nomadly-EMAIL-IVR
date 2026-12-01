@@ -77,6 +77,7 @@ export function CallMeLive({ call, onReset }) {
         <Ring left={OVER.includes(phase) ? 0 : left} max={call.maxSeconds} />
         <p className="text-sm civr-l-muted" data-testid="civr-callme-live-hint">{CALLME_HINT[phase]}</p>
       </div>
+      {s?.callerIdRejected && call.showAs && <p className="mt-4 text-sm text-amber-700" data-testid="civr-callme-cid-note">{call.showAs} can’t be shown as caller ID right now, so this call comes from our number{s.calledFrom ? ` ${s.calledFrom}` : ''}.</p>}
       <div className="mt-6"><Keypad lit={s?.digits || []} labels={s?.menu || {}} /></div>
       {phase === 'ended' && <Done onReset={onReset} />}
       {phase === 'no_answer' && <NoAnswer onReset={onReset} />}

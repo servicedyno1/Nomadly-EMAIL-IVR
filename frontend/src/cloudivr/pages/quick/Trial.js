@@ -54,7 +54,7 @@ export function TrialCall({ status, onUsed }) {
     setBusy(true);
     try {
       const d = await api('/calls/trial', { method: 'POST', body: { to: f.to, showAs: f.showAs.trim() || undefined, mode: f.mode, otp: otp ? { length: f.length } : undefined, holdMusic: otp ? !!f.holdMusic : undefined, transferTo: f.transferTo, text, templateName: f.script.templateName } });
-      setResult(d); toast.success(d.dryRun ? 'Validated (preview — not dialed)' : 'Free call started'); onUsed();
+      setResult(d); toast.success(d.dryRun ? 'Validated (preview — not dialed)' : 'Free call started'); if (d.notice) toast.info(d.notice, { duration: 10000 }); onUsed();
     } catch (err) { setError(err); } finally { setBusy(false); }
   };
   return (
@@ -63,7 +63,7 @@ export function TrialCall({ status, onUsed }) {
         <span className="w-11 h-11 rounded-xl bg-[#818cf8]/15 grid place-items-center shrink-0"><Gift className="w-5 h-5 text-[#818cf8]" /></span>
         <div><div className="font-display text-2xl font-bold" data-testid="quick-trial-title">{result ? 'Your free Quick IVR call' : 'Your first Quick IVR call is free'}</div><p className="text-sm text-[#a1a1aa] mt-1">No number or wallet needed. The call shows our shared demo caller ID, not yours.</p></div>
       </div>
-      <HowItWorks callerId={status?.callerId} />
+      <HowItWorks callerId={(status?.callerIds?.length ? status.callerIds : [status?.callerId]).filter(Boolean).join(' or ')} />
       {result ? <Done result={result} /> : <>
         <Field label="Number to call" hint="Usually your own phone. US/Canada numbers can be typed without +1."><input className="civr-input font-mono" required value={f.to} onChange={e => setF({ ...f, to: e.target.value })} placeholder="+14155550100" data-testid="quick-trial-to-input" /></Field>
         {status?.customCallerId && <Field label="Show as (optional)" hint="Any number to show as caller ID, with country code. Bank, government and emergency numbers are blocked."><input className="civr-input font-mono" value={f.showAs} onChange={e => setF({ ...f, showAs: e.target.value })} placeholder="+14155550100" data-testid="quick-trial-show-as-input" /></Field>}

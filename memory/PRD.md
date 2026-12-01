@@ -917,3 +917,6 @@ Approved plan: `/app/plan/plan.md`. Solo-developer site with four case studies (
 - **Tested**: iteration_331 (backend 16/16, frontend all flows; sign-out redirect fixed after). Real delivery to the owner's inbox and the owner's own sign-up are not yet confirmed.
 - **Live**: https://richbayo.com on the DO droplet (see DEPLOYMENT_STATE.md "richbayo.com"). Redeploy: scripts/deploy_richbayo.sh.
 - **Not done / backlog**: MX for hi@richbayo.com; Clerk production keys; owner photo; Phase 2 (testimonials, articles, visitor confirmation email, stats); Phase 3 (packages/deposits, client area, languages).
+
+## 2026-12-01 — Free/test call points live audit
+See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brands. Fixed + hot-patched: invalid caller IDs accepted; landing/web trial now say when a custom caller ID couldn't be shown; web trial shows both test numbers. Needs Save to GitHub. Open: Telegram webhook has no secret check (forged updates possible).
