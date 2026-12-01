@@ -954,3 +954,7 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - 2026-12-01 21:11 UTC: Infobip SIP trunk re-enabled (POST /calls/1/sip-trunks/{id}/status {"adminStatus":"ENABLED"}). Verified with a live outbound call from +18648308599 to the test line +16479457172 through the trunk: the receiver got the call showing +18648308599, and it was answered by voicemail.
 - Live check after enabling: the customer forward at 21:16:29 (+18337259692 → +19296449122) rang for 47 s until the caller hung up (normal_clearing). Before, every forward failed within about 1–2 s. Off-net test from Infobip to the Retell number +19049775682 through the trunk connected and played voicemail. Forwards at 21:14 were still failing, while the change was taking effect.
 - Open: no alert exists if the Infobip trunk goes DISABLED again (the cause of 5+ days of silent failures).
+
+## 2026-12-01 — SIP server config saved to GitHub
+- The live SIP server (188.166.34.29) had been edited in place. Copied the live kamailio.cfg (50b42dac) and Asterisk extensions.conf, pjsip.conf and ari.conf into `ops/sip-server/`. Keys stay as placeholders (__MY_IP__, __TANDEM_KEY__, __SIP_KEY__, __ARI_PASSWORD__). tls.cfg, sip_watchdog.py and voice-status-agent.py already matched.
+- Save to GitHub only saves this workspace. Files changed directly on servers must be copied back by hand.
