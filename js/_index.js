@@ -15093,6 +15093,7 @@ Enter new value:`), bc)
 
       // ── Deduct wallet BEFORE starting lead generation ──
       await atomicIncrement(walletOf, chatId, 'usdOut', Number(priceUsd))
+      walletNote(chatId, -Number(priceUsd), 'leads_charge', 'Lead order (charged before generation)')
       log(`[Leads] Wallet pre-charged $${priceUsd} for ${chatId} before generation`)
 
       const res = await validateBulkNumbers(info?.carrier, info?.amount, cc, areaCodes, cnam, bot, chatId, lang, requireRealName, { target: info?.targetName, price: info?.price, walletDeducted: true, paymentCoin: coin })
@@ -15100,6 +15101,7 @@ Enter new value:`), bc)
       if (!res || res.length === 0) {
         // ── Refund wallet on total failure ──
         await atomicIncrement(walletOf, chatId, 'usdIn', Number(priceUsd))
+        walletNote(chatId, Number(priceUsd), 'leads_refund', 'Lead order refund — generation failed')
         log(`[Leads] Wallet refunded $${priceUsd} for ${chatId} — generation failed`)
         // ── Honest user-facing copy when the abort was triggered by the
         // upstream provider (LRN / Alcazar) and not by the user's selection.
@@ -15139,6 +15141,7 @@ Enter new value:`), bc)
           if (refundAmount > 0) {
             // Refund proportional amount to wallet
             await atomicIncrement(walletOf, chatId, 'usdIn', refundAmount)
+            walletNote(chatId, refundAmount, 'leads_refund', 'Lead order partial refund — undelivered leads')
             const { usdBal: rb1 } = await getBalance(walletOf, chatId)
             const reasonText = res._partialReason === 'cnam_exhausted' ? 'Name lookup services temporarily unavailable'
               : res._partialReason === 'timeout' ? 'Generation timed out'
@@ -15276,6 +15279,7 @@ All verified numbers generated during sourcing.`))
 
       // ── Deduct wallet BEFORE validation to prevent lost charges on crash ──
       await atomicIncrement(walletOf, chatId, 'usdOut', priceUsd)
+      walletNote(chatId, -priceUsd, 'lead_check_charge', 'Lead validation (charged before validation)')
       log(`[Validator] Wallet pre-charged $${priceUsd} for ${chatId} before validation`)
 
       const res = await validatePhoneBulkFile(info?.carrier, phones, cc, cnam, bot, chatId)
@@ -15284,6 +15288,7 @@ All verified numbers generated during sourcing.`))
         console.log(`[LeadValidation] FAILED - ChatId: ${chatId}, Amount: ${leadsAmount}, Country: ${country}, Carrier: ${info?.carrier}, Refunding: $${priceUsd}`)
         
         await atomicIncrement(walletOf, chatId, 'usdIn', priceUsd)
+        walletNote(chatId, priceUsd, 'lead_check_refund', 'Lead validation refund')
         log(`[Validator] Wallet refunded $${priceUsd} for ${chatId} — validation failed`)
         return send(chatId, t.validatorError)
       }
@@ -53336,6 +53341,11 @@ process.on('unhandledRejection', (reason) => {
 // Log memory at SIGTERM moment so we can see if it correlates with OOM
 process.on('SIGTERM', () => log(`[SIGTERM] Memory at signal: ${_formatMem()} · uptime=${Math.round(process.uptime())}s`))
 
+// Billing record for wallet moves that have no transaction yet (the legacy payment note is only written on delivery), so the wallet audit can match them.
+function walletNote(chatId, amount, type, description) {
+  db?.collection('walletLedger').insertOne({ _id: require('uuid').v4(), chatId: String(chatId), type, amount: Math.round(Number(amount) * 100) / 100, currency: 'usd', description, timestamp: new Date() }).catch(e => log(`[walletNote] ${e.message}`))
+}
+
 // ── Resume interrupted lead jobs from previous deployment ──
 // A job another slot is still saving (every 10 s) is left alone, so blue/green deploys never run it twice; re-checked each minute.
 async function resumeInterruptedLeadJobs(attempt = 0) {
@@ -53377,6 +53387,7 @@ async function resumeInterruptedLeadJobs(attempt = 0) {
           if (!job.walletDeducted && job.price > 0) {
             try {
               await atomicIncrement(walletOf, chatId, 'usdOut', Number(job.price))
+              walletNote(chatId, -Number(job.price), 'leads_charge', 'Lead order (charged on resume)')
               await db.collection('leadJobs').updateOne({ jobId }, { $set: { walletDeducted: true } })
               log(`[LeadJobs] Wallet charged $${job.price} for already-complete job ${jobId} (user ${chatId})`)
             } catch (walletErr) {
@@ -53413,6 +53424,7 @@ async function resumeInterruptedLeadJobs(attempt = 0) {
             try {
               // Always deduct in USD
               await atomicIncrement(walletOf, chatId, 'usdOut', Number(job.price))
+              walletNote(chatId, -Number(job.price), 'leads_charge', 'Lead order (charged on resume)')
               await db.collection('leadJobs').updateOne({ jobId }, { $set: { walletDeducted: true } })
               log(`[LeadJobs] Wallet charged $${job.price} for resumed job ${jobId} (user ${chatId}) — was not charged before crash`)
               if (TELEGRAM_ADMIN_CHAT_ID) {
@@ -53435,6 +53447,7 @@ async function resumeInterruptedLeadJobs(attempt = 0) {
               const refundAmount = Math.round(undeliveredRatio * job.price * 100) / 100
               if (refundAmount > 0) {
                 await atomicIncrement(walletOf, chatId, 'usdIn', refundAmount)
+                walletNote(chatId, refundAmount, 'leads_refund', 'Lead order partial refund — undelivered leads')
                 const { usdBal: rb1 } = await getBalance(walletOf, chatId)
                 const reasonText = fullResults._partialReason === 'cnam_exhausted' ? 'Name lookup services temporarily unavailable'
                   : fullResults._partialReason === 'timeout' ? 'Generation timed out'
