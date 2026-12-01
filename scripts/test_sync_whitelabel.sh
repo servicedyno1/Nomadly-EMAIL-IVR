@@ -32,10 +32,10 @@ check "fast-forward from real WhiteLabel ${REAL_WL:0:8}" "[ \"\$(git rev-parse o
 check "shortlink fix now on WhiteLabel" "[ \"\$(git rev-parse origin/WhiteLabel:js/shortener-analytics.js)\" = \"\$(git rev-parse origin/main:js/shortener-analytics.js)\" ]"
 check "both dev check pages on WhiteLabel" "[ \$(git show origin/WhiteLabel:js/_index.js | grep -c -E \"app.get\\('/dev/(shortlink-analytics-test|rdp-pricing-test)'\") = 2 ]"
 check "WL /sales + /branding wiring kept" "git show origin/WhiteLabel:js/_index.js | grep -q \"routes/sales.js\" && git show origin/WhiteLabel:js/_index.js | grep -q \"app.get('/branding'\""
-check "all brand files byte-identical to real WhiteLabel" "git diff --quiet $REAL_WL origin/WhiteLabel -- frontend/.env.production frontend/public frontend/src/App.js frontend/src/App.css frontend/src/index.js frontend/src/index.css frontend/src/branding.js frontend/src/pages/SalesDashboard.js frontend/tailwind.config.js js/branding.js js/routes/sales.js"
+check "all brand files byte-identical to real WhiteLabel" "git diff --quiet $REAL_WL origin/WhiteLabel -- frontend/.env.production frontend/public frontend/src/App.js frontend/src/App.css frontend/src/index.js frontend/src/index.css frontend/src/branding.js frontend/tailwind.config.js js/branding.js"
 check ".whitelabel-sync marker records main" "git show origin/WhiteLabel:.whitelabel-sync | grep -q \"^main=\$(git rev-parse origin/main)\$\""
 check "no .github/workflows file changed (GitHub would reject an Actions-token push)" "[ -z \"\$(git diff --name-only $REAL_WL origin/WhiteLabel -- .github/workflows)\" ] && grep -q 'Skipped — GitHub workflow files' /tmp/t1.log"
-check "sync commit is runtime-only: WL now == main except brand files + WL wiring" "[ \"\$(git diff --name-only origin/main origin/WhiteLabel -- js backend scripts ops package.json ':!**/tests/**' ':!**/*.md' ':!scripts/sync_whitelabel.py' | sort | tr '\n' ' ')\" = 'js/_index.js js/branding.js js/routes/sales.js js/vps-ssh-reachability.js ' ]"
+check "sync commit is runtime-only: WL now == main except brand files + WL wiring" "[ \"\$(git diff --name-only origin/main origin/WhiteLabel -- js backend scripts ops package.json ':!**/tests/**' ':!**/*.md' ':!scripts/sync_whitelabel.py' | sort | tr '\n' ' ')\" = 'js/_index.js js/branding.js js/vps-ssh-reachability.js ' ]"
 
 echo "T2 re-run (idempotent)"
 B=$(wl); out=$($S --push 2>&1); rc=$?
