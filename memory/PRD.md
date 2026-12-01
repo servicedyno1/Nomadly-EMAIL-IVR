@@ -921,3 +921,4 @@ Approved plan: `/app/plan/plan.md`. Solo-developer site with four case studies (
 ## 2026-12-01 — Free/test call points live audit
 See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brands. Fixed + hot-patched: invalid caller IDs accepted; landing/web trial now say when a custom caller ID couldn't be shown; web trial shows both test numbers. Needs Save to GitHub. Open: Telegram webhook has no secret check (forged updates possible).
 - 2026-12-01 round 2: Telegram webhook secret check (all 4 bots), SIP test page no longer calls blocked Telnyx, MultiTEL random-401 handling (10 min pause, 6 h only after 3 rounds), QA fake users removed. Hot-patched; needs Save to GitHub.
+- 2026-12-01: Reseller sales dashboard revenue-gap audit (report only) → RESELLER_DASHBOARD_REVENUE_GAPS_2026-12-01.md. Bulk SMS, eSIM, leads, digital products, short links, AI/relay calls, VPS renewals not counted.
