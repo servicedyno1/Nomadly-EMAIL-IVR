@@ -5,7 +5,8 @@ const axios = require('axios')
 const qs = require('querystring')
 const crypto = require('crypto')
 // MultiTEL's firewall allow-lists our IPv4 addresses only: always connect over IPv4.
-const ipv4 = new (require('https').Agent)({ family: 4, keepAlive: true })
+// No keep-alive: MultiTEL answers 401 to every request sent with "Connection: keep-alive".
+const ipv4 = new (require('https').Agent)({ family: 4 })
 
 const log = (...a) => console.log('[Multitel]', ...a)
 const enabled = () => !!(process.env.MULTITEL_USERNAME && process.env.MULTITEL_PASSWORD)
@@ -17,20 +18,31 @@ const e164 = (n) => `+${digits(n)}`
 const isMt = (id) => String(id || '').startsWith('mt:')
 const TYPES = { local: /^(local|geographic)$/i, toll_free: /^(toll-free|tollfree)$/i, mobile: /^mobile$/i, national: /^national$/i }
 
-// The pause survives restarts (file), so a bad login or IP is tried at most once every 6 hours.
+// The pause survives restarts and is shared by all brands (file: "<until>:<strikes>").
+// MultiTEL refuses ~1 in 6 valid logins at random (seen 2026-12-01), so a refusal pauses 10 min;
+// only 3 refused rounds in a row (a real bad login / IP) pause 6 hours.
 const BLOCK_FILE = require('path').join(require('os').tmpdir(), 'multitel-auth-block-v4')
 const BLOCK_MS = 6 * 3600000
-const isBlocked = () => { try { return Date.now() < Number(require('fs').readFileSync(BLOCK_FILE, 'utf8')) } catch { return false } }
-// A 403 is usually MultiTEL's firewall having a moment (logins work again minutes later): pause 10 min, not 6 h.
 const SHORT_BLOCK_MS = 10 * 60000
-const block = (ms = BLOCK_MS) => { try { require('fs').writeFileSync(BLOCK_FILE, String(Date.now() + ms)) } catch {} }
+const readBlock = () => { try { const [u, k] = require('fs').readFileSync(BLOCK_FILE, 'utf8').split(':'); return { until: Number(u) || 0, strikes: Number(k) || 0 } } catch { return { until: 0, strikes: 0 } } }
+const isBlocked = () => Date.now() < readBlock().until
+const writeBlock = (until, strikes) => { try { require('fs').writeFileSync(BLOCK_FILE, `${until}:${strikes}`) } catch {} }
+const block = () => { const strikes = readBlock().strikes + 1; const ms = strikes >= 3 ? BLOCK_MS : SHORT_BLOCK_MS; writeBlock(Date.now() + ms, strikes); return ms }
+const clearStrikes = () => { if (readBlock().strikes) writeBlock(0, 0) }
+const call = (method, path, form) => axios({ method, url: `https://api.multitel.net/v3/${path}`, auth: { username: process.env.MULTITEL_USERNAME, password: process.env.MULTITEL_PASSWORD },
+  httpsAgent: ipv4, headers: { Accept: 'application/json', ...(form ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) }, data: form ? qs.stringify(form) : undefined, timeout: 60000, validateStatus: () => true })
 async function api(method, path, form) {
-  if (isBlocked()) throw new Error('MultiTEL login was rejected — check the API username/password and IP allow-list')
-  const r = await axios({ method, url: `https://api.multitel.net/v3/${path}`, auth: { username: process.env.MULTITEL_USERNAME, password: process.env.MULTITEL_PASSWORD },
-    httpsAgent: ipv4, headers: { Accept: 'application/json', ...(form ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) }, data: form ? qs.stringify(form) : undefined, timeout: 60000, validateStatus: () => true })
+  if (isBlocked()) throw new Error('MultiTEL is refusing our login right now — paused, retrying automatically')
+  let r = await call(method, path, form)
+  if (r.status === 401) { await new Promise(ok => setTimeout(ok, 1500)); r = await call(method, path, form) }
   // A 403 about a product not being enabled (e.g. Messaging API) is not a bad login — don't pause everything.
   if (r.status === 403 && /NOT_APPROVED|not been approved/i.test(JSON.stringify(r.data || ''))) return r.data
-  if (r.status === 401 || r.status === 403) { block(r.status === 401 ? BLOCK_MS : SHORT_BLOCK_MS); throw new Error(`MultiTEL auth refused (${r.status})`) }
+  if (r.status === 401 || r.status === 403) {
+    const ms = block()
+    log(`auth refused (${r.status}) on ${method.toUpperCase()} ${path.split('/')[0]} — pausing MultiTEL calls ${ms === BLOCK_MS ? '6 h (refused 3 rounds in a row)' : '10 min'}`)
+    throw new Error(`MultiTEL auth refused (${r.status})`)
+  }
+  clearStrikes()
   return r.data || {}
 }
 const ok = (d) => String(d?.status?.code) === '200'
@@ -204,7 +216,7 @@ async function releaseNumber(id) {
 let owned = []
 async function refreshOwned() {
   if (!enabled()) return owned
-  try { const d = await api('get', 'inventory'); owned = Array.isArray(d.response) ? d.response.map(n => e164(n.number)) : (String(d?.status?.code) === '404' ? [] : owned) } catch (e) { log(`inventory: ${e.message}`) }
+  try { const d = await api('get', 'inventory'); refreshOwned.quiet = false; owned = Array.isArray(d.response) ? d.response.map(n => e164(n.number)) : (String(d?.status?.code) === '404' ? [] : owned) } catch (e) { if (!isBlocked() || !refreshOwned.quiet) log(`inventory: ${e.message}`); refreshOwned.quiet = isBlocked() }
   return owned
 }
 const ownedNumbers = () => owned

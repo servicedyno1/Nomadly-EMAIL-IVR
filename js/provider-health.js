@@ -22,7 +22,7 @@ const CHECKS = {
   multitel: async () => {
     const mt = require('./multitel')
     if (!mt.enabled()) return null
-    if (mt.isBlocked()) throw new Error('login refused (paused for 6h)')
+    if (mt.isBlocked()) throw new Error('login refused (paused, retrying automatically)')
     const r = await mt.api('get', 'getbalance')
     if (String(r?.status?.code) !== '200') throw new Error(r?.status?.msg || 'no answer')
     // getbalance answers even when the account can't really be used; inventory needs a fully working login (a 401 here blocks + throws).

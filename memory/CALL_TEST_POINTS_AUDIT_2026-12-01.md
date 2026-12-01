@@ -26,7 +26,9 @@ WL brands have no CloudIVR web/landing (CLOUDIVR_WEB off); their sites are URL s
 3. Web trial/Quick IVR: response `notice` when the caller ID couldn't be shown (toast in Trial.js). Trial "How it works" shows both rotating numbers (was only the first → wrong half the time).
 ⚠️ Hot-patched into live release dirs only (main caaaf75, WL e182b28). Needs Save to GitHub or the next deploy reverts them.
 
-## Open (not fixed)
-- SECURITY: `/telegram/webhook` has no secret-token check → anyone can post forged updates as any chat (incl. admin). Fix = setWebHook secret_token + header check (all 4 bots).
-- SIP test page gets callerNumber +18778570205 (dead Telnyx ANI) and calls /phone/test/prepare-call → Telnyx (blocked). Real caller is the system rotation; cosmetic.
-- MultiTEL inventory login rejected every ~20 min (known).
+## Round 2 fixes (2026-12-01, hot-patched live on all 4 apps; backups *-round2.tgz)
+- Telegram webhook secret: `_index.js` registers `secret_token` (sha256 of bot token) on setWebHook and refuses posts without it (401). Verified: forged posts 401 on all 4; real updates flowing, pending 0. NOTE: qa harness `bot` mode no longer works on prod (by design).
+- SIP test page: verify-otp returns no callerNumber for our own SIP server logins → page no longer calls Telnyx prepare-call.
+- MultiTEL "login rejected": cause = MultiTEL randomly answers 401 to ~15% of valid requests (msg "... provided from IP 146.190.238.190 count N"), and one refusal paused everything 6 h. Now: retry once after 1.5 s; refusal → 10 min pause; 6 h only after 3 refused rounds in a row (block file "<until>:<strikes>", shared by brands). Also removed keepAlive on the MultiTEL agent. Worth asking MultiTEL support about the random 401s.
+- QA fake chats (9990000001, 8999999999999001-3) removed from user collections in all 4 DBs (backups *-qa-chats.json); audit logs kept.
+⚠️ All of this lives only in the live release dirs → Save to GitHub before the next deploy.

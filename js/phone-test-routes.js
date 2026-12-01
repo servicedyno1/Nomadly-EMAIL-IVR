@@ -177,9 +177,10 @@ function initPhoneTestRoutes(app, db, telnyxApi, sipConnectionId, bot) {
       const testNum = testNumbers.find(n => n.status === 'active')
       // Always use TELNYX_DEFAULT_ANI for test calls — it's a verified Telnyx-owned number
       // that works for both domestic and international calling (avoids D51 unverified ANI errors)
-      const callerNumber = process.env.TELNYX_DEFAULT_ANI || testNum?.phoneNumber || ''
+      // Only the Telnyx fallback login needs a pre-dial ANI; our SIP server picks the system test caller itself.
+      const callerNumber = !String(credential.credentialId || '').startsWith('kam:') ? (process.env.TELNYX_DEFAULT_ANI || testNum?.phoneNumber || '') : ''
 
-      console.log(`[PhoneTest] Created test credential for chatId ${chatId}: ${sipUsername}, callerID: ${callerNumber}${!testNum ? ' (fallback to DEFAULT_ANI)' : ''}`)
+      console.log(`[PhoneTest] Created test credential for chatId ${chatId}: ${sipUsername}, callerID: ${callerNumber || 'system test caller'}`)
 
       // Register in voice-service's in-memory cache for fast disambiguation
       // This solves the multi-match bug where the wrong user's low balance killed another user's call

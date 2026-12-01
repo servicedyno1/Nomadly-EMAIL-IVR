@@ -53027,7 +53027,14 @@ app.get('/r/:referrerCode', async (req, res) => {
 })
 
 // Telegram Webhook Endpoint
+// Secret Telegram sends with every update once the webhook is registered with it; forged posts are refused.
+const tgWebhookSecret = () => require('crypto').createHash('sha256').update(`tg-webhook:${bot?.token || ''}`).digest('hex').slice(0, 48)
+let tgWebhookSecretArmed = false
 app.post('/telegram/webhook', (req, res) => {
+  if (tgWebhookSecretArmed && req.get('x-telegram-bot-api-secret-token') !== tgWebhookSecret()) {
+    log(`🛑 Telegram webhook: refused update without the secret token (from ${req.get('cf-connecting-ip') || req.ip})`)
+    return res.sendStatus(401)
+  }
   // Express listens before Mongo is connected; a 503 makes Telegram re-deliver
   // the update instead of losing it to a handler crash (`db` undefined).
   if (!db) {
@@ -53047,7 +53054,7 @@ app.post('/telegram/webhook', (req, res) => {
 // Setup Telegram webhook
 // TELEGRAM_WEBHOOK_IP pins delivery to a fixed IP (Telegram caches DNS for hours after a host move)
 const telegramWebhookTarget = () => {
-  const webhookOpts = { allowed_updates: JSON.stringify(['message', 'callback_query', 'my_chat_member']) }
+  const webhookOpts = { allowed_updates: JSON.stringify(['message', 'callback_query', 'my_chat_member']), secret_token: tgWebhookSecret() }
   const pinnedIp = (process.env.TELEGRAM_WEBHOOK_IP || '').trim()
   if (pinnedIp) webhookOpts.ip_address = pinnedIp
   return { webhookUrl: `${SELF_URL}/telegram/webhook`, webhookOpts, pinnedIp }
@@ -53065,6 +53072,7 @@ const startWebhookWatchdog = () => {
       if (info?.url === webhookUrl) { alerted = false; return }
       log(`[WebhookWatchdog] 🚨 Webhook was "${info?.url || '(none)'}" — restoring ${webhookUrl}`)
       await bot.setWebHook(webhookUrl, webhookOpts)
+      tgWebhookSecretArmed = true
       if (!alerted) { alerted = true; notifyAdmin(`🚨 [Bot] Telegram webhook had been moved to ${info?.url || '(none)'} — restored to ${webhookUrl} automatically.`) }
     } catch (e) { log(`[WebhookWatchdog] check failed: ${e.message}`) }
   }, 60 * 1000)
@@ -53094,7 +53102,14 @@ const setupTelegramWebhook = async (retryCount = 0) => {
     try {
       const info = await bot.getWebHookInfo()
       log(`📡 Existing webhook (left untouched): ${info?.url || '(none)'}`)
-    } catch (_) { /* noop */ }
+      // Production only: the webhook already points here — re-register the same URL just to add the secret token.
+      const { webhookUrl, webhookOpts } = telegramWebhookTarget()
+      if (HOSTED_ON === 'droplet' && info?.url === webhookUrl) {
+        await bot.setWebHook(webhookUrl, { ...webhookOpts, ...(info.ip_address && !webhookOpts.ip_address ? { ip_address: info.ip_address } : {}) })
+        tgWebhookSecretArmed = true
+        log('🔐 Telegram webhook secret token registered (URL unchanged)')
+      }
+    } catch (e) { log(`[Webhooks] secret token registration failed: ${e.message}`) }
     // Fall through to register bot commands (safe, idempotent, per-token)
   } else if (/\.preview\.emergentagent\.com|\.emergentagent\.com/i.test(SELF_URL || '') && process.env.TELEGRAM_BOT_TOKEN_PROD && bot.token === process.env.TELEGRAM_BOT_TOKEN_PROD) {
     // A preview pod must never point the LIVE bot at itself (2026-11-06: a preview pod took @NomadlyBot for ~6h).
@@ -53103,6 +53118,7 @@ const setupTelegramWebhook = async (retryCount = 0) => {
     try {
       const { webhookUrl, webhookOpts, pinnedIp } = telegramWebhookTarget()
       await bot.setWebHook(webhookUrl, webhookOpts)
+      tgWebhookSecretArmed = true
       log('✅ Telegram webhook set successfully')
       log(`📡 Webhook URL: ${webhookUrl}${pinnedIp ? ` (pinned ip ${pinnedIp})` : ''}`)
 
