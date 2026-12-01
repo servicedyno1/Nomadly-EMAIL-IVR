@@ -16,6 +16,9 @@ import './brand-nomadly.css';
 import './brand-colors.css';
 import CloudIvrApp from './cloudivr/CloudIvrApp';
 import { IS_CIVR_DOMAIN } from './cloudivr/paths';
+import { IS_PF_DOMAIN } from './portfolio/paths';
+const PortfolioApp = lazy(() => import('./portfolio/PortfolioApp'));
+const PortfolioAuth = lazy(() => import('./portfolio/PortfolioAuth'));
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || '';
 const PANEL_DOMAIN = (process.env.REACT_APP_PANEL_DOMAIN || 'panel.hostbay.io').toLowerCase();
@@ -193,7 +196,12 @@ export default function App() {
       <AuthProvider>
         <Suspense fallback={null}>
         <Routes>
-          {IS_CIVR_DOMAIN ? (
+          {/* Portfolio site: isolated under src/portfolio (owner sign-in pages + the site itself) */}
+          {!IS_CIVR_DOMAIN && <Route path="/sign-in/*" element={<PortfolioAuth mode="sign-in" />} />}
+          {!IS_CIVR_DOMAIN && <Route path="/sign-up/*" element={<PortfolioAuth mode="sign-up" />} />}
+          {IS_PF_DOMAIN ? (
+            <Route path="/*" element={<PortfolioApp />} />
+          ) : IS_CIVR_DOMAIN ? (
             // CloudIVR's own domain (cloudivr.net): the web app owns the site root — /, /login, /app/…
             <Route path="/*" element={<CloudIvrApp />} />
           ) : isPanelDomain ? (
@@ -211,6 +219,7 @@ export default function App() {
               <Route path="/panel" element={<PanelRoute />} />
               <Route path="/panel/*" element={<PanelRoute />} />
               <Route path="/cloudivr/*" element={<CloudIvrApp />} />
+              <Route path="/portfolio/*" element={<PortfolioApp />} />
               <Route path="/store" element={<Storefront />} />
               <Route path="/store/*" element={<Storefront />} />
               <Route path="/phone/test" element={<PhoneTestPage />} />

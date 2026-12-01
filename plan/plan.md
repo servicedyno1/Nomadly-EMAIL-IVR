@@ -1,73 +1,92 @@
-# CloudIVR: Old Home Back with Plan Details, and Travel eSIM Install on Every Phone
+# Solo Developer Portfolio and Hire-Me Website
 
-The CloudIVR web app goes back to the Home page customers had before this session. Each number in its list now shows clearly which plan it is on and what that plan includes.
-Travel eSIMs get working one-tap install buttons for both iPhone and Android, and the phone's own button comes first on a phone.
+A personal website that shows the live products already built (CloudIVR, Jujucloud, Noteller, Dealdeo) as case studies.
+Its job is to turn visitors into project enquiries and booked calls for a solo developer for hire.
 
 ## Who it's for
-- CloudIVR web customers who own one or more numbers and want to see their plan, what it gives them and when it renews.
-- Travellers who bought a Travel eSIM (for example the Netherlands eSIM on onarrival21@gmail.com) and need to install it on the phone they travel with.
+
+- **Prospective clients**: founders and small businesses who need a product built and want proof the developer has shipped real, working products.
+- **The developer (site owner)**: receives enquiries, reads them in a private inbox, and edits the site's content without help.
 
 ## Core features and experience
 
-**1. Undo this session's new work (except the eSIM fix)**
-- Home goes back exactly as it was: stats row, guided tasks, "Your numbers" list with the Calling / Mobile / Texting tabs, products grid. "Recent activity" stays removed, as asked earlier.
-- Removed: the new Home sections (plan hero, platform grid, standalone services strip), the AI receptionist page and its menu entry, the receptionist settings (office hours, "answer only outside hours"), the receptionist inbox, and the monthly calls-and-texts usage invoices.
-- Menu and links for the AI receptionist go back to the old shared AI agents page.
-- Stays: the Bird Travel eSIM is linked to onarrival21@gmail.com. This was a fix to production data and is already live.
+**Public site**
+- **Home**: a clear statement of what the developer builds, a "Start a project" button, and the four projects up front.
+- **Project case studies**, one page each, in the same shape: the problem, what was built, the main features, a link to the live site, and screenshots of its public pages.
+  - **CloudIVR**: web app for business phone numbers, call menus, bulk SMS and travel eSIMs.
+  - **Jujucloud**: hosting and domain store with online checkout.
+  - **Noteller**: crypto payment gateway where merchants are paid straight to their own wallet, with payment links, invoices and developer tools.
+  - **Dealdeo**: escrow for online deals (freelance work, domains, websites, digital goods), with a dispute process and no account needed.
+- **What I build**: the kinds of work offered, drawn from the four projects: payments and checkout, telephony and SMS, Telegram bots, customer dashboards, marketplaces and escrow.
+- **How I work**: a short step-by-step from first call to launch.
+- **About**: a short personal introduction.
+- **No prices anywhere.** Every route ends in "Request a quote".
 
-**2. Plan details inside the old number list**
-- On Home, every calling number in "Your numbers" shows:
-  - a plan badge (Basic, Starter, Pro, Business) and the monthly price;
-  - whether it is the main number or an extra number on the plan;
-  - minutes used out of the plan's minutes this month (shared with its extra numbers);
-  - renewal date and whether auto-renew is on;
-  - a short "Includes" line, for example "Forwarding · Voicemail · Keypad menu · Bulk IVR · AI agent · Fax", plus "Upgrade to Pro" when a higher plan exists.
-- Opening a number goes to its page, as it does today. "Upgrade" goes to that number's Billing tab.
-- Texting Numbers and Landline texting keep their own tabs, labelled as separate services rather than plans.
-- Before the build, a design expert reviews this list against how telecom and SaaS dashboards present plans, so the layout follows proven patterns and is not new invention.
+**Hiring**
+- **Project enquiry form**: name, email, what they want built, budget range, timeline. The visitor sees a confirmation on screen.
+- **Book-a-call button** beside the form, opening the developer's own scheduling page.
+- Every enquiry is saved and a notification email is sent to the developer, with the visitor's address as reply-to so a reply goes straight to them.
+- Basic protection against spam and repeated submissions.
 
-**3. Travel eSIM install on iPhone and Android**
-- Every travel eSIM shows "Install on iPhone" and "Install on Android". The Android button is missing today because Bird only sends an iPhone link.
-- Both buttons use the official one-tap install links from Apple and Google, built from the eSIM's activation code.
-- On an iPhone, "Install on iPhone" is the large first button. On an Android phone, "Install on Android" is. The other button, the QR code and the manual code (with copy) stay below.
-- On a computer, the QR code comes first, with a note to scan it with the phone you travel with.
-- Buttons open the phone's own eSIM installer, not a page inside the app.
-- A short help line explains: iPhone needs iOS 17.4 or later; Android needs Android 10 or later with Google services up to date (most Pixel and Samsung phones). Otherwise use the QR code or the manual code.
-- Each eSIM card stays readable on a 390px-wide phone screen: no sideways scrolling, and the long manual code wraps or truncates with copy.
+**Private owner area (sign-in required, owner only)**
+- **Enquiry inbox**: list of enquiries, newest first, each marked New, Replied or Closed.
+- **Content editor**: change project text, links, the About text, the site name, the book-a-call link and the notification email address.
 
 ## User flow
-1. Customer opens Home → sees the old layout → each number row shows its plan, minutes, renewal and what is included → taps Upgrade or opens the number.
-2. Traveller opens Travel eSIM on their phone → sees their eSIM with the phone's install button on top → taps it → the phone's eSIM setup opens → confirms → done.
-3. If one-tap install doesn't work on their phone → scans the QR code from another screen, or copies the manual code into the phone's eSIM settings.
+
+**Visitor**
+1. Lands on Home and sees what is offered and the four projects.
+2. Opens a case study, reads it, and visits the live product.
+3. Taps "Start a project", then either fills in the enquiry form or books a call.
+4. Sees a confirmation that the enquiry was received.
+
+**Owner**
+1. Gets an email for each new enquiry and replies directly from their mailbox.
+2. Signs in to the private area to see all enquiries and mark their status.
+3. Edits project text or links whenever something changes.
 
 ## UI/UX feel
-- Same look as the old Home and the current app theme, light and dark.
-- Plan details fit inside each number row and stay compact: one badge, a thin minutes bar, one line of included features. No new large blocks.
-- Status colours meet readability contrast in light mode.
-- Install buttons are large and easy to tap on phones (at least 44px high).
+
+- Confident and plain-spoken: reads like one skilled person, not an agency.
+- The work is the centrepiece: large project screenshots, short text, no stock photos.
+- Distinctive rather than template-like, with a left-aligned layout, generous spacing and subtle motion on load and hover.
+- The "Start a project" button is always within reach.
+- Works equally well on a phone and a computer.
 
 ## Implementation phases
-**Phase 1 (MVP, built now)**
-- Undo this session's Home, AI receptionist and usage-invoice changes. The eSIM data fix stays.
-- Expert design review, then plan details in the old "Your numbers" list.
-- iPhone + Android install buttons, the phone's button first, mobile layout check on iPhone-size and Android-size screens.
-- Publish together to all brands (main and WhiteLabel) at the end, as agreed earlier, after testing passes.
+
+**Phase 1 — MVP (built now)**
+- Home, four case-study pages, What I build, How I work, About.
+- Enquiry form with saved enquiries and email notification.
+- Book-a-call button.
+- Private owner area: enquiry inbox and content editor.
 
 **Phase 2**
-- Same plan details on the "My numbers" page and on each number's Overview tab.
-- An email that sends travel eSIM install links to the customer's phone.
+- Client testimonials and results figures, supplied by the developer.
+- Short articles or build notes to help the site get found in search.
+- Automatic confirmation email to the visitor after an enquiry.
+- Visitor numbers and which projects attract the most enquiries.
 
 **Phase 3**
-- Revisit, as separate requests: a dedicated AI receptionist page, and invoices for per-call and per-text usage.
+- Fixed service packages and deposits paid online, if pricing is later made public.
+- Client area for project progress and file sharing.
+- More languages.
 
 ## Assumptions
-- "Undo everything from this session" means: keep the onarrival21@gmail.com eSIM link, and remove all other code changes made in this session.
-- Three items from earlier in the session are **not** being built now, because of the undo. They stay open:
-  - an invoice for every call and text charge (only orders, renewals, top-ups and refunds have invoices today);
-  - a separate AI receptionist;
-  - copying the guard that stops USA Texting Numbers being added as Bird caller IDs to the three WhiteLabel brands. The main brand already has it, and no brand currently has a texting number set as a caller ID.
-- The previous number list is restored as it was, and plan details are added to it. Its order and tabs do not change.
-- The Android link is built from the activation code Bird already provides. Bird's own install links are used when Bird sends them.
-- The phone type is detected from the browser. If detection is unsure, both buttons show with equal weight.
-- Install buttons are tested on phone-size screens in the preview. A real install on a physical iPhone and Android phone needs the user's devices. This plan doesn't claim that test as done.
-- Nothing billable is bought, and no new eSIM is ordered.
+
+- Agreed: presented as a solo developer for hire; a standalone site, separate from Nomadly; enquiry form plus a book-a-call link; no prices, quote on request.
+- Nothing in the Nomadly bots, CloudIVR or the production server is changed.
+- The older CloudIVR Home / Travel eSIM plan was preserved, as agreed, in a separate saved file.
+- The earlier bots and CloudIVR improvement plan is dropped for now, as agreed, and is not saved.
+- **Noteller and Dealdeo descriptions are written from the live sites during the build.** Both sites are public, but they could not be opened while this plan was written, so the outlines above come from public search summaries. At the start of the build both sites are read directly and the case studies are written from what is there. They are marked as drafts in the editor only if a site still cannot be read.
+- The developer's role on all four projects is stated as "designed and built"; this is editable.
+- The four projects are the complete list. The Telegram bots are mentioned under CloudIVR's parent work, not as a separate case study.
+- No testimonials, client names, user counts or revenue figures are shown, because none were provided. None are invented.
+- Screenshots show only public pages of the live sites, with no customer data.
+- The developer's name, photo and About text are editable placeholders until supplied.
+- The domain name is supplied by the developer and connected after the site is published; until then the site runs on a temporary address.
+- The book-a-call link is the developer's own scheduling page. The button stays hidden until the link is entered.
+- Notification emails need the developer's real email address, requested at the start of the build. Without it, enquiries are still saved in the inbox but no email is sent.
+- Notification emails come from a shared platform sending address, not the developer's own domain; only the display name (the site name) is set.
+- Owner sign-in uses the platform's managed sign-in with email and Google, restricted to the developer's email address. Visitors never sign in.
+- The site is in English only.
