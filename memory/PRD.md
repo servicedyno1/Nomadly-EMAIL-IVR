@@ -971,3 +971,12 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - 2026-12-02: Prod USA Texting Number order mn_27e1d275366b (meechchop6@gmail.com) FAILED at Spenza (INTERNAL_ERROR, transaction v3_1796187316361_3b03b887a9cc2d47); $50 auto-refunded. Fixed: the order receipt is no longer sent for a refunded charge (order-id.js sweep), and providerError now stores Spenza's string error (spenza.js pollOne). Prod DB access: Railway account token → "Nomadly Database" project's MongoDB MONGO_PUBLIC_URL (directConnection=true, db 'test').
 - 2026-12-02 06:12 UTC: Retried the order for meechchop6@gmail.com from here (new line mn_a068664e813f). It succeeded: +18083895223 is active until 2027-01-02, $50 was charged (ORD-13TA-A3PR) and the 'ready' notice went out.
 - 2026-12-02: A Texting Number or eSIM order that fails at Spenza now retries once after 5 min (key <id>-r1, not for 4xx or validation errors) and is refunded only if the retry also fails; the admin gets a 🟡 retry alert and a 🔴 final failure alert with Spenza's reason, request ID and ZIP. Low-balance reminders skip anyone who made a purchase of $1 or more in the last hour.
+
+## 2026-12-02 — Vobiz assessed as a MultiTEL replacement (read-only, keys VOBIZ_AUTH_ID/VOBIZ_AUTH_TOKEN saved)
+- Account MA_93RJOK39 (DYNOTECH, PT) verified; $5 USD balance; limits 1 CPS / 3 concurrent calls; 0 numbers, 0 trunks.
+- Voice inventory: India only (6,717 numbers, $6/month). US/CA/GB/NL/DE/AU/BR/FR voice inventory = 0.
+- Messaging catalog: US local (SMS+MMS+VOICE, $1 setup + $1/month, no documents) and GB (SMS only). CA and others are not sold.
+- Custom caller ID: NOT possible. API `from` must be an owned number; trunk CLI not registered to the account gets 403 (docs).
+- No fax, no number porting into Vobiz, no CNAM lookup. Has 10DLC/toll-free registration, AMD, campaigns, sub-accounts, SIP trunks (IP/credential).
+- Verdict: cannot replace MultiTEL (custom CID, international numbers, fax, CNAM). Possible add-on: cheap US texting numbers or a secondary US outbound route using owned numbers.
+- Note: Vobiz API paths must have no trailing slash (a trailing slash gives a 307 to an internal http host).
