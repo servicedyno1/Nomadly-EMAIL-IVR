@@ -9,6 +9,9 @@ const crypto = require('crypto')
 const RESEND_KEY = () => process.env.RESEND_API_KEY
 const COLLECTION = 'inboundEmails'
 const SIG_TOLERANCE_S = 300
+// Optional hook (admin business-email domains → admin Telegram), set by biz-email.js.
+let forward = null
+const setForward = (fn) => { forward = fn }
 
 // Resend signs webhooks with Svix: base64(HMAC-SHA256(secret, `${id}.${timestamp}.${rawBody}`)), header "v1,<sig> v1,<sig2>".
 function verifySignature(req, secret = process.env.RESEND_WEBHOOK_SECRET, now = Date.now()) {
@@ -108,6 +111,7 @@ function createInboundEmail(db) {
 
       await col.insertOne(doc)
       log('Stored email:', data.email_id, 'subject:', doc.subject)
+      if (forward) forward(doc, attachments)
     } catch (e) {
       log('Webhook processing error:', e.message)
     }
@@ -249,4 +253,4 @@ function createInboundEmail(db) {
   return { routes, handleWebhook }
 }
 
-module.exports = { createInboundEmail, verifySignature }
+module.exports = { createInboundEmail, verifySignature, setForward }
