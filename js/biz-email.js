@@ -93,7 +93,7 @@ async function handle({ chatId, message, action, setAction, label }) {
     await say('📧 <b>New business email</b>\n\nType the main address name (the part before @), or tap one:', kb(['hi', 'hello', 'support', 'info', CANCEL]))
     return true
   }
-  if (message === '/bizemails') return say(await listText()).then(() => true)
+  if (message === '/bizemails') return say(await listText(), { parse_mode: 'HTML', ...(await listKb()) }).then(() => true)
   if (!String(action || '').startsWith('bizEmail:')) return false
   if (message === CANCEL || /^(cancel|back)$/i.test(message)) { await setAction('none'); await drafts().updateOne({ _id: String(chatId) }, { $set: { options: [], pick: null, doneAt: new Date() } }); await say('Cancelled.', { reply_markup: { remove_keyboard: true } }); return true }
   const d = await drafts().findOne({ _id: String(chatId) })
@@ -141,8 +141,77 @@ async function handle({ chatId, message, action, setAction, label }) {
 async function listText() {
   const l = await col().find({}).sort({ createdAt: -1 }).limit(30).toArray()
   if (!l.length) return 'No business email domains yet. Tap 📧 Create business email.'
-  const st = { ready: '✅ live', verifying: '⏳ setting up', email_failed: '⚠️ email setup failed', expired: '⌛ expired' }
-  return `📧 <b>Business email domains</b>\n\n${l.map(x => `• <b>${x.local}@${x._id}</b> — ${st[x.status] || x.status} · bought ${x.createdAt.toISOString().slice(0, 10)} · expires ${new Date(x.createdAt.getTime() + 365 * 864e5).toISOString().slice(0, 10)}`).join('\n')}\n\nAny address @ these domains comes to this chat.`
+  const st = { ready: '✅ live', verifying: '⏳ setting up', email_failed: '⚠️ email setup failed', expired: '⌛ expired', paused: '⏸ paused (unpaid)', stopped: '🛑 off' }
+  return `📧 <b>Business email domains</b>\n\n${l.map(x => `• <b>${x.local}@${x._id}</b>${x.kind === 'customer' ? ` (customer ${x.chatId})` : ''} — ${st[x.status] || x.status} · bought ${x.createdAt.toISOString().slice(0, 10)} · expires ${new Date(x.createdAt.getTime() + 365 * 864e5).toISOString().slice(0, 10)}`).join('\n')}\n\nAny address @ your own domains comes to this chat.`
+}
+
+const ON = ['ready', 'verifying', 'paused', 'email_failed']
+// One row per active domain: 🔍 check setup · 🛑 turn email off (frees its Resend slot).
+async function listKb() {
+  const l = await col().find({ status: { $in: ON } }).sort({ createdAt: -1 }).limit(30).toArray()
+  const rows = l.filter(x => x._id.length <= 56).map(x => [{ text: `🔍 Check ${x._id}`, callback_data: `bem:c:${x._id}` }, { text: '🛑 Turn off', callback_data: `bem:x:${x._id}` }])
+  return rows.length ? { reply_markup: { inline_keyboard: rows } } : {}
+}
+
+const doh = (name, type) => axios.get('https://dns.google/resolve', { params: { name, type }, timeout: 10000 }).then(r => r.data).catch(() => null)
+// Walks the setup steps in order and says which one the domain is waiting on.
+async function checkText(x) {
+  const mark = (ok) => (ok === null ? '❔' : ok ? '✅' : '⏳')
+  const ns = await doh(x._id, 'NS'), mx = await doh(x._id, 'MX')
+  const published = ns ? ns.Status === 0 : null
+  const mxOk = mx ? (mx.Answer || []).some(a => /receive\.forge\.rmta\.net\.?$/i.test(a.data)) : null
+  let d = null
+  if (x.resendId) d = await resend('get', `/domains/${x.resendId}`).catch(e => (e.response?.status === 404 ? { gone: true } : null))
+  const recs = d?.records || []
+  const rxRec = recs.find(r => r.record === 'Receiving')
+  const verified = d?.status === 'verified' || rxRec?.status === 'verified'
+  const lines = [
+    `✅ Domain bought · ${x.createdAt.toISOString().slice(0, 16).replace('T', ' ')} UTC`,
+    `${mark(published)} Registry has published it${published === false ? ' — not yet; the internet still says the domain doesn\'t exist' : ''}`,
+    `${mark(mxOk)} Email (MX) record visible worldwide${mxOk === false && published ? ' — not yet; check the MX record in Cloudflare' : ''}`,
+    !x.resendId ? '⚠️ Not added to Resend — email setup failed' + (x.error ? `: ${esc(x.error)}` : '')
+      : d?.gone ? '⚠️ Missing from Resend (removed) — turn it off here to tidy up'
+        : `${mark(d ? verified : null)} Resend verified it${d && !verified ? ` — status: ${esc(d.status)}${recs.length ? ` (${recs.map(r => `${r.record} ${r.status}`).join(', ')})` : ''}` : ''}`,
+  ]
+  const next = !x.resendId || d?.gone ? 'Needs attention.' : verified ? '🎉 Live — any address @' + x._id + ' is received.' : published === false ? 'Waiting on the domain registry (can take a few hours). Nothing to do.' : mxOk === false ? 'Waiting for the DNS record to spread.' : 'Waiting for Resend to confirm — I just asked it to check again.'
+  if (x.resendId && !d?.gone && !verified) {
+    await resend('post', `/domains/${x.resendId}/verify`).catch(() => {})
+    await col().updateOne({ _id: x._id }, { $set: { verifyAskedAt: new Date() } })
+  }
+  if (verified && x.status === 'verifying') await col().updateOne({ _id: x._id }, { $set: { status: 'ready', readyAt: new Date() } })
+  return `🔍 <b>${esc(x.local)}@${esc(x._id)}</b>\n\n${lines.join('\n')}\n\n${next}`
+}
+
+// Removes the domain from Resend (frees the slot) and marks it off; a customer mailbox owner is told.
+async function turnOff(x) {
+  if (x.resendId) await resend('delete', `/domains/${x.resendId}`).catch(e => { if (e.response?.status !== 404) throw e })
+  await col().updateOne({ _id: x._id }, { $set: { status: 'stopped', stoppedAt: new Date(), stoppedBy: 'admin' } })
+  if (x.kind === 'customer') S.bot.sendMessage(x.chatId, `🛑 Email for ${x.local}@${x._id} has been turned off. New emails are no longer received. Contact support if you have questions.`).catch(() => {})
+}
+
+async function onCallback(q) {
+  const data = q?.data || ''
+  if (!data.startsWith('bem:')) return
+  const ack = (text) => S.bot.answerCallbackQuery(q.id, text ? { text } : undefined).catch(() => {})
+  if (String(q.from?.id) !== String(S.admin)) return ack('⛔ Admin only.')
+  const [, op, ...rest] = data.split(':'), domain = rest.join(':')
+  const x = await col().findOne({ _id: domain })
+  if (!x) return ack('Domain not found')
+  const say = (t, o = {}) => S.bot.sendMessage(S.admin, t, { parse_mode: 'HTML', ...o })
+  if (op === 'c') { await ack('Checking…'); return say(await checkText(x).catch(e => `⚠️ Check failed: ${esc(e.message)}`)) }
+  if (!ON.includes(x.status)) return ack('Already off')
+  if (op === 'x') {
+    await ack()
+    return say(`🛑 Turn off email for <b>${esc(x.local)}@${esc(x._id)}</b>?\n\nIt's removed from Resend (frees a slot) and emails to @${esc(x._id)} stop arriving. The domain itself stays registered.${x.kind === 'customer' ? `\n\n⚠️ This is customer ${esc(x.chatId)}'s paid mailbox — they'll be told; no automatic refund.` : ''}`,
+      { reply_markup: { inline_keyboard: [[{ text: '✅ Yes, turn off', callback_data: `bem:y:${x._id}` }, { text: '❌ Keep', callback_data: `bem:n:${x._id}` }]] } })
+  }
+  if (op === 'n') return ack('Kept')
+  if (op === 'y') {
+    await ack('Turning off…')
+    try { await turnOff(x) } catch (e) { return say(`⚠️ Couldn't remove ${esc(x._id)} from Resend: ${esc(e.response?.data?.message || e.message)}`) }
+    const slots = await resend('get', '/domains').then(r => (r.data || []).length).catch(() => null)
+    return say(`✅ Email for <b>${esc(x._id)}</b> is off.${slots != null ? ` Resend now uses ${slots} of 10 domain slots.` : ''}`)
+  }
 }
 
 // Every 5 min: tell the admin when Resend has verified a new domain (give up after 48 h).
@@ -216,8 +285,9 @@ async function forward(doc, attachments = []) {
 function init({ db, bot, adminChatId }) {
   Object.assign(S, { db, bot, admin: adminChatId })
   col().createIndex({ status: 1 }).catch(() => {})
+  bot?.on?.('callback_query', (q) => onCallback(q).catch(e => log(`callback: ${e.message}`)))
   require('./cloudivr-web/inbound-email').setForward((doc, att) => forward(doc, att).catch(e => log(`forward: ${e.message}`)))
   require('./active-slot').singletonInterval('biz-email-verify', () => tick().catch(e => log(`tick: ${e.message}`)), 5 * 60000)
 }
 
-module.exports = { init, handle, suggest, forward, tick, listText, variants, TLDS, readable, setupReceiving, resend, kb, esc, usd, CANCEL, ANY, TLD_BTNS, LOCAL_RE, WORD_RE, TLD_RE, col }
+module.exports = { init, handle, suggest, forward, tick, listText, listKb, checkText, onCallback, turnOff, variants, TLDS, readable, setupReceiving, resend, kb, esc, usd, CANCEL, ANY, TLD_BTNS, LOCAL_RE, WORD_RE, TLD_RE, col }
