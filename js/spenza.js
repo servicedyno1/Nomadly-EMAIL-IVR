@@ -185,9 +185,47 @@ async function buy(chatId, { planId, imei, zipcode, email, autoRenew, source, la
 
 // A bot order whose line was refunded shows as refunded in order reports.
 const orderRefunded = (lineId) => S.db.collection('digitalOrders').updateOne({ esimLineId: lineId }, { $set: { status: 'refunded', refundedAt: new Date() } }).catch(() => {})
+// Spenza create request for a paid line (eSIM or Texting Number); `key` keeps a resubmit idempotent.
+async function createAtSpenza(doc, key = doc._id) {
+  const { chatId, simId, planId, imei: im, zipcode: zip } = doc
+  const u = await spenzaUser(chatId, doc.kind !== 'mobile' && doc.source === 'telegram' ? doc.qrEmail || null : null)
+  const r = await call('post', '/api/v1.1/esim', { imei: im, simId, planId, activateNow: true, email: u.email, user: { name: u.name, email: u.email, ...(u.phoneNumber ? { phoneNumber: u.phoneNumber } : {}), ...u.addr, ...(zip ? { zipcode: zip } : {}) }, ...(zip ? { zipcode: zip } : {}) }, { 'Idempotency-Key': key })
+  await S.col.updateOne({ _id: doc._id }, { $set: { transactionId: r?.data?.transactionId || r?.transactionId, spenzaUser: { email: u.email, private: u.private } } })
+}
+const RETRY_MS = 5 * 60000
+const what = (d) => (d.kind === 'mobile' ? 'Texting Number' : 'USA eSIM')
+const who = (d) => `${d.chatId}${isBot(d.chatId) ? ' (bot)' : ' (web)'}`
+// Admin Telegram + email whenever a paid order fails at Spenza.
+const failAlert = (d, reason, txId = d.transactionId) => require('./provider-health').alert(`🔴 ${what(d)} order failed — ${d._id} for ${who(d)}, $${d.price}${d.zipcode ? `, ZIP ${d.zipcode}` : ''}\nSpenza: ${reason || 'no reason given'}${txId ? `\nRequest ID: ${txId}` : ''}\nThe customer was refunded.`)
+// Provider-side failure (5xx, timeout, INTERNAL_ERROR): keep the payment and resubmit once a few minutes later.
+async function retryLater(d, reason, e) {
+  if (dry() || d.retried) return false
+  if (e && e.status >= 400 && e.status < 500) return false
+  if (/INVALID|VALIDATION|NOT_FOUND|DUPLICATE|IMEI|ZIP/i.test(String(e?.errorCode || ''))) return false
+  const r = await S.col.updateOne({ _id: d._id, retried: { $ne: 1 } }, { $set: { retried: 1, retryAt: new Date(Date.now() + RETRY_MS), firstError: reason || null, firstTransactionId: d.transactionId || null, transactionId: null, updatedAt: new Date() } })
+  if (!r.modifiedCount) return false
+  require('./provider-health').alert(`🟡 ${what(d)} order ${d._id} for ${who(d)} failed at Spenza (${reason || 'no reason given'}${d.transactionId ? `, request ${d.transactionId}` : ''}). Retrying once in 5 min before refunding.`)
+  return true
+}
+// Resubmit a line that is waiting for its one retry.
+async function resubmit(d) {
+  if (Date.now() < new Date(d.retryAt).getTime()) return
+  const r = await S.col.updateOne({ _id: d._id, retryAt: d.retryAt }, { $unset: { retryAt: 1 }, $set: { provisionStartedAt: new Date(), updatedAt: new Date() } })
+  if (!r.modifiedCount) return
+  try { await createAtSpenza(d, `${d._id}-r1`); S.log(`[eSIM] retry sent ${d._id}`) } catch (e) { S.log(`[eSIM] retry ${d._id}: ${e.message}`); await failLine(d, e.message) }
+}
+// Refund a provisioning line once (guarded on status) and tell the customer and the admin.
+async function failLine(d, reason, txId) {
+  const r = await S.col.updateOne({ _id: d._id, status: 'provisioning' }, { $set: { status: 'failed', note: 'The eSIM couldn’t be created. Your payment was refunded.', providerError: reason || null, updatedAt: new Date() } })
+  if (!r.modifiedCount) return
+  await S.w.credit(d.chatId, d.price); await txn(d.chatId, 'esim-refund', d.price, { lineId: d._id })
+  orderRefunded(d._id)
+  failAlert(d, reason, txId)
+  say(d.chatId, bt(d, 'failed', d.price) || (d.kind === 'mobile' ? `⚠️ Your Texting Number couldn’t be set up. $${d.price} was refunded to your wallet.` : `⚠️ Your eSIM couldn’t be created. $${d.price} was refunded to your wallet.`), { kind: 'billing', meta: d.kind === 'mobile' ? { mobile: d._id } : { esim: d._id } })
+}
 // Send the paid line to Spenza; refund the wallet if Spenza refuses.
 async function provision(doc) {
-  const { _id, chatId, price, simId, planId, imei: im, zipcode: zip } = doc
+  const { _id, chatId, price } = doc
   // Spenza balance too low: the paid line waits (pending-orders retries it after the top-up; refund after 48 h).
   if (!dry() && require('./provider-health').isLow('spenza')) {
     await S.col.updateOne({ _id }, { $set: { status: 'awaiting_funds', updatedAt: new Date() } })
@@ -197,11 +235,11 @@ async function provision(doc) {
   }
   if (dry()) { await S.col.updateOne({ _id }, { $set: { transactionId: 'preview-' + _id, simulated: true } }); return { item: pub(doc) } }
   try {
-    const u = await spenzaUser(chatId, doc.source === 'telegram' ? doc.qrEmail || null : null)
-    const r = await call('post', '/api/v1.1/esim', { imei: im, simId, planId, activateNow: true, email: u.email, user: { name: u.name, email: u.email, ...(u.phoneNumber ? { phoneNumber: u.phoneNumber } : {}), ...u.addr, ...(zip ? { zipcode: zip } : {}) }, ...(zip ? { zipcode: zip } : {}) }, { 'Idempotency-Key': _id })
-    await S.col.updateOne({ _id }, { $set: { transactionId: r?.data?.transactionId || r?.transactionId, spenzaUser: { email: u.email, private: u.private } } })
+    await createAtSpenza(doc)
     return { item: pub(doc) }
   } catch (e) {
+    if (await retryLater(doc, e.message, e)) return { item: pub(doc) }
+    failAlert(doc, e.message)
     await S.w.credit(chatId, price); await txn(chatId, 'esim-refund', price, { lineId: _id })
     orderRefunded(_id)
     S.log(`[eSIM] create ${_id}: ${e.message}`)
@@ -302,12 +340,12 @@ async function buyMobile(chatId, { zipcode, autoRenew, charge = MOBILE_PRICE }) 
   const referral = () => isBot(chatId) ? null : require('./cloudivr-web/referrals').onPurchase(S.db, chatId, charge, S.log).catch(e => S.log(`[mobile] referral payout ${_id}: ${e.message}`))
   if (dry()) { await S.col.updateOne({ _id }, { $set: { transactionId: 'preview-' + _id, simulated: true } }); await referral(); return { item: pub(doc) } }
   try {
-    const u = await spenzaUser(chatId)
-    const r = await call('post', '/api/v1.1/esim', { imei: im, simId: plan.simId, planId: plan.planId, activateNow: true, zipcode: zip, email: u.email, user: { name: u.name, email: u.email, ...u.addr, zipcode: zip, ...(u.phoneNumber ? { phoneNumber: u.phoneNumber } : {}) } }, { 'Idempotency-Key': _id })
-    await S.col.updateOne({ _id }, { $set: { transactionId: r?.data?.transactionId || r?.transactionId, spenzaUser: { email: u.email, private: u.private } } })
+    await createAtSpenza(doc)
     await referral()
     return { item: pub(doc) }
   } catch (e) {
+    if (charge === doc.price && await retryLater(doc, e.message, e)) { await referral(); return { item: pub(doc) } }
+    failAlert(doc, e.message)
     await S.w.credit(chatId, charge); await txn(chatId, 'mobile-number-refund', charge, { lineId: _id })
     S.log(`[mobile] create ${_id}: ${e.message}`)
     if (/imei/i.test(e.message)) await S.db.collection('spenzaConfig').deleteOne({ _id: 'mobileImei' })
@@ -351,6 +389,7 @@ async function pollOne(d) {
     resaleNumber(d._id, phone)
     return d.kind === 'mobile' ? ready(d, phone) : isBot(d.chatId) ? botReady({ ...d, phoneNumber: phone }) : emailQr({ ...d, phoneNumber: phone })
   }
+  if (d.retryAt) return resubmit(d)
   const r = await axios.get(`${API}/api/v3/transactions/${encodeURIComponent(d.transactionId)}`, { timeout: 15000 }).then(x => x.data?.data).catch(() => null)
   const st = String(r?.status || '').toLowerCase()
   if (['completed', 'succeeded', 'success'].includes(st)) {
@@ -362,10 +401,9 @@ async function pollOne(d) {
     const sent = await emailQr({ ...d, phoneNumber: x.mdn || null })
     say(d.chatId, `📱 Your eSIM is ready. Open CloudIVR eSIM and scan the QR code with your phone to install it. It has two-way SMS: send and receive texts on that phone.${sent ? ` We also emailed it to ${d.qrEmail}.` : ''}`, { kind: 'billing', meta: { esim: d._id } })
   } else if (['failed', 'error'].includes(st) || Date.now() - new Date(d.provisionStartedAt || d.createdAt).getTime() > 86400000) {
-    await S.w.credit(d.chatId, d.price); await txn(d.chatId, 'esim-refund', d.price, { lineId: d._id })
-    orderRefunded(d._id)
-    await S.col.updateOne({ _id: d._id }, { $set: { status: 'failed', note: 'The eSIM couldn’t be created. Your payment was refunded.', providerError: r?.error?.message || (typeof r?.error === 'string' ? `${r.errorCode ? r.errorCode + ': ' : ''}${r.error}` : null) || r?.result?.error || (st ? null : 'timed out after 24 h'), updatedAt: new Date() } })
-    say(d.chatId, bt(d, 'failed', d.price) || (d.kind === 'mobile' ? `⚠️ Your Texting Number couldn’t be set up. $${d.price} was refunded to your wallet.` : `⚠️ Your eSIM couldn’t be created. $${d.price} was refunded to your wallet.`), { kind: 'billing', meta: d.kind === 'mobile' ? { mobile: d._id } : { esim: d._id } })
+    const reason = r?.error?.message || (typeof r?.error === 'string' ? `${r.errorCode ? r.errorCode + ': ' : ''}${r.error}` : null) || r?.result?.error || (st ? null : 'timed out after 24 h')
+    if (st && await retryLater(d, reason, { errorCode: r?.errorCode })) return
+    await failLine(d, reason, d.transactionId)
   }
 }
 
