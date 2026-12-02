@@ -10,6 +10,9 @@ const EUR_USD = 1.08
 const state = {}
 const log = (...a) => console.log('[Providers]', ...a)
 // MultiTEL is no longer a number provider on this bot (NUMBER_PROVIDERS): its up/down changes are logged, not alerted.
+// Names admins read in alerts: Spenza has two kinds of accounts, and this one is the eSIM sales one (BulkSMS accounts alert from bulk-esim).
+const NAME = { spenza: 'Spenza eSIM sales account (Texting Numbers + USA eSIMs, not BulkSMS)', multitel: 'MultiTEL', infobip: 'Infobip', bird: 'Bird', '2chat': '2Chat' }
+const nameOf = (p) => NAME[p] || p
 const quiet = (p) => (p === 'multitel' && !require('./multitel').selling()) || (p === '2chat' && !require('./twochat').selling())
 let notify = () => {}
 // Alert timestamps survive restarts (file), so a redeploy doesn't repeat the same low-balance alert.
@@ -70,17 +73,17 @@ async function check(p) {
     s.fails = 0; s.checkedAt = new Date(); s.reason = null; s.oks = (s.oks || 0) + 1
     if (Number.isFinite(bal)) s.balance = bal
     // Back up only after 2 good checks in a row (one lucky answer between refusals is not a recovery).
-    if (s.down && s.oks >= 2) { s.down = false; if (quiet(p)) log(`${p} answers again (not selling here — no alert)`); else if (once(`${process.env.DB_NAME}:${p}-up`, 30 * 60000)) alert(`✅ [Providers] ${p} is back up${Number.isFinite(bal) ? ` — balance $${bal.toFixed(2)}` : ''}. Its numbers are on sale again.`) }
+    if (s.down && s.oks >= 2) { s.down = false; if (quiet(p)) log(`${p} answers again (not selling here — no alert)`); else if (once(`${process.env.DB_NAME}:${p}-up`, 30 * 60000)) alert(`✅ [Providers] ${nameOf(p)} is back up${Number.isFinite(bal) ? ` — balance $${bal.toFixed(2)}` : ''}. Its numbers are on sale again.`) }
     if (p === 'bird' && bal === 0 && once('bird-empty', 12 * 3600000)) { s.lowAlertAt = Date.now(); alert(`🚨 [Providers] Bird wallet is empty (HTTP 402). Calls, lookups and eSIMs will fail — top up Bird now.`) }
     // Separate throttles: "low" (under WARN) and "numbers hidden" (under STOP) each alert at most once per 12h.
     const stop = Number.isFinite(bal) && STOP[p] != null && bal < STOP[p]
     if (Number.isFinite(bal) && LOW[p] != null && bal < LOW[p] && once(`${p}-${stop ? 'stop' : 'low'}`, 12 * 3600000)) {
       s.lowAlertAt = Date.now()
-      alert(`⚠️ [Providers] ${p} balance is low: $${bal.toFixed(2)} (alert below $${LOW[p]}). Orders keep going — if the provider refuses one for low balance it waits and completes automatically after the top-up. Top it up so orders, calls and texts keep working.`)
+      alert(`⚠️ [Providers] ${nameOf(p)} balance is low: $${bal.toFixed(2)} (alert below $${LOW[p]}). Orders keep going — if the provider refuses one for low balance it waits and completes automatically after the top-up. Top it up so orders, calls and texts keep working.`)
     }
   } catch (e) {
-    s.fails++; s.oks = 0; s.checkedAt = new Date(); s.reason = e.response?.status ? `HTTP ${e.response.status}` : e.message
-    if (!s.down && s.fails >= 2) { s.down = true; if (quiet(p)) log(`${p} not answering (${s.reason}) — not selling here, no alert`); else if (once(`${process.env.DB_NAME}:${p}-down`, 30 * 60000)) alert(`🚨 [Providers] ${p} is DOWN (${s.reason}). Its stock is hidden and new orders go to the backup provider.`) }
+    s.fails++; s.oks = 0; s.checkedAt = new Date(); s.reason = e.response?.data?.error?.code ? `${e.response.data.error.code}: ${e.response.data.error.message || ''}`.trim() : e.response?.status ? `HTTP ${e.response.status}` : e.message
+    if (!s.down && s.fails >= 2) { s.down = true; if (quiet(p)) log(`${p} not answering (${s.reason}) — not selling here, no alert`); else if (once(`${process.env.DB_NAME}:${p}-down`, 30 * 60000)) alert(/SUSPEND/i.test(s.reason) ? `🚫 [Providers] ${nameOf(p)} is SUSPENDED by the provider (${s.reason}).${p === 'spenza' ? ' New Texting Number and USA eSIM orders will fail and be refunded. BulkSMS accounts are checked separately.' : ''} Contact the provider's support.` : `🚨 [Providers] ${nameOf(p)} is DOWN (${s.reason}). Its stock is hidden and new orders go to the backup provider.`) }
   }
 }
 
