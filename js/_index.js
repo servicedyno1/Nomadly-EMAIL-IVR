@@ -5037,6 +5037,7 @@ const loadData = async () => {
     if (process.env.SKIP_WEBHOOK_SYNC !== 'true' && TELEGRAM_ADMIN_CHAT_ID) require('./caller-id-report').start({ db, log, send: (text) => bot.sendMessage(TELEGRAM_ADMIN_CHAT_ID, text, { parse_mode: 'HTML' }) })
   }
 
+  if (TELEGRAM_ADMIN_CHAT_ID) require('./biz-email').init({ db, bot, adminChatId: TELEGRAM_ADMIN_CHAT_ID })
   // Initialize CNAM Service
   if (process.env.PHONE_SERVICE_ON === 'true') {
     initCnamService({ cnamCache })
@@ -16707,6 +16708,9 @@ All verified numbers generated during sourcing.`))
     return send(chatId, greeting, trans('o'))
   }
   //
+  if (isAdmin(chatId) && (message === admin.bizEmail || /^\/bizemails?$/.test(message || '') || String(action || '').startsWith('bizEmail:'))) {
+    if (await require('./biz-email').handle({ chatId, message, action, label: admin.bizEmail, setAction: (v) => set(state, chatId, 'action', v) })) return
+  }
   if (message === admin.blockUser) {
     if (!isAdmin(chatId)) return send(chatId, trans('t.host_13'))
     await set(state, chatId, 'action', 'block-user')

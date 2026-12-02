@@ -95,6 +95,7 @@ const admin = {
  gift5all: '🎁 Gift $5 All Users',
  ...(process.env.RESELLER_PAYOUT_BOTS ? { resellerPayouts: '💸 分销商结算' } : {}),
  ...(process.env.CHAT_BOT_BRAND === 'Nomadly' ? { bulkOneSms: '✉️ 发送单条短信' } : {}),
+ bizEmail: '📧 创建企业邮箱',
 }
 const user = {
  // main keyboards
