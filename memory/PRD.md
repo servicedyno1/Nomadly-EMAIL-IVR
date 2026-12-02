@@ -995,3 +995,8 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Production: `closed` flag set directly in shared bulkesim DB 2026-12-02 (sending paused on all bots). Code needs Save to GitHub → CI deploy for the customer-facing messages.
 - Tests: js/tests/test_bulksms_off_and_bizmail_sales.js (17), test_biz_mail.js (+sales records), test_web_bulksms (32), test_bulk_esim_bot_flow (24) pass.
 - WhiteLabel sync fix 2026-12-02: moved WL Sales/Branding route block below cPanel routes to stop a recurring 1-hunk conflict with main.
+
+## 2026-12-02 — HostPanel phantom visitors on brand-new sites (bug fix)
+- Cause: new SSL cert → certificate-transparency scanners hit the site within minutes (canadarevenuecra.com, @greatisace, live 12:22 UTC). "Unique visitors" was 0 but Top countries (UA-only filter) and Last visitors (gaps in hosting-ASN list) showed them.
+- Fix: human-visitor.js — first hour after launch not counted (liveSince = later of CF zone created_on / plan createdAt), IPs that probe scanner paths (.env, *.md, config.json, /api/config…) dropped on all rows, 2xx only, fake/stale Chrome & odd Firefox UAs, more hosting ASNs. cf-service: Top countries + real visitors now from raw page views with the same rules (≤7d window; falls back to UA-only for 14/30d or very busy sites). Free-plan zones can't group by ASN, so raw rows are used.
+- Tests: js/tests/test_new_site_scanners.js + existing visitor tests pass. Verified against the live zone from the droplet.

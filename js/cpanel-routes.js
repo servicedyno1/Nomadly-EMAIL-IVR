@@ -586,6 +586,7 @@ function createCpanelRoutes(getCpanelCol, opts = {}) {
       req.whmHost = account.whmHost || null
       // Plan info & helper flag for Gold-gated features (Visitor Captcha)
       req.cpPlan = account.plan || ''
+      req.cpCreatedAt = account.createdAt
       req.cpAddonDomains = (account.addonDomains || []).map(a => (typeof a === 'string' ? a : a?.domain || '')).filter(Boolean)
       req.cpIsGold = /Golden Anti-Red HostPanel/i.test(req.cpPlan)
       // Monthly-plan flag for the Honeypot Traps self-service toggle (weekly = locked)
@@ -3411,7 +3412,7 @@ function createCpanelRoutes(getCpanelCol, opts = {}) {
       if (!zone) return res.json({ ...(await logStats.getLogAnalytics(_logOpts(req, qd, days))), domain: qd })
       
       if (detailed) {
-        const analytics = await cfService.getDetailedZoneAnalytics(zone.id, days)
+        const analytics = await cfService.getDetailedZoneAnalytics(zone.id, days, { liveSince: cfService.liveSince(zone, req.cpCreatedAt) })
         return res.json(analytics)
       }
       const analytics = await cfService.getZoneAnalytics(zone.id, days)
@@ -3437,7 +3438,7 @@ function createCpanelRoutes(getCpanelCol, opts = {}) {
       if (!planDomains.includes(qd)) return res.status(404).json({ success: false, error: 'domain_not_associated' })
       const zone = await cfService.getZoneByName(qd)
       if (!zone) return res.json({ success: true, domain: qd, source: 'server_logs', visitors: await logStats.getLogRecentVisitors(_logOpts(req, qd)) })
-      res.json({ success: true, domain: qd, visitors: await cfService.getRecentVisitors(zone.id, 30) })
+      res.json({ success: true, domain: qd, visitors: await cfService.getRecentVisitors(zone.id, 30, { liveSince: cfService.liveSince(zone, req.cpCreatedAt) }) })
     } catch (err) {
       log(`[Panel] Recent visitors error: ${err.message}`)
       res.status(500).json({ success: false, error: 'Failed to fetch recent visitors' })

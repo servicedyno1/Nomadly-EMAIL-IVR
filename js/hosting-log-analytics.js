@@ -113,7 +113,8 @@ function summarize(entries, days, newest, domain) {
 function recent(entries, domain, limit = 30) {
   const newest = entries.reduce((m, r) => Math.max(m, r.at), 0)
   const hv = require('./human-visitor')
-  const rows = entries.filter(r => r.at >= newest - 86400000 && !PROXY_IPS.has(r.ip) && classifyUA(r.ua) !== 'bot' && isPage(r) && hv.isHuman({ ua: r.ua, path: r.path }))
+  const day = entries.filter(r => r.at >= newest - 86400000 && !PROXY_IPS.has(r.ip))
+  const rows = hv.realRows(day, { status: '_none' }).filter(r => classifyUA(r.ua) !== 'bot' && isPage(r))
     .map(r => ({ at: new Date(r.at).toISOString(), ip: r.ip, country: country(r.ip), device: device(r.ua), path: r.path, host: domain, browser: browser(r.ua) }))
   return hv.uniqueLatest(rows, limit)
 }
