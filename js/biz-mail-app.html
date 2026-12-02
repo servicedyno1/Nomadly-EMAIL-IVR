@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Business email</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link href="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.snow.css" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.js"></script>
+<style>
+:root{--bg:var(--tg-theme-bg-color,#fff);--tx:var(--tg-theme-text-color,#111);--mu:var(--tg-theme-hint-color,#888);--ac:var(--tg-theme-button-color,#2f7cf6);--act:var(--tg-theme-button-text-color,#fff);--s2:var(--tg-theme-secondary-bg-color,#f2f3f5);--ln:rgba(127,127,127,.18)}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+button{font:inherit;cursor:pointer}input,select{font:inherit;color:var(--tx);background:transparent}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--ln);padding:10px 12px;display:flex;gap:8px;align-items:center}
+.bar h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib{border:0;background:var(--s2);color:var(--tx);border-radius:10px;padding:8px 11px;transition:opacity .15s}.ib:active{opacity:.6}
+.pri{background:var(--ac);color:var(--act)}
+.tabs{display:flex;gap:6px;padding:8px 12px;overflow-x:auto;border-bottom:1px solid var(--ln)}
+.tab{border:0;background:var(--s2);color:var(--tx);padding:6px 12px;border-radius:999px;white-space:nowrap}.tab.on{background:var(--ac);color:var(--act)}
+.search{margin:8px 12px;display:flex}.search input{flex:1;border:1px solid var(--ln);border-radius:10px;padding:9px 12px;outline:0}
+.row{display:flex;gap:10px;padding:12px;border-bottom:1px solid var(--ln);cursor:pointer;transition:background .15s}.row:active{background:var(--s2)}
+.av{width:38px;height:38px;border-radius:50%;background:var(--ac);color:var(--act);display:grid;place-items:center;font-weight:600;flex:none}
+.mn{flex:1;min-width:0}.l1{display:flex;gap:8px}.fr{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tm{color:var(--mu);font-size:12px;flex:none}
+.sj{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sn{color:var(--mu);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.unread .fr,.unread .sj{font-weight:700}.empty{padding:48px 20px;text-align:center;color:var(--mu)}
+.hd{padding:12px;border-bottom:1px solid var(--ln)}.hd h2{font-size:18px;margin:0 0 8px}.meta{color:var(--mu);font-size:13px}
+iframe{width:100%;border:0;min-height:300px;background:#fff}
+.acts{display:flex;gap:8px;padding:10px 12px;flex-wrap:wrap;border-top:1px solid var(--ln)}
+.att{display:inline-flex;gap:6px;align-items:center;margin:4px 6px 0 0;padding:6px 10px;border-radius:8px;background:var(--s2);font-size:13px;border:0;color:var(--tx)}
+.f{display:flex;align-items:center;border-bottom:1px solid var(--ln);padding:0 12px}.f label{color:var(--mu);width:56px;font-size:14px}.f input,.f select{flex:1;border:0;padding:12px 0;outline:0}
+#editor,#sig{min-height:220px;font-size:15px}.ql-toolbar.ql-snow{border:0;border-bottom:1px solid var(--ln);position:sticky;top:53px;background:var(--bg);z-index:4}.ql-container.ql-snow{border:0}
+.ql-snow .ql-stroke{stroke:var(--tx)}.ql-snow .ql-fill{fill:var(--tx)}.ql-snow .ql-picker{color:var(--tx)}.ql-editor.ql-blank::before{color:var(--mu)}
+.note{margin:16px 12px;padding:14px;border-radius:12px;background:var(--s2)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}.toast.on{opacity:.95}
+.hide{display:none!important}.fab{position:fixed;right:16px;bottom:20px;border:0;border-radius:999px;padding:14px 20px;background:var(--ac);color:var(--act);font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+.chips{padding:6px 12px}.thr{padding:8px 12px;border-top:1px solid var(--ln);font-size:13px;color:var(--mu);cursor:pointer}
+</style>
+</head>
+<body>
+<div id="list" data-testid="mail-list-view">
+  <div class="bar"><h1 id="boxTitle" data-testid="mail-box-title">Inbox</h1><select id="boxSel" class="ib hide" data-testid="mail-box-select"></select><button class="ib" id="setBtn" data-testid="mail-settings-btn" title="Settings">⚙️</button></div>
+  <div class="tabs" id="tabs"></div>
+  <div class="search"><input id="q" placeholder="Search mail" data-testid="mail-search-input"></div>
+  <div id="rows"></div>
+  <div class="empty hide" id="more"><button class="ib" id="moreBtn" data-testid="mail-more-btn">Load more</button></div>
+  <button class="fab" id="composeBtn" data-testid="mail-compose-btn">✏️ Compose</button>
+</div>
+<div id="read" class="hide" data-testid="mail-read-view">
+  <div class="bar"><button class="ib" data-back data-testid="mail-read-back">←</button><h1>Message</h1><button class="ib" id="starBtn" data-testid="mail-star-btn">☆</button><button class="ib" id="delBtn" data-testid="mail-delete-btn">🗑</button></div>
+  <div class="hd"><h2 id="rSubj" data-testid="mail-read-subject"></h2><div class="meta" id="rMeta"></div><div id="rAtt"></div></div>
+  <iframe id="rBody" sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin" data-testid="mail-read-body"></iframe>
+  <div id="rThread"></div>
+  <div class="acts" id="rActs"><button class="ib pri" id="replyBtn" data-testid="mail-reply-btn">↩️ Reply</button><button class="ib" id="replyAllBtn" data-testid="mail-reply-all-btn">↩️↩️ Reply all</button><button class="ib" id="fwdBtn" data-testid="mail-forward-btn">➡️ Forward</button></div>
+</div>
+<div id="compose" class="hide" data-testid="mail-compose-view">
+  <div class="bar"><button class="ib" data-back data-testid="mail-compose-back">✕</button><h1>New email</h1><button class="ib" id="attBtn" data-testid="mail-attach-btn" title="Attach">📎</button><button class="ib pri" id="sendBtn" data-testid="mail-send-btn">Send</button></div>
+  <div class="f"><label>From</label><input id="cFrom" data-testid="mail-from-input" style="max-width:40%"><span id="cDom" class="meta"></span></div>
+  <div class="f"><label>To</label><input id="cTo" type="email" multiple placeholder="name@example.com" data-testid="mail-to-input"><button class="ib" id="ccBtn" data-testid="mail-cc-toggle">Cc/Bcc</button></div>
+  <div class="f hide" id="ccRow"><label>Cc</label><input id="cCc" data-testid="mail-cc-input"></div>
+  <div class="f hide" id="bccRow"><label>Bcc</label><input id="cBcc" data-testid="mail-bcc-input"></div>
+  <div class="f"><label>Subject</label><input id="cSubj" data-testid="mail-subject-input"></div>
+  <div id="editor" data-testid="mail-editor"></div>
+  <div class="chips" id="cAtt"></div>
+  <input type="file" id="file" multiple class="hide" data-testid="mail-file-input">
+</div>
+<div id="settings" class="hide" data-testid="mail-settings-view">
+  <div class="bar"><button class="ib" data-back data-testid="mail-settings-back">←</button><h1>Settings</h1><button class="ib pri" id="saveSet" data-testid="mail-settings-save">Save</button></div>
+  <div class="f"><label>Name</label><input id="sName" placeholder="Shown to people you email" data-testid="mail-settings-name"></div>
+  <div class="note meta" id="sInfo"></div>
+  <div style="padding:8px 12px" class="meta">Signature (added to every email you send)</div>
+  <div id="sig" data-testid="mail-settings-signature"></div>
+</div>
+<div class="toast" id="toast" data-testid="mail-toast"></div>
+<script>
+const tg = window.Telegram?.WebApp; tg?.ready(); tg?.expand()
+const $ = (id) => document.getElementById(id)
+const BASE = location.pathname.replace(/\/app\/?$/, '')
+const api = async (p, o = {}) => { const r = await fetch(BASE + '/api' + p, { ...o, headers: { 'Content-Type': 'application/json', 'X-Tg-Init': tg?.initData || '' }, body: o.body ? JSON.stringify(o.body) : undefined }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Request failed'); return j }
+const toast = (t) => { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600) }
+const esc = (t) => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+const name = (a) => String(a || '').replace(/<.*>/, '').replace(/"/g, '').trim() || String(a || '').replace(/[<>]/g, '')
+const addr = (a) => (String(a || '').match(/<([^>]+)>/) || [, a])[1]
+const when = (d) => { const t = new Date(d), n = new Date(); return t.toDateString() === n.toDateString() ? t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : t.toLocaleDateString([], { month: 'short', day: 'numeric' }) }
+const S = { boxes: [], box: null, folder: 'inbox', page: 0, msg: null, att: [], replyTo: null, view: 'list' }
+const FOLDERS = [['inbox', '📥 Inbox'], ['sent', '📤 Sent'], ['starred', '⭐ Starred'], ['trash', '🗑 Trash']]
+const TOOLBAR = [[{ font: [] }, { size: ['small', false, 'large', 'huge'] }], ['bold', 'italic', 'underline', 'strike'], [{ color: [] }, { background: [] }], [{ list: 'ordered' }, { list: 'bullet' }, { align: [] }], ['blockquote', 'link', 'image'], ['clean']]
+let ed, sig
+function show(v) { for (const x of ['list', 'read', 'compose', 'settings']) $(x).classList.toggle('hide', x !== v); S.view = v; window.scrollTo(0, 0); v === 'list' ? tg?.BackButton.hide() : tg?.BackButton.show() }
+tg?.BackButton.onClick(() => back())
+function back() { if (S.view === 'compose' && ed.getText().trim().length > 1 && !confirm('Discard this email?')) return; show('list'); load() }
+document.querySelectorAll('[data-back]').forEach(b => b.onclick = back)
+function tabs() { $('tabs').innerHTML = FOLDERS.map(([k, l]) => `<button class="tab ${S.folder === k ? 'on' : ''}" data-f="${k}" data-testid="mail-tab-${k}">${l}</button>`).join(''); $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => { S.folder = b.dataset.f; S.page = 0; tabs(); load() }) }
+async function boot() {
+  try {
+    const d = await api('/boxes'); S.boxes = d.boxes
+    if (!S.boxes.length) { $('rows').innerHTML = '<div class="empty" data-testid="mail-no-boxes">No mailbox yet. Go back to the bot and tap 📧 Business email.</div>'; $('composeBtn').classList.add('hide'); return }
+    S.box = S.boxes[0]
+    if (S.boxes.length > 1) { $('boxSel').classList.remove('hide'); $('boxSel').innerHTML = S.boxes.map(b => `<option value="${b.domain}">${esc(b.local)}@${esc(b.domain)}</option>`).join(''); $('boxSel').onchange = () => { S.box = S.boxes.find(b => b.domain === $('boxSel').value); S.page = 0; load() } }
+    tabs(); await load()
+    const m = new URLSearchParams(location.search).get('m'); if (m) openMsg(m)
+  } catch (e) { $('rows').innerHTML = `<div class="empty">${esc(e.message)}</div>` }
+}
+async function load(append) {
+  $('boxTitle').textContent = `${S.box.local}@${S.box.domain}`
+  $('composeBtn').classList.toggle('hide', S.box.admin || S.box.status !== 'ready')
+  if (S.box.status === 'verifying') { $('rows').innerHTML = '<div class="empty" data-testid="mail-setting-up">⏳ Your mailbox is being set up. This usually takes 5–30 minutes.</div>'; return }
+  const d = await api(`/messages?box=${encodeURIComponent(S.box.domain)}&folder=${S.folder}&page=${S.page}&q=${encodeURIComponent($('q').value.trim())}`).catch(e => ({ error: e.message, messages: [] }))
+  if (d.paused) { $('rows').innerHTML = `<div class="empty" data-testid="mail-paused">⏸ This mailbox is paused. Top up $20 in your wallet in the bot to unlock it — new emails are kept for you.</div>`; return }
+  const html = d.messages.map(m => `<div class="row ${m.read ? '' : 'unread'}" data-id="${m.id}" data-testid="mail-row-${m.id}"><div class="av">${esc((S.folder === 'sent' ? (m.to[0] || '?') : name(m.from))[0] || '?').toUpperCase()}</div><div class="mn"><div class="l1"><span class="fr">${esc(S.folder === 'sent' ? 'To: ' + m.to.join(', ') : name(m.from))}</span><span class="tm">${m.starred ? '⭐ ' : ''}${m.attachments.length ? '📎 ' : ''}${when(m.createdAt)}</span></div><div class="sj">${esc(m.subject)}</div><div class="sn">${esc(m.snippet)}</div></div></div>`).join('')
+  $('rows').innerHTML = (append ? $('rows').innerHTML : '') + (html || (append ? '' : `<div class="empty" data-testid="mail-empty">${d.error ? esc(d.error) : 'Nothing here yet.'}</div>`))
+  $('more').classList.toggle('hide', !d.more)
+  $('rows').querySelectorAll('.row').forEach(r => r.onclick = () => openMsg(r.dataset.id))
+}
+$('moreBtn').onclick = () => { S.page++; load(true) }
+let qt; $('q').oninput = () => { clearTimeout(qt); qt = setTimeout(() => { S.page = 0; load() }, 350) }
+async function openMsg(id) {
+  try {
+    const d = await api('/messages/' + id); const m = S.msg = d.message
+    show('read'); $('rSubj').textContent = m.subject
+    $('rMeta').innerHTML = `<b>${esc(name(m.from))}</b> &lt;${esc(addr(m.from))}&gt;<br>To: ${esc(m.to.join(', '))}${m.cc?.length ? '<br>Cc: ' + esc(m.cc.join(', ')) : ''}<br>${new Date(m.createdAt).toLocaleString()}`
+    $('rAtt').innerHTML = m.attachments.map((a, i) => `<button class="att" data-i="${i}" data-testid="mail-attachment-${i}">📎 ${esc(a.filename)}</button>`).join('')
+    $('rAtt').querySelectorAll('button').forEach(b => b.onclick = async () => { try { const r = await api(`/messages/${m.id}/attachments/${b.dataset.i}`); r.url ? (tg?.openLink ? tg.openLink(r.url) : window.open(r.url)) : toast('Not available') } catch (e) { toast(e.message) } })
+    const body = m.html || `<pre style="white-space:pre-wrap;font:15px/1.5 sans-serif">${esc(m.text)}</pre>`
+    const f = $('rBody'); f.srcdoc = `<base target="_blank"><meta name="viewport" content="width=device-width"><style>body{margin:12px;font:15px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;color:#111;word-wrap:break-word}img{max-width:100%;height:auto}table{max-width:100%}</style>${body}`
+    f.onload = () => { try { f.style.height = (f.contentDocument.body.scrollHeight + 30) + 'px'; f.contentDocument.querySelectorAll('a[href]').forEach(a => a.onclick = (e) => { e.preventDefault(); tg?.openLink ? tg.openLink(a.href) : window.open(a.href) }) } catch (_) {} }
+    $('starBtn').textContent = m.starred ? '⭐' : '☆'
+    $('rThread').innerHTML = d.thread.length ? `<div class="thr meta">Conversation (${d.thread.length + 1})</div>` + d.thread.map(t => `<div class="thr" data-id="${t.id}">${t.folder === 'sent' ? '📤 You' : '📥 ' + esc(name(t.from))} · ${when(t.createdAt)} — ${esc(t.snippet)}</div>`).join('') : ''
+    $('rThread').querySelectorAll('[data-id]').forEach(r => r.onclick = () => openMsg(r.dataset.id))
+    $('rActs').classList.toggle('hide', S.box.admin)
+  } catch (e) { toast(e.message) }
+}
+$('starBtn').onclick = async () => { const s = !S.msg.starred; await api('/messages/' + S.msg.id, { method: 'POST', body: { starred: s } }); S.msg.starred = s; $('starBtn').textContent = s ? '⭐' : '☆' }
+$('delBtn').onclick = async () => { await api('/messages/' + S.msg.id, { method: 'POST', body: { folder: S.msg.folder === 'trash' ? 'inbox' : 'trash' } }); toast(S.msg.folder === 'trash' ? 'Moved back to Inbox' : 'Moved to Trash'); show('list'); load() }
+function compose({ to = '', cc = '', subject = '', quote = '', replyTo = null } = {}) {
+  show('compose'); S.att = []; S.replyTo = replyTo; renderAtt()
+  $('cFrom').value = S.box.local; $('cDom').textContent = '@' + S.box.domain
+  $('cTo').value = to; $('cCc').value = cc; $('cBcc').value = ''; $('cSubj').value = subject
+  $('ccRow').classList.toggle('hide', !cc); $('bccRow').classList.add('hide')
+  ed.setContents([]); if (quote) ed.clipboard.dangerouslyPasteHTML(0, '<p><br></p>' + quote)
+  setTimeout(() => (to ? ed.focus() : $('cTo').focus()), 50)
+}
+const quoteOf = (m) => `<p><br></p><p>On ${new Date(m.createdAt).toLocaleString()}, ${esc(m.from)} wrote:</p><blockquote>${m.html || esc(m.text)}</blockquote>`
+const re = (s, p) => (new RegExp('^' + p + ':', 'i').test(s) ? s : `${p}: ${s}`)
+$('composeBtn').onclick = () => compose()
+$('replyBtn').onclick = () => compose({ to: addr(S.msg.from), subject: re(S.msg.subject, 'Re'), quote: quoteOf(S.msg), replyTo: S.msg.id })
+$('replyAllBtn').onclick = () => { const me = new RegExp('@' + S.box.domain.replace(/\./g, '\\.') + '$', 'i'); const others = [...S.msg.to, ...(S.msg.cc || [])].map(addr).filter(a => !me.test(a)); compose({ to: addr(S.msg.from), cc: others.join(', '), subject: re(S.msg.subject, 'Re'), quote: quoteOf(S.msg), replyTo: S.msg.id }) }
+$('fwdBtn').onclick = () => compose({ subject: re(S.msg.subject, 'Fwd'), quote: `<p>---------- Forwarded message ----------<br>From: ${esc(S.msg.from)}<br>Subject: ${esc(S.msg.subject)}</p>${S.msg.html || esc(S.msg.text)}` })
+$('ccBtn').onclick = () => { $('ccRow').classList.remove('hide'); $('bccRow').classList.remove('hide') }
+$('attBtn').onclick = () => $('file').click()
+$('file').onchange = async () => { for (const f of $('file').files) { if (f.size > 15e6) { toast(`${f.name} is too large`); continue } const b64 = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(',')[1]); fr.readAsDataURL(f) }); S.att.push({ filename: f.name, content: b64, size: f.size }) } $('file').value = ''; renderAtt() }
+function renderAtt() { $('cAtt').innerHTML = S.att.map((a, i) => `<span class="att" data-testid="mail-compose-attachment-${i}">📎 ${esc(a.filename)} <button class="ib" data-i="${i}" style="padding:2px 6px">✕</button></span>`).join(''); $('cAtt').querySelectorAll('button').forEach(b => b.onclick = () => { S.att.splice(Number(b.dataset.i), 1); renderAtt() }) }
+$('sendBtn').onclick = async () => {
+  const b = $('sendBtn'); if (b.disabled) return
+  if (!$('cTo').value.trim()) return toast('Add a recipient')
+  b.disabled = true; b.textContent = 'Sending…'
+  try { await api('/send', { method: 'POST', body: { box: S.box.domain, fromLocal: $('cFrom').value.trim(), to: $('cTo').value, cc: $('cCc').value, bcc: $('cBcc').value, subject: $('cSubj').value, html: ed.root.innerHTML, attachments: S.att.map(({ filename, content }) => ({ filename, content })), replyTo: S.replyTo } }); tg?.HapticFeedback?.notificationOccurred('success'); toast('✅ Sent'); ed.setContents([]); show('list'); S.folder = 'sent'; tabs(); load() }
+  catch (e) { toast(e.message) } finally { b.disabled = false; b.textContent = 'Send' }
+}
+$('setBtn').onclick = () => { if (!S.box) return; show('settings'); $('sName').value = S.box.fromName || ''; sig.setContents([]); if (S.box.signature) sig.clipboard.dangerouslyPasteHTML(0, S.box.signature); $('sInfo').innerHTML = S.box.admin ? 'Receive-only admin mailbox.' : `💵 $20/month from your wallet${S.box.nextChargeAt ? ' · next charge ' + new Date(S.box.nextChargeAt).toLocaleDateString() : ''}${S.box.expiresAt ? '<br>🌐 Domain expires ' + new Date(S.box.expiresAt).toLocaleDateString() + ' (no auto-renew)' : ''}<br>Any address @${esc(S.box.domain)} reaches this inbox.` }
+$('saveSet').onclick = async () => { try { const signature = sig.getText().trim() ? sig.root.innerHTML : ''; await api('/boxes/' + S.box.domain, { method: 'POST', body: { signature, fromName: $('sName').value.trim() } }); Object.assign(S.box, { signature, fromName: $('sName').value.trim() }); toast('Saved'); show('list') } catch (e) { toast(e.message) } }
+ed = new Quill('#editor', { theme: 'snow', placeholder: 'Write your email…', modules: { toolbar: TOOLBAR } })
+sig = new Quill('#sig', { theme: 'snow', placeholder: 'e.g. Jane Doe — Swiftpay', modules: { toolbar: [['bold', 'italic', 'underline'], [{ color: [] }], ['link', 'image']] } })
+boot()
+</script>
+</body>
+</html>

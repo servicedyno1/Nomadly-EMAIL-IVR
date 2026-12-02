@@ -152,6 +152,7 @@ const user = {
 
  // Sub Menu 2: domainNames
  buyDomainName: '🛒🌐 डोमेन नाम खरीदें',
+ businessEmail: '📧 बिज़नेस ईमेल',
  viewDomainNames: '📂 मेरे डोमेन नाम',
  dnsManagement: '🔧 DNS प्रबंधन',
 

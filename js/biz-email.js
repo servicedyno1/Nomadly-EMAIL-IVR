@@ -24,7 +24,7 @@ const usd = (n) => `$${Number(n).toFixed(2)}`
 
 // Cheapest available domains from the admin's word; `tld` limits them to one ending (null = any cheap ending).
 // A typed full domain (swiftpay.com) is checked first.
-async function suggest(word, tld = null, exact = null) {
+async function suggest(word, tld = null, exact = null, sell = false) {
   const ds = require('./domain-service')
   const found = []
   const ends = tld ? [tld] : TLDS
@@ -32,7 +32,7 @@ async function suggest(word, tld = null, exact = null) {
   // Registrars refuse bursts (HTTP 500), so 4 checks at a time; `originalPrice` is our registrar cost.
   for (let i = 0; i < names.length && found.length < SHOW * 2; i += 4) {
     const rs = await Promise.all(names.slice(i, i + 4).map(d => ds.checkDomainPrice(d, S.db).then(r => ({ domain: d, ...r })).catch(() => null)))
-    for (const r of rs) { const cost = Number(r?.originalPrice || r?.price); if (r?.available && cost > 0) found.push({ domain: r.domain, price: cost, registrar: r.registrar }) }
+    for (const r of rs) { const cost = Number(sell ? r?.price : (r?.originalPrice || r?.price)); if (r?.available && cost > 0) found.push({ domain: r.domain, price: cost, registrar: r.registrar }) }
   }
   const top = found.sort((a, b) => a.price - b.price).slice(0, SHOW)
   const mine = exact && found.find(f => f.domain === exact)
@@ -42,9 +42,9 @@ async function suggest(word, tld = null, exact = null) {
 const fqdn = (name, domain) => (!name || name === '@' || name === domain ? domain : name.endsWith(`.${domain}`) ? name : `${name}.${domain}`)
 
 // Resend receiving-only domain + its DNS records in the Cloudflare zone, then ask Resend to verify.
-async function setupReceiving(domain, zoneId) {
+async function setupReceiving(domain, zoneId, sending = false) {
   const cf = require('./cf-service')
-  const d = await resend('post', '/domains', { name: domain, capabilities: { sending: 'disabled', receiving: 'enabled' } })
+  const d = await resend('post', '/domains', { name: domain, capabilities: { sending: sending ? 'enabled' : 'disabled', receiving: 'enabled' } })
   for (const r of d.records || []) {
     const res = await cf.createDNSRecord(zoneId, r.type, fqdn(r.name, domain), r.value, 300, false, r.priority != null ? Number(r.priority) : undefined).catch(e => ({ success: false, errors: [{ message: e.message }] }))
     if (res?.success === false) log(`DNS ${r.type} ${r.name} for ${domain}: ${JSON.stringify(res.errors || res).slice(0, 200)}`)
@@ -93,7 +93,7 @@ async function handle({ chatId, message, action, setAction, label }) {
     await say('📧 <b>New business email</b>\n\nType the main address name (the part before @), or tap one:', kb(['hi', 'hello', 'support', 'info', CANCEL]))
     return true
   }
-  if (message === '/bizemails') return say(await listText()).then(() => true)
+  if (message === '/bizemails') return say(await listText(), { parse_mode: 'HTML', ...(await listKb()) }).then(() => true)
   if (!String(action || '').startsWith('bizEmail:')) return false
   if (message === CANCEL || /^(cancel|back)$/i.test(message)) { await setAction('none'); await drafts().updateOne({ _id: String(chatId) }, { $set: { options: [], pick: null, doneAt: new Date() } }); await say('Cancelled.', { reply_markup: { remove_keyboard: true } }); return true }
   const d = await drafts().findOne({ _id: String(chatId) })
@@ -141,27 +141,142 @@ async function handle({ chatId, message, action, setAction, label }) {
 async function listText() {
   const l = await col().find({}).sort({ createdAt: -1 }).limit(30).toArray()
   if (!l.length) return 'No business email domains yet. Tap 📧 Create business email.'
-  const st = { ready: '✅ live', verifying: '⏳ setting up', email_failed: '⚠️ email setup failed', expired: '⌛ expired' }
-  return `📧 <b>Business email domains</b>\n\n${l.map(x => `• <b>${x.local}@${x._id}</b> — ${st[x.status] || x.status} · bought ${x.createdAt.toISOString().slice(0, 10)} · expires ${new Date(x.createdAt.getTime() + 365 * 864e5).toISOString().slice(0, 10)}`).join('\n')}\n\nAny address @ these domains comes to this chat.`
+  const st = { ready: '✅ live', verifying: '⏳ setting up', email_failed: '⚠️ email setup failed', expired: '⌛ expired', paused: '⏸ paused (unpaid)', stopped: '🛑 off' }
+  return `📧 <b>Business email domains</b>\n\n${l.map(x => `• <b>${x.local}@${x._id}</b>${x.kind === 'customer' ? ` (customer ${x.chatId})` : ''} — ${st[x.status] || x.status} · bought ${x.createdAt.toISOString().slice(0, 10)} · expires ${new Date(x.createdAt.getTime() + 365 * 864e5).toISOString().slice(0, 10)}`).join('\n')}\n\nAny address @ your own domains comes to this chat.`
+}
+
+const ON = ['ready', 'verifying', 'paused', 'email_failed']
+// One row per active domain: 🔍 check setup · 🛑 turn email off (frees its Resend slot).
+async function listKb() {
+  const l = await col().find({ status: { $in: ON } }).sort({ createdAt: -1 }).limit(30).toArray()
+  const rows = l.filter(x => x._id.length <= 56).map(x => [{ text: `🔍 Check ${x._id}`, callback_data: `bem:c:${x._id}` }, { text: '🛑 Turn off', callback_data: `bem:x:${x._id}` }])
+  return rows.length ? { reply_markup: { inline_keyboard: rows } } : {}
+}
+
+const doh = (name, type) => axios.get('https://dns.google/resolve', { params: { name, type }, timeout: 10000 }).then(r => r.data).catch(() => null)
+// Walks the setup steps in order and says which one the domain is waiting on.
+async function checkText(x) {
+  const mark = (ok) => (ok === null ? '❔' : ok ? '✅' : '⏳')
+  const ns = await doh(x._id, 'NS'), mx = await doh(x._id, 'MX')
+  const published = ns ? ns.Status === 0 : null
+  const mxOk = mx ? (mx.Answer || []).some(a => /receive\.forge\.rmta\.net\.?$/i.test(a.data)) : null
+  let d = null
+  if (x.resendId) d = await resend('get', `/domains/${x.resendId}`).catch(e => (e.response?.status === 404 ? { gone: true } : null))
+  const recs = d?.records || []
+  const rxRec = recs.find(r => r.record === 'Receiving')
+  const verified = d?.status === 'verified' || rxRec?.status === 'verified'
+  const lines = [
+    `✅ Domain bought · ${x.createdAt.toISOString().slice(0, 16).replace('T', ' ')} UTC`,
+    `${mark(published)} Registry has published it${published === false ? ' — not yet; the internet still says the domain doesn\'t exist' : ''}`,
+    `${mark(mxOk)} Email (MX) record visible worldwide${mxOk === false && published ? ' — not yet; check the MX record in Cloudflare' : ''}`,
+    !x.resendId ? '⚠️ Not added to Resend — email setup failed' + (x.error ? `: ${esc(x.error)}` : '')
+      : d?.gone ? '⚠️ Missing from Resend (removed) — turn it off here to tidy up'
+        : `${mark(d ? verified : null)} Resend verified it${d && !verified ? ` — status: ${esc(d.status)}${recs.length ? ` (${recs.map(r => `${r.record} ${r.status}`).join(', ')})` : ''}` : ''}`,
+  ]
+  const next = !x.resendId || d?.gone ? 'Needs attention.' : verified ? '🎉 Live — any address @' + x._id + ' is received.' : published === false ? 'Waiting on the domain registry (can take a few hours). Nothing to do.' : mxOk === false ? 'Waiting for the DNS record to spread.' : 'Waiting for Resend to confirm — I just asked it to check again.'
+  if (x.resendId && !d?.gone && !verified) {
+    await resend('post', `/domains/${x.resendId}/verify`).catch(() => {})
+    await col().updateOne({ _id: x._id }, { $set: { verifyAskedAt: new Date() } })
+  }
+  if (verified && x.status === 'verifying') await col().updateOne({ _id: x._id }, { $set: { status: 'ready', readyAt: new Date() } })
+  return `🔍 <b>${esc(x.local)}@${esc(x._id)}</b>\n\n${lines.join('\n')}\n\n${next}`
+}
+
+// Removes the domain from Resend (frees the slot) and marks it off; a customer mailbox owner is told.
+async function turnOff(x) {
+  if (x.resendId) await resend('delete', `/domains/${x.resendId}`).catch(e => { if (e.response?.status !== 404) throw e })
+  await col().updateOne({ _id: x._id }, { $set: { status: 'stopped', stoppedAt: new Date(), stoppedBy: 'admin' } })
+  if (x.kind === 'customer') S.bot.sendMessage(x.chatId, `🛑 Email for ${x.local}@${x._id} has been turned off. New emails are no longer received. Contact support if you have questions.`).catch(() => {})
+}
+
+async function onCallback(q) {
+  const data = q?.data || ''
+  if (!data.startsWith('bem:')) return
+  const ack = (text) => S.bot.answerCallbackQuery(q.id, text ? { text } : undefined).catch(() => {})
+  if (String(q.from?.id) !== String(S.admin)) return ack('⛔ Admin only.')
+  const [, op, ...rest] = data.split(':'), domain = rest.join(':')
+  const x = await col().findOne({ _id: domain })
+  if (!x) return ack('Domain not found')
+  const say = (t, o = {}) => S.bot.sendMessage(S.admin, t, { parse_mode: 'HTML', ...o })
+  if (op === 'c') { await ack('Checking…'); return say(await checkText(x).catch(e => `⚠️ Check failed: ${esc(e.message)}`)) }
+  if (!ON.includes(x.status)) return ack('Already off')
+  if (op === 'x') {
+    await ack()
+    return say(`🛑 Turn off email for <b>${esc(x.local)}@${esc(x._id)}</b>?\n\nIt's removed from Resend (frees a slot) and emails to @${esc(x._id)} stop arriving. The domain itself stays registered.${x.kind === 'customer' ? `\n\n⚠️ This is customer ${esc(x.chatId)}'s paid mailbox — they'll be told; no automatic refund.` : ''}`,
+      { reply_markup: { inline_keyboard: [[{ text: '✅ Yes, turn off', callback_data: `bem:y:${x._id}` }, { text: '❌ Keep', callback_data: `bem:n:${x._id}` }]] } })
+  }
+  if (op === 'n') return ack('Kept')
+  if (op === 'y') {
+    await ack('Turning off…')
+    try { await turnOff(x) } catch (e) { return say(`⚠️ Couldn't remove ${esc(x._id)} from Resend: ${esc(e.response?.data?.message || e.message)}`) }
+    const slots = await resend('get', '/domains').then(r => (r.data || []).length).catch(() => null)
+    return say(`✅ Email for <b>${esc(x._id)}</b> is off.${slots != null ? ` Resend now uses ${slots} of 10 domain slots.` : ''}`)
+  }
 }
 
 // Every 5 min: tell the admin when Resend has verified a new domain (give up after 48 h).
 async function tick() {
   for (const x of await col().find({ status: 'verifying', resendId: { $ne: null } }).toArray()) {
+    const to = x.kind === 'customer' ? x.chatId : S.admin
     const d = await resend('get', `/domains/${x.resendId}`).catch(() => null)
     const rx = d?.capabilities?.receiving, ok = d?.status === 'verified' || (d?.records || []).some(r => r.record === 'Receiving' && r.status === 'verified')
-    if (ok) { await col().updateOne({ _id: x._id }, { $set: { status: 'ready', readyAt: new Date() } }); S.bot.sendMessage(S.admin, `✅ <b>${x.local}@${x._id}</b> is live (${rx || 'receiving'}). Any email to anything@${x._id} now arrives here.`, { parse_mode: 'HTML' }).catch(() => {}) }
-    else if (Date.now() - x.createdAt.getTime() > 48 * 3600e3) { await col().updateOne({ _id: x._id }, { $set: { status: 'email_failed', error: 'not verified in 48 h' } }); S.bot.sendMessage(S.admin, `⚠️ Email for ${x._id} wasn't verified by Resend within 48 h. Check its DNS records in Cloudflare.`).catch(() => {}) }
+    if (ok) { await col().updateOne({ _id: x._id }, { $set: { status: 'ready', readyAt: new Date() } }); S.bot.sendMessage(to, `✅ <b>${x.local}@${x._id}</b> is live. Any email to anything@${x._id} now arrives here${x.kind === 'customer' ? ' — open 📬 Inbox to read and reply.' : '.'}`, { parse_mode: 'HTML', ...(x.kind === 'customer' ? require('./biz-mail').openBtn() : {}) }).catch(() => {}) }
+    else if (Date.now() - x.createdAt.getTime() > 48 * 3600e3) { await col().updateOne({ _id: x._id }, { $set: { status: 'email_failed', error: 'not verified in 48 h' } }); S.bot.sendMessage(S.admin, `⚠️ Email for ${x._id}${x.kind === 'customer' ? ` (customer ${x.chatId})` : ''} wasn't verified by Resend within 48 h. Check its DNS records in Cloudflare.`).catch(() => {}) }
+    else if (!x.slowNotified && Date.now() - x.createdAt.getTime() > 3600e3) { await col().updateOne({ _id: x._id }, { $set: { slowNotified: true } }); S.bot.sendMessage(to, `⏳ ${x._id} is still being set up — the domain registry hasn't published it yet. This can take a few hours; I'll message you as soon as ${x.local}@${x._id} is live.`).catch(() => {}) }
     else if (Date.now() - (x.verifyAskedAt?.getTime?.() || 0) > 30 * 60e3) { await resend('post', `/domains/${x.resendId}/verify`).catch(() => {}); await col().updateOne({ _id: x._id }, { $set: { verifyAskedAt: new Date() } }) }
   }
 }
 
-// Inbound email (Resend webhook) for one of these domains → admin chat, attachments as files.
+const ENT = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", zwnj: '', zwj: '', mdash: '—', ndash: '–', hellip: '…', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', copy: '©', reg: '®', trade: '™', bull: '•' }
+const decode = (t) => String(t).replace(/&(#x[0-9a-f]+|#\d+|[a-z0-9]+);/gi, (m, e) => (e[0] === '#' ? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : ENT[e.toLowerCase()] ?? m))
+const LINK = /^https?:\/\//i
+// Email HTML → tidy Telegram HTML: paragraphs and lists kept, layout tables flattened, links stay clickable.
+function readable(html, text) {
+  const links = []
+  if (!html) return { body: esc(String(text || '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()), links }
+  let h = String(html).replace(/<!--[\s\S]*?-->/g, '').replace(/<(head|style|script|title)[\s\S]*?<\/\1>/gi, '')
+  h = h.replace(/<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (m, href, inner) => {
+    const url = decode(href).trim(), label = decode(inner.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim()
+    if (!LINK.test(url)) return label
+    links.push({ url, label })
+    return `\u0001${links.length - 1}\u0002`
+  })
+  h = h.replace(/<li\b[^>]*>/gi, '\n• ').replace(/<(br|hr)\b[^>]*>/gi, '\n').replace(/<\/(p|div|tr|h[1-6]|li|table|ul|ol|blockquote|section)>/gi, '\n').replace(/<\/t[dh]>/gi, ' ')
+  const plain = decode(h.replace(/<[^>]+>/g, '')).split('\n').map(l => l.replace(/[ \t\u00a0]+/g, ' ').trim()).filter((l, k, a) => l || (a[k - 1] && a[k - 1].trim())).join('\n').replace(/\n{3,}/g, '\n\n').trim()
+    .replace(/^(\d{1,2}|[•·\-–])\n+(?=\S)/gm, '$1 ').replace(/\n+[·|]\n+/g, ' · ')
+  const body = esc(plain).replace(/\u0001(\d+)\u0002/g, (m, n) => { const l = links[n]; return `<a href="${esc(l.url)}">${esc(l.label || l.url.replace(LINK, '').split(/[/?#]/)[0])}</a>` })
+  return { body, links }
+}
+// The first few distinct links become buttons (verify / activate / login…).
+const buttons = (links) => {
+  const seen = new Set(), rows = []
+  for (const l of links) {
+    if (seen.has(l.url) || /unsubscribe|preferences|privacy|facebook|twitter|linkedin|instagram/i.test(l.url + l.label)) continue
+    seen.add(l.url)
+    const label = (l.label || l.url.replace(LINK, '').split(/[?#]/)[0]).slice(0, 40)
+    rows.push([{ text: `🔗 ${label}`, url: l.url }])
+    if (rows.length === 3) break
+  }
+  return rows
+}
+
+// Inbound email (Resend webhook) for one of these domains → admin chat: tidy text, clickable links, link buttons, full email as a file.
 async function forward(doc, attachments = []) {
   const doms = (doc.to || []).map(a => String(a).toLowerCase().match(/@([^>\s]+)/)?.[1]).filter(Boolean)
-  if (!doms.length || !(await col().findOne({ _id: { $in: doms } }))) return
-  const body = String(doc.text || String(doc.html || '').replace(/<[^>]+>/g, ' ')).replace(/\n{3,}/g, '\n\n').trim().slice(0, 3200)
-  await S.bot.sendMessage(S.admin, `📨 <b>New email</b>\nFrom: ${esc(doc.from)}\nTo: ${esc((doc.to || []).join(', '))}\nSubject: <b>${esc(doc.subject)}</b>\n\n${esc(body) || '<i>(no text)</i>'}`, { parse_mode: 'HTML', disable_web_page_preview: true })
+  const box = doms.length ? await col().findOne({ _id: { $in: doms } }) : null
+  if (!box) return
+  const mail = require('./biz-mail')
+  const saved = await mail.store(box, doc, attachments).catch(e => log(`store: ${e.message}`))
+  if (box.kind === 'customer') return mail.notify(box, saved || doc)
+  const { body, links } = readable(doc.html, doc.text)
+  const head = `📨 <b>${esc(doc.subject || '(no subject)')}</b>\nFrom: ${esc(doc.from)}\nTo: ${esc((doc.to || []).join(', '))}\n━━━━━━━━━━━━\n\n`
+  const room = 4000 - head.length
+  let text = body || '<i>(no text)</i>'
+  if (text.length > room) text = `${text.slice(0, room - 40).replace(/<[^>]*$/, '').replace(/<a [^>]*>[^<]*$/, '')}…\n\n<i>(cut — full email attached)</i>`
+  const rows = buttons(links)
+  await S.bot.sendMessage(S.admin, head + text, { parse_mode: 'HTML', disable_web_page_preview: true, ...(rows.length ? { reply_markup: { inline_keyboard: rows } } : {}) })
+    .catch(() => S.bot.sendMessage(S.admin, `📨 ${doc.subject || '(no subject)'}\nFrom: ${doc.from}\n\n${String(doc.text || '').slice(0, 3500)}`, rows.length ? { reply_markup: { inline_keyboard: rows } } : {}))
+  if (doc.html) await S.bot.sendDocument(S.admin, Buffer.from(String(doc.html)), { caption: '📄 Full email — open to see it exactly as sent' }, { filename: 'email.html', contentType: 'text/html' }).catch(e => log(`html doc: ${e.message}`))
   for (const a of attachments.slice(0, 10)) {
     if (a.download_url) await S.bot.sendDocument(S.admin, a.download_url, { caption: `📎 ${a.filename || 'attachment'}` }).catch(() => S.bot.sendMessage(S.admin, `📎 ${a.filename || 'attachment'} (couldn't attach — open the email in Resend)`).catch(() => {}))
   }
@@ -170,8 +285,9 @@ async function forward(doc, attachments = []) {
 function init({ db, bot, adminChatId }) {
   Object.assign(S, { db, bot, admin: adminChatId })
   col().createIndex({ status: 1 }).catch(() => {})
+  bot?.on?.('callback_query', (q) => onCallback(q).catch(e => log(`callback: ${e.message}`)))
   require('./cloudivr-web/inbound-email').setForward((doc, att) => forward(doc, att).catch(e => log(`forward: ${e.message}`)))
   require('./active-slot').singletonInterval('biz-email-verify', () => tick().catch(e => log(`tick: ${e.message}`)), 5 * 60000)
 }
 
-module.exports = { init, handle, suggest, forward, tick, listText, variants, TLDS }
+module.exports = { init, handle, suggest, forward, tick, listText, listKb, checkText, onCallback, turnOff, variants, TLDS, readable, setupReceiving, resend, kb, esc, usd, CANCEL, ANY, TLD_BTNS, LOCAL_RE, WORD_RE, TLD_RE, col }

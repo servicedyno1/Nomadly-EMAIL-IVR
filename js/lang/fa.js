@@ -153,6 +153,7 @@ smsDownloadApp: '📲 دانلود اپلیکیشن',
 
  // Sub Menu 2: domainNames
  buyDomainName: '🛒🌐 خرید دامنه',
+ businessEmail: '📧 ایمیل تجاری',
  viewDomainNames: '📂 دامنه‌های من',
  dnsManagement: '🔧 مدیریت DNS',
 

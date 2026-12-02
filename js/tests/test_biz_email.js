@@ -54,8 +54,12 @@ const ok = (n, c, x = '') => { if (!c) fail++; console.log(`${c ? '✅' : '❌'}
   const n = out.length
   await B.forward({ from: 'Bob <bob@x.com>', to: [`anything@${dom}`], subject: 'Hi <there>', text: 'Hello admin' }, [{ filename: 'a.pdf', download_url: 'https://x/a.pdf' }])
   ok('any address @domain forwarded with attachment', out.length === n + 1 && /Hi &lt;there&gt;/.test(out[n].t) && /Hello admin/.test(out[n].t) && docs.length === 1)
+  await B.forward({ from: 'Spenza <support@spenza.com>', to: [`info@${dom}`], subject: 'Welcome', html: '<style>p{}</style><table><tr><td><p>Verify your email.</p><a href="https://web.spenza.com/activate?token=1&amp;e=2"><span>Activate account</span></a></td></tr></table>' })
+  const m = out[out.length - 1]
+  ok('HTML email: clickable link + button + full email file', m.t.includes('<a href="https://web.spenza.com/activate?token=1&amp;e=2">Activate account</a>') && m.o.reply_markup.inline_keyboard[0][0].url === 'https://web.spenza.com/activate?token=1&e=2' && !m.t.includes('p{}') && docs.length === 2, m.t.slice(-160))
+  const n2 = out.length
   await B.forward({ from: 'x', to: ['someone@cloudivr.net'], subject: 's', text: 't' })
-  ok('other domains are not forwarded', out.length === n + 1)
+  ok('other domains are not forwarded', out.length === n2)
   ok('/bizemails lists it', /hello@/.test(await B.listText()) && /live/.test(await B.listText()))
   await db.dropDatabase(); await cl.close()
   console.log(fail ? `${fail} failed` : 'all passed'); process.exit(fail ? 1 : 0)

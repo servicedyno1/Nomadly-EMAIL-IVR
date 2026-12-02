@@ -153,6 +153,7 @@ const user = {
 
  // Sub Menu 2: domainNames
  buyDomainName: '🛒🌐 Acheter des noms de domaine',
+ businessEmail: '📧 E-mail professionnel',
  viewDomainNames: '📂 Mes noms de domaine',
  dnsManagement: '🔧 Gestion DNS',
 

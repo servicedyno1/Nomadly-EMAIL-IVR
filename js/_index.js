@@ -5038,6 +5038,13 @@ const loadData = async () => {
   }
 
   if (TELEGRAM_ADMIN_CHAT_ID) require('./biz-email').init({ db, bot, adminChatId: TELEGRAM_ADMIN_CHAT_ID })
+  require('./biz-mail').init({
+    db, bot, adminChatId: TELEGRAM_ADMIN_CHAT_ID, selfUrl: SELF_URL,
+    deduct: (chatId, amt, meta) => smartWalletDeduct(walletOf, isNaN(chatId) ? chatId : Number(chatId), amt, meta),
+    refund: (chatId, amt) => atomicIncrement(walletOf, isNaN(chatId) ? chatId : Number(chatId), 'usdIn', amt),
+    ownDomains: (chatId) => getPurchasedDomains(isNaN(chatId) ? chatId : Number(chatId)).then(l => l.map(d => String(d).toLowerCase())),
+    onBought: (chatId, domain) => set(domainsOf, isNaN(chatId) ? chatId : Number(chatId), domain.replaceAll('.', '@'), true),
+  })
   // Initialize CNAM Service
   if (process.env.PHONE_SERVICE_ON === 'true') {
     initCnamService({ cnamCache })
@@ -12906,9 +12913,9 @@ Enter new value:`), bc)
         userConversion.trackBrowse(chatId, 'domains', info?.userLanguage || 'en')
         const proof = userConversion.getSocialProof('domains', info?.userLanguage || 'en')
         const msg = t.select + (proof ? `\n\n${proof}` : '')
-        return send(chatId, msg, trans('k.of', [user.buyDomainName, user.viewDomainNames, user.dnsManagement]))
+        return send(chatId, msg, trans('k.of', [user.buyDomainName, user.businessEmail, user.viewDomainNames, user.dnsManagement]))
       }
-      send(chatId, t.select, trans('k.of', [user.buyDomainName, user.viewDomainNames, user.dnsManagement]))
+      send(chatId, t.select, trans('k.of', [user.buyDomainName, user.businessEmail, user.viewDomainNames, user.dnsManagement]))
     },
 
     // cPanel Plans SubMenu
@@ -16708,6 +16715,9 @@ All verified numbers generated during sourcing.`))
     return send(chatId, greeting, trans('o'))
   }
   //
+  if (message === user.businessEmail || message === '/email' || String(action || '').startsWith('bizMail:')) {
+    if (await require('./biz-mail').handleUser({ chatId, message, action, label: user.businessEmail, setAction: (v) => set(state, chatId, 'action', v) })) return
+  }
   if (isAdmin(chatId) && (message === admin.bizEmail || /^\/bizemails?$/.test(message || '') || String(action || '').startsWith('bizEmail:'))) {
     if (await require('./biz-email').handle({ chatId, message, action, label: admin.bizEmail, setAction: (v) => set(state, chatId, 'action', v) })) return
   }
@@ -40767,6 +40777,7 @@ require('./routes/admin.js').install(app, {
   },
 })
 
+app.use('/mail', require('./biz-mail').router())
 // ── cPanel Panel Routes ──
 const { createCpanelRoutes } = require('./cpanel-routes')
 app.use('/panel', createCpanelRoutes(() => cpanelAccounts, { notifyAdmin, getDb: () => db }))

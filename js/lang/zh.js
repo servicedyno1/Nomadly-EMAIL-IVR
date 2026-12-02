@@ -152,6 +152,7 @@ const user = {
 
  // Sub Menu 2: domainNames
  buyDomainName: '🛒🌐 购买域名',
+ businessEmail: '📧 企业邮箱',
  viewDomainNames: '📂 我的域名',
  dnsManagement: '🔧 DNS 管理',
 
