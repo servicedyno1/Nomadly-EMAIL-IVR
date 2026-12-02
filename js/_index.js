@@ -586,6 +586,15 @@ const {
   walletDepositMinFor,
 } = require('./config.js')
 const { user: configUser } = require('./config.js')
+// Canada leads (Buy Leads menu): province → area code → carrier → amount, verified Canadian mobiles via the country flow.
+const CA_LEADS_BTN = { en: '🇨🇦 Canada Leads', fr: '🇨🇦 Leads Canada', zh: '🇨🇦 加拿大线索', hi: '🇨🇦 कनाडा लीड्स', fa: '🇨🇦 لیدهای کانادا' }
+const CA_LEADS_NOTE = {
+  en: '🇨🇦 <b>Canada leads</b> — verified, active Canadian mobile numbers (Bell, TELUS, Rogers, Fido, Freedom). Owner names aren\'t included for Canada.\n\nPick a province:',
+  fr: '🇨🇦 <b>Leads Canada</b> — numéros mobiles canadiens vérifiés et actifs (Bell, TELUS, Rogers, Fido, Freedom). Les noms des titulaires ne sont pas inclus pour le Canada.\n\nChoisissez une province :',
+  zh: '🇨🇦 <b>加拿大线索</b> — 经验证的有效加拿大手机号码（Bell、TELUS、Rogers、Fido、Freedom）。加拿大号码不含机主姓名。\n\n请选择省份：',
+  hi: '🇨🇦 <b>कनाडा लीड्स</b> — सत्यापित, सक्रिय कनाडाई मोबाइल नंबर (Bell, TELUS, Rogers, Fido, Freedom)। कनाडा के लिए मालिक के नाम शामिल नहीं हैं।\n\nप्रांत चुनें:',
+  fa: '🇨🇦 <b>لیدهای کانادا</b> — شماره‌های موبایل فعال و تأییدشدهٔ کانادا (Bell، TELUS، Rogers، Fido، Freedom). نام مالک برای کانادا ارائه نمی‌شود.\n\nیک استان انتخاب کنید:',
+}
 const { computeDepositCreditUsd } = require('./crypto-credit.js')
 const createShortBitly = require('./bitly.js')
 const { getBitlyClicks, isBitlyUrl } = require('./bitly.js')
@@ -12644,6 +12653,7 @@ Enter new value:`), bc)
           rows.push([targetLeadsTargets[i]])
         }
       }
+      rows.unshift([CA_LEADS_BTN[info?.userLanguage] || CA_LEADS_BTN.en])
       rows.push([trans('t.leadRequestTarget'), validateBtn])
       send(chatId, trans('t.ld_2'), k.of(rows))
       await set(state, chatId, 'action', a.targetSelectTarget)
@@ -36538,8 +36548,15 @@ Select a category:`), k.of(catBtns))
     const validateBtn = trans('phoneNumberLeads')[1] || '✅📲 Validate PhoneLeads'
     if (message === validateBtn) return goto.validatorSelectCountry()
     if (message === (trans('t.leadRequestTarget'))) return goto.customLeadRequestName()
+    if (Object.values(CA_LEADS_BTN).includes(message)) {
+      for (const k2 of ['targetName', 'targetCity', 'targetAreaCodes']) await saveInfo(k2, null)
+      await saveInfo('country', 'Canada'); await saveInfo('smsVoice', 'SMS'); await saveInfo('cnam', false); await saveInfo('leadsCanada', true)
+      send(chatId, CA_LEADS_NOTE[info?.userLanguage] || CA_LEADS_NOTE.en, { parse_mode: 'HTML' })
+      return goto.buyLeadsSelectArea()
+    }
     if (!targetLeadsTargets.includes(message)) return send(chatId, t.what)
     await saveInfo('targetName', message)
+    await saveInfo('leadsCanada', false)
     await saveInfo('country', 'USA')
     return goto.targetSelectCity()
   }
@@ -36655,7 +36672,7 @@ Select a category:`), k.of(catBtns))
     return goto.buyLeadsSelectAreaCode()
   }
   if (action === a.buyLeadsSelectArea) {
-    if (isBackPress(message)) return goto.buyLeadsSelectSmsVoice()
+    if (isBackPress(message)) return info?.leadsCanada ? goto.targetSelectTarget() : goto.buyLeadsSelectSmsVoice()
     if (!buyLeadsSelectArea(info?.country).includes(message)) return send(chatId, t.what)
     await saveInfo('area', message)
     saveInfo('cameFrom', a.buyLeadsSelectArea)
