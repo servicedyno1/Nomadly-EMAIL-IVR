@@ -900,9 +900,17 @@ async function runUserWalletMonitor() {
       log(`[UserWalletMonitor] Warning: Could not load real deposits — skipping welcome-only filter: ${e.message}`)
     }
 
+    // Customers who just spent on a purchase get no reminder for an hour (the next scan picks them up).
+    let justBought = new Set()
+    try {
+      const txnCol = (typeof db === 'object' && db.collection) ? db.collection('transactions') : null
+      if (txnCol) justBought = new Set(await txnCol.distinct('chatId', { createdAt: { $gt: new Date(Date.now() - 3600000) }, amount: { $gte: 1 }, type: { $not: /topup|refund|credit|bonus|reward/i } }).then(l => l.map(String)))
+    } catch (e) { log(`[UserWalletMonitor] Warning: recent purchases not loaded: ${e.message}`) }
+
     for (const wallet of allWallets) {
       const chatId = String(wallet._id) // Ensure string for consistency
       scanned++
+      if (justBought.has(chatId)) continue
 
       try {
         // ⚠️ FIX: Skip group chats (negative chatIds)

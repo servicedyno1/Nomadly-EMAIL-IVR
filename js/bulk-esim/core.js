@@ -63,7 +63,7 @@ const noCountryCode = (t) => !/^\s*(\+|00)/.test(String(t)) && String(t).replace
 // headers), credit and forecast; `low` = balance under the floor → its lines sit out until it is topped up.
 async function cfg() {
   const c = { ...DEFAULTS, ...((await C('bsConfig').findOne({ _id: 'settings' }))?.values || {}) }, docs = await C('bsAccounts').find({}).toArray()
-  c.accounts = P.accounts().map(a => { const d = docs.find(x => x._id === a.id) || {}; return { id: a.id, n: a.n, perMin: Math.max(1, ((c.platformPerMinAuto && d.perMin) || c.platformPerMin) - (c.rateMargin || 0)), limitPerMin: (c.platformPerMinAuto && d.perMin) || c.platformPerMin, low: !!d.low, orderBlockedBal: d.orderBlockedBal ?? null, credit: d.credit ?? null, forecast: d.forecast || null, status: d.status || 'active' } }).filter(a => a.status !== 'disabled')
+  c.accounts = P.accounts().map(a => { const d = docs.find(x => x._id === a.id) || {}; return { id: a.id, n: a.n, perMin: Math.max(1, ((c.platformPerMinAuto && d.perMin) || c.platformPerMin) - (c.rateMargin || 0)), limitPerMin: (c.platformPerMinAuto && d.perMin) || c.platformPerMin, low: !!d.low, orderBlockedBal: d.orderBlockedBal ?? null, credit: d.credit ?? null, forecast: d.forecast || null, suspended: !!d.suspended, status: d.status || 'active' } }).filter(a => a.status !== 'disabled')
   c.priceLink = c.pricePlain // one price for any content
   S.rateMargin = c.rateMargin || 0 // header pacing stops this many sends before Spenza's own limit
   return c
@@ -74,7 +74,7 @@ const acctIds = (c) => c.accounts.map(a => a.id)
 const ratePerMin = (c) => c.accounts.reduce((a, x) => a + x.perMin, 0) || c.platformPerMin
 const setAccount = (id, set) => { const ins = { addedAt: new Date(), n: Number(String(id).replace(/\D/g, '')) || 1, status: 'active' }; for (const k of Object.keys(set)) delete ins[k]; return C('bsAccounts').updateOne({ _id: id }, { $set: { ...set, updatedAt: new Date() }, $setOnInsert: ins }, { upsert: true }) }
 const roleTag = (e) => (e.role === 'tester' ? ' (tester line — customer test buttons are hidden until its new number passes the delivery check)' : e.role === 'monitor' ? ' (monitor line)' : '')
-const acctLabel = (id) => `account #${String(id).replace(/\D/g, '') || 1}`
+const acctLabel = (id) => `BulkSMS account #${String(id).replace(/\D/g, '') || 1}`
 const dayKey = (t, c) => new Date(new Date(t).getTime() - (c.resetHourUtc || 0) * HOUR).toISOString().slice(0, 10)
 const nextReset = (c) => { const d = new Date(Date.now() - c.resetHourUtc * HOUR); d.setUTCHours(0, 0, 0, 0); return new Date(d.getTime() + DAY + c.resetHourUtc * HOUR) }
 const audit = (action, d = {}) => C('bsAudit').insertOne({ action, ...d, at: new Date() }).catch(() => {})
@@ -153,12 +153,26 @@ async function forecast(c, bal, account) {
   return { credit: bal, committed, available, daily: Math.round(daily * 100) / 100, runway: daily > 0 ? Math.round((available / daily) * 10) / 10 : null, renewals, lineCost: cost, at: new Date() }
 }
 const once = async (key) => (await C('bsConfig').updateOne({ _id: key }, { $setOnInsert: { at: new Date() } }, { upsert: true })).upsertedCount > 0
+const isSuspended = (err) => /SUSPEND/i.test(`${err.code || ''} ${err.message || ''}`)
+// One clear alert when Spenza suspends a BulkSMS account: which account, what stops, and that eSIM sales (a separate Spenza account) are not affected.
+async function accountSuspended(a, c, err) {
+  if (!a.suspended) await setAccount(a.id, { suspended: true, suspendedAt: new Date() })
+  if (!(await once(`suspended:${a.id}:${today()}`))) return // first alert, then at most one reminder a day
+  const lines = (await C('bsEsims').find({ account: a.id, status: { $nin: GONE } }, { projection: { _id: 1 } }).toArray()).length
+  const others = c.accounts.filter(x => x.id !== a.id && !x.suspended).length
+  const sales = process.env.SPENZA_API_KEY && process.env.SPENZA_API_KEY !== P.accounts().find(x => x.id === a.id)?.key
+  alert(`🚫 <b>Spenza ${acctLabel(a.id)} is SUSPENDED</b> by Spenza ("${esc(err.message)}").\n• Affected: BulkSMS only — ${lines} line(s) on this account can't send, renew or be replaced.\n• ${others ? `Still sending: ${others} other BulkSMS account(s).` : 'No other BulkSMS account is active — BulkSMS sending is stopped.'}\n• ${sales ? 'Not affected: Texting Number and USA eSIM sales (separate Spenza account).' : 'Texting Number / USA eSIM sales use the same Spenza keys — check them too.'}\nFix: contact Spenza support about this account (API key ending …${String(P.accounts().find(x => x.id === a.id)?.key || '').slice(-4)}). Its lines rejoin the pool on their own once Spenza lifts it.`)
+  incident('account_suspended', { account: a.id, error: err.message })
+}
 // Every account's balance → per-account forecast + `low` flag (its lines sit out), a combined forecast in state, and the global
 // pause only when every account is under the floor.
 async function creditWatch() {
   const c = await cfg(), sum = { credit: 0, committed: 0, available: 0, daily: 0, renewals: 0, lineCost: 0 }; let seen = 0, lows = 0, lowNotes = [], toppedUp = false
   for (const a of c.accounts) {
-    let bal; try { bal = await P.credit(a.id) } catch (err) { if (await once(`creditfail:${a.id}:${new Date().toISOString().slice(0, 13)}`)) alert(`⚠️ Could not read the Spenza ${acctLabel(a.id)} balance: ${esc(err.message)}${err.status ? ` [HTTP ${err.status}]` : ''}. Credit checks for it are paused until it answers.`); continue }
+    let bal; try { bal = await P.credit(a.id) } catch (err) {
+      if (isSuspended(err)) { await accountSuspended(a, c, err); continue }
+      if (await once(`creditfail:${a.id}:${new Date().toISOString().slice(0, 13)}`)) alert(`⚠️ Could not read the Spenza ${acctLabel(a.id)} balance: ${esc(err.message)}${err.status ? ` [HTTP ${err.status}]` : ''}. Credit checks for it are paused until it answers.`); continue }
+    if (a.suspended) { await setAccount(a.id, { suspended: false, suspendedAt: null }); alert(`✅ Spenza ${acctLabel(a.id)} is active again (Spenza lifted the suspension) — its lines are back in the pool. Balance $${bal}.`) }
     const f = await forecast(c, bal, a.id), low = c.minCredit > 0 ? bal < c.minCredit : bal <= 0; seen++
     for (const k of ['credit', 'committed', 'available', 'daily', 'renewals']) sum[k] += f[k]; sum.lineCost = Math.max(sum.lineCost, f.lineCost)
     await setAccount(a.id, { credit: bal, creditAt: new Date(), forecast: f, low })
@@ -1807,7 +1821,7 @@ async function overview() {
   const [esims, st, c, bookings, todayRows, used] = await Promise.all([C('bsEsims').find({}, { projection: { history: 0 } }).sort({ _id: 1 }).toArray(), state(), cfg(), C('bsBookings').aggregate([{ $group: { _id: { s: '$status', t: '$type' }, n: { $sum: 1 }, usd: { $sum: '$price' } } }]).toArray(), C('bsMessages').aggregate([{ $match: { direction: 'out', createdAt: { $gte: new Date(d) } } }, { $group: { _id: '$status', n: { $sum: 1 } } }]).toArray(), C('bsEsimDaily').find({ day: d }).toArray()])
   const by = (s) => esims.filter(e => s.includes(e.status)).length, cap = await capacity(d, c), tomorrow = await capacity(new Date(Date.now() + DAY).toISOString().slice(0, 10), c)
   const list = esims.map(e => ({ ...e, today: used.find(u => u.esimId === e._id)?.n || 0, cap: lineCap(c, lineAge(e.activationDate || e.createdAt, d)) }))
-  const accounts = c.accounts.map(a => ({ id: a.id, n: a.n, perMin: a.perMin, lines: esims.filter(e => (e.account || firstAccount(c)) === a.id && !AUX.includes(e.role) && !GONE.includes(e.status)).length, maxLines: acctMaxLines(c, a), ceiling: acctCeiling(d, c, a), credit: a.credit, available: a.forecast?.available ?? null, low: a.low }))
+  const accounts = c.accounts.map(a => ({ id: a.id, n: a.n, perMin: a.perMin, lines: esims.filter(e => (e.account || firstAccount(c)) === a.id && !AUX.includes(e.role) && !GONE.includes(e.status)).length, maxLines: acctMaxLines(c, a), ceiling: acctCeiling(d, c, a), credit: a.credit, available: a.forecast?.available ?? null, low: a.low, suspended: a.suspended }))
   return { paused: st.reasons || [], notes: st.notes || {}, credit: st.credit ?? null, forecast: st.forecast || null, accounts, esims: { total: esims.length, active: by(USABLE), available: by(['available']), allocated: by(['allocated']), testing: by(['testing']), pending: by(['pending', 'purchasing', 'provisioning', 'activating']), failed: by(['failed']), suspended: by(['suspended']), replaced: by(['replaced']), expired: by(['expired']), list }, capacity: { perHour: cap.perHour, perDay: cap.perDay, lines: cap.lines, tomorrow: tomorrow.perDay, unmet: await unmetDemand(), maxLines: maxLines(c) }, bookings, today: Object.fromEntries(todayRows.map(x => [x._id, x.n])), config: c }
 }
 // Per-line history (age, daily volumes, replies, STOPs, suspensions) — the raw data for tuning caps / a warm-up later.
