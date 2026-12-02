@@ -72,9 +72,10 @@ export default function Dashboard() {
   const { data: hosted } = useApi(fresh ? '/hosted-sms' : null);
   const textingOnly = fresh && hosted?.items?.some(x => !['rejected', 'cancelled'].includes(x.status));
   const live = (nums?.numbers || []).some(n => n.status === 'active');
+  const firstName = account?.name?.split(' ')[0] || (account?.email ? account.email.split('@')[0].split(/[._+-]/)[0].replace(/^\w/, c => c.toUpperCase()) : '') || 'there';
   return (
     <div data-testid="dashboard-page">
-      <PageHeader label="Home" title={`Hi ${account?.name?.split(' ')[0] || 'there'}`} sub={textingOnly ? 'Your texting numbers and the latest texts from your customers.' : fresh ? 'Four short steps and your business line is answering calls.' : 'What happened today, and the one thing to do next.'} testid="dashboard-header">
+      <PageHeader label="Home" title={`Hi ${firstName}`} sub={textingOnly ? 'Your texting numbers and the latest texts from your customers.' : fresh ? 'Four short steps and your business line is answering calls.' : 'What happened today, and the one thing to do next.'} testid="dashboard-header">
         {s && !fresh && <Link to={cp('/app/buy')} className="civr-btn civr-btn-primary" data-testid="dashboard-buy-number-button"><PlusCircle className="w-4 h-4" />Get a number</Link>}
         {textingOnly && <Link to={cp('/app/texting?add=1')} className="civr-btn civr-btn-primary" data-testid="dashboard-add-texting-button">Add a number</Link>}
       </PageHeader>

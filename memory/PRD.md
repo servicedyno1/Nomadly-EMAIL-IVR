@@ -967,4 +967,4 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Formatted +1 numbers, labeled card actions, and "Overview" renamed to "Home" for the dashboard.
 - Upgrade prompt when a line uses 80% of its minutes; opt-in daily activity email at 18:00 UTC (Settings → Email).
 - Bulk eSIM low-credit alert no longer says "new bookings are on hold" (when the forecast is short, it says renewals are at risk).
-- Backlog: format international numbers, make the Telegram funnel count chatId||anon, fall back to the email name in the "Hi there" greeting, add fr/es copy for the daily email, and tidy the Settings section highlight.
+- 2026-12-02 follow-up: UK/NL/BR number formatting, Telegram funnel counts chatId||anon (matches Insights), greeting falls back to email name, even Today tiles, Settings section highlight uses scroll position. Backlog: daily email fr/es copy.

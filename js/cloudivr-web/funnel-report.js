@@ -8,7 +8,7 @@ const DAY = 864e5
 async function counts(db, from, to) {
   const at = (f) => ({ [f]: { $gte: from, $lt: to } })
   const web = (rows, k = 'chatId') => rows.filter(r => isWebChatId(r[k]))
-  const ev = (name) => db.collection('webEvents').distinct('anon', { name, ...at('at') }).then(l => l.filter(Boolean).length).catch(() => 0)
+  const ev = (name) => db.collection('webEvents').aggregate([{ $match: { name, ...at('at') } }, { $group: { _id: { $ifNull: ['$chatId', '$anon'] } } }, { $match: { _id: { $ne: null } } }, { $count: 'n' }]).toArray().then(r => r[0]?.n || 0).catch(() => 0)
   const [signups, trials, deposits, topups, orders, failed, buyViews, checkouts, buyPaid] = await Promise.all([
     db.collection('webAccounts').countDocuments(at('createdAt')),
     db.collection('webQuickCalls').countDocuments({ trial: true, ...at('at') }),

@@ -201,11 +201,19 @@ function useActiveSection() {
   const [active, setActive] = useState('account');
   const pinned = useRef(0);
   useEffect(() => {
-    const els = Array.from(document.querySelectorAll('[data-section]'));
-    if (!els.length || typeof IntersectionObserver === 'undefined') return undefined;
-    const io = new IntersectionObserver((entries) => { if (Date.now() < pinned.current) return; const hit = entries.filter(e => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]; if (hit) setActive(hit.target.dataset.section); }, { rootMargin: '-20% 0px -60% 0px' });
-    els.forEach(el => io.observe(el));
-    return () => io.disconnect();
+    // The section whose heading most recently passed 30% down the screen is the one being read.
+    const onScroll = () => {
+      if (Date.now() < pinned.current) return;
+      const els = Array.from(document.querySelectorAll('[data-section]'));
+      if (!els.length) return;
+      const atEnd = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+      const line = window.innerHeight * 0.3;
+      const cur = atEnd ? els[els.length - 1] : els.filter(el => el.getBoundingClientRect().top <= line).pop() || els[0];
+      setActive(cur.dataset.section);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
   }, []);
   const pick = (id) => { pinned.current = Date.now() + 1200; setActive(id); };
   return [active, pick];

@@ -117,8 +117,19 @@ export async function downloadFile(path, name) {
 export const playUrl = (u) => { const f = String(u || '').split('/assets/user-audio/')[1]; return f ? `${API_ROOT}/api/assets/user-audio/${f}${f.includes('?') ? '&' : '?'}v=2` : u; };
 // Cents normally; 3 decimals only for small sub-cent prices like $0.015.
 export const money = (n) => { const v = Math.round(Number(n || 0) * 1000) / 1000; return `$${Math.abs(v) < 1 && Math.abs(v * 100 - Math.round(v * 100)) > 1e-6 ? v.toFixed(3) : v.toFixed(2)}`; };
-// '+13341112222' → '+1 (334) 111-2222'; anything else (masked, other countries) is returned as is.
-export const fmtPhone = (p) => { const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(String(p || '')); return m ? `+1 (${m[1]}) ${m[2]}-${m[3]}` : p; };
+// Display format for E.164 numbers: '+13341112222' → '+1 (334) 111-2222', '+447860089499' → '+44 7860 089499'.
+// Masked numbers and countries without a rule are returned as is.
+const PHONE_RULES = [
+  [/^\+1(\d{3})(\d{3})(\d{4})$/, '+1 ($1) $2-$3'],
+  [/^\+44(20)(\d{4})(\d{4})$/, '+44 $1 $2 $3'],
+  [/^\+44(\d{4})(\d{6})$/, '+44 $1 $2'],
+  [/^\+31(6)(\d{4})(\d{4})$/, '+31 $1 $2 $3'],
+  [/^\+31(\d{3})(\d{4})(\d{4})$/, '+31 $1 $2 $3'],
+  [/^\+31(\d{2})(\d{3})(\d{4})$/, '+31 $1 $2 $3'],
+  [/^\+55(\d{2})(\d{5})(\d{4})$/, '+55 $1 $2-$3'],
+  [/^\+55(\d{2})(\d{4})(\d{4})$/, '+55 $1 $2-$3'],
+];
+export const fmtPhone = (p) => { const s = String(p || ''); const r = PHONE_RULES.find(([re]) => re.test(s)); return r ? s.replace(r[0], r[1]) : p; };
 export const usd = (n) => (Number.isInteger(Number(n)) ? `$${Number(n)}` : money(n));
 export const startPrice = (c) => (c?.plans?.length ? usd(Math.min(...c.plans.map(p => p.price))) : null);
 const locale = () => (typeof document !== 'undefined' && document.documentElement.lang) || undefined;
