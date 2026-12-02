@@ -153,6 +153,7 @@ async function tick() {
     const rx = d?.capabilities?.receiving, ok = d?.status === 'verified' || (d?.records || []).some(r => r.record === 'Receiving' && r.status === 'verified')
     if (ok) { await col().updateOne({ _id: x._id }, { $set: { status: 'ready', readyAt: new Date() } }); S.bot.sendMessage(to, `✅ <b>${x.local}@${x._id}</b> is live. Any email to anything@${x._id} now arrives here${x.kind === 'customer' ? ' — open 📬 Inbox to read and reply.' : '.'}`, { parse_mode: 'HTML', ...(x.kind === 'customer' ? require('./biz-mail').openBtn() : {}) }).catch(() => {}) }
     else if (Date.now() - x.createdAt.getTime() > 48 * 3600e3) { await col().updateOne({ _id: x._id }, { $set: { status: 'email_failed', error: 'not verified in 48 h' } }); S.bot.sendMessage(S.admin, `⚠️ Email for ${x._id}${x.kind === 'customer' ? ` (customer ${x.chatId})` : ''} wasn't verified by Resend within 48 h. Check its DNS records in Cloudflare.`).catch(() => {}) }
+    else if (!x.slowNotified && Date.now() - x.createdAt.getTime() > 3600e3) { await col().updateOne({ _id: x._id }, { $set: { slowNotified: true } }); S.bot.sendMessage(to, `⏳ ${x._id} is still being set up — the domain registry hasn't published it yet. This can take a few hours; I'll message you as soon as ${x.local}@${x._id} is live.`).catch(() => {}) }
     else if (Date.now() - (x.verifyAskedAt?.getTime?.() || 0) > 30 * 60e3) { await resend('post', `/domains/${x.resendId}/verify`).catch(() => {}); await col().updateOne({ _id: x._id }, { $set: { verifyAskedAt: new Date() } }) }
   }
 }
