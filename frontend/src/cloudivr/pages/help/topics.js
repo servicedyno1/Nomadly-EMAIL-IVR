@@ -2,7 +2,7 @@
 
 // [path test, page key, readable name]
 const PAGES = [
-  [/\/app\/?$/, 'overview', 'Overview'],
+  [/\/app\/?$/, 'overview', 'Home'],
   [/\/app\/numbers\/[^/]+/, 'number', 'Number details'],
   [/\/app\/numbers\/?$/, 'numbers', 'My numbers'],
   [/\/app\/sip/, 'sip', 'SIP & softphones'],
@@ -53,7 +53,7 @@ export const GROUPS = [
 
 // Readable names of the topic keys, for the "For this page" heading.
 export const TOPIC_NAMES = {
-  overview: 'Overview', number: 'Number details', numbers: 'My numbers', sip: 'SIP & softphones', buy: 'Get a number', verification: 'Verification',
+  overview: 'Home', number: 'Number details', numbers: 'My numbers', sip: 'SIP & softphones', buy: 'Get a number', verification: 'Verification',
   audio: 'Audio library', 'quick-call': 'Quick IVR call', 'text-call': 'Text calls', ai: 'AI conversations', campaigns: 'Campaigns', wallet: 'Wallet',
   inbox: 'Notifications', settings: 'Settings', forwarding: 'Forwarding', hours: 'Hours', keypad: 'Keypad menu', voicemail: 'Voicemail', billing: 'Billing',
   fax: 'Fax', browser: 'Browser ring', recording: 'Recording', ringgroup: 'Ring group', triggers: 'Text Triggers', logs: 'Logs',
@@ -105,7 +105,7 @@ export const ARTICLES = [
   { id: 'renewals', group: 'billing', topics: ['billing', 'wallet', 'number'], q: 'How do renewals work?', a: 'With auto-renew on, each number renews from your wallet on its renewal date, so keep enough balance. You can also renew early in the number’s Billing tab.', to: ['numbers', 'My numbers'] },
   { id: 'change-plan', group: 'billing', topics: ['billing', 'number'], q: 'How do I change my plan?', a: 'Open the number, then the Billing tab. Upgrading keeps your renewal date. Moving to a smaller plan happens right away, with no refund for the current month.', to: ['numbers', 'My numbers'] },
 
-  { id: 'private-mode', group: 'account', topics: ['overview', 'inbox', 'settings'], q: 'How do I hide numbers on screen?', a: 'Turn on Private mode with the eye button in the top bar (on phones: More → Private mode). Numbers and messages stay hidden until you turn it off.', to: ['', 'Go to Overview'] },
+  { id: 'private-mode', group: 'account', topics: ['overview', 'inbox', 'settings'], q: 'How do I hide numbers on screen?', a: 'Turn on Private mode with the eye button in the top bar (on phones: More → Private mode). Numbers and messages stay hidden until you turn it off.', to: ['', 'Go to Home'] },
   { id: 'webhooks', group: 'account', topics: ['settings'], q: 'How do I send call events to my CRM or Zapier?', a: 'Open Settings → Call events (webhooks & Zapier). Paste a URL that starts with https:// — for Zapier use “Webhooks by Zapier” → Catch Hook. Pick the events (call started, call ended, voicemail left, text received, AI summary ready), save and send a test event. Each event is signed so your server can check it came from us.', to: ['settings', 'Open Settings'] },
   { id: 'install-app', group: 'account', topics: ['settings', 'overview'], q: 'Can I install CloudIVR on my phone?', a: 'Yes. On Android (Chrome) open Settings → Install the app and tap Install. On iPhone, open CloudIVR in Safari, tap Share, then Add to Home Screen. It opens full screen like a normal app.', to: ['settings', 'Open Settings'] },
   { id: 'language', group: 'account', topics: ['settings'], q: 'How do I change the language?', a: 'Use the language menu in the top bar (on phones: More → Language) or Settings. Spoken keypad menus follow the app language.', to: ['settings', 'Open Settings'] },

@@ -68,7 +68,7 @@ export default function BuyNumber() {
     <div data-testid="buy-page" data-kind={kindId || ''}>
       <PageHeader label="Phone numbers" title="Get a number" sub="Say what it’s for, pick a plan and number, pay. Month to month." testid="buy-header" />
       {/* Always three steps: calls fold "plan" and "number" into one step so the count never jumps. */}
-      <Steps labels={['What it’s for', kindId === 'calls' ? 'Plan & number' : 'Pick a number', 'Pay']} current={!kind ? 1 : kindId === 'calls' ? (stage >= 4 ? 3 : 2) : stage} onBack={change} />
+      <Steps labels={['What it’s for', !kind || kindId === 'calls' ? 'Plan & number' : 'Pick a number', 'Pay']} current={!kind ? 1 : kindId === 'calls' ? (stage >= 4 ? 3 : 2) : stage} onBack={change} />
       {!kind ? <><div className="mb-6 civr-rise"><PlanSuggest dark onContinue={fromEmily} title="Not sure what you need? Tell Emily about your business" testid="buy-start-suggest" examples={START_EXAMPLES} /></div><KindPicker facts={facts} onPick={choose} /></> : <>
         <KindChosen kind={kind} onChange={change} />
         {kindId === 'calls' && <CallsBuy onStage={onStage} />}

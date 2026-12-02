@@ -5,12 +5,12 @@ import { AlertOctagon, Home, LifeBuoy, RotateCcw, WifiOff } from 'lucide-react';
 import { cp } from './paths';
 
 function CrashScreen({ error, onRetry, supportLink, inApp }) {
-  const home = <><Home className="w-4 h-4" />Go to Overview</>;
+  const home = <><Home className="w-4 h-4" />Go to Home</>;
   return (
     <div className={`civr-card p-8 max-w-xl ${inApp ? '' : 'mx-auto my-16'}`} role="alert" data-testid="crash-screen">
       <AlertOctagon className="w-8 h-8 text-[#fb7185] mb-4" />
       <div className="font-display text-2xl font-bold">This screen ran into a problem</div>
-      <p className="text-sm text-[#a1a1aa] mt-2 leading-relaxed">Nothing you already saved is lost. Try again, or go back to the Overview. If it keeps happening, message support and say what you clicked just before.</p>
+      <p className="text-sm text-[#a1a1aa] mt-2 leading-relaxed">Nothing you already saved is lost. Try again, or go back to Home. If it keeps happening, message support and say what you clicked just before.</p>
       <div className="mt-6 flex flex-wrap gap-2">
         <button type="button" className="civr-btn civr-btn-primary" onClick={onRetry} data-testid="crash-retry-button"><RotateCcw className="w-4 h-4" />Try again</button>
         {inApp ? <Link to={cp('/app')} className="civr-btn civr-btn-ghost" data-testid="crash-home-link">{home}</Link>

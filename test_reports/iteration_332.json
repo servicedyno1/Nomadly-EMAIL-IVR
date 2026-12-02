@@ -1,0 +1,41 @@
+{
+  "summary": "End-to-end test of the CloudIVR web UX audit as civr.uxtest, a new TEST_ sign-up and the admin account. Backend: 18 of 18 pytest checks pass (events whitelist, alerts-only bell count, daily email pref and preview, admin buyFunnel). Frontend at 1920x800 and 390x844: every requested behaviour checked works. Home order is next-step, Today, overview, your numbers, refer nudge, promo slot, More. Bell shows 'Alerts' with 26, the same as /dashboard unread; /notifications has unread 91 and alerts 26. The stat shows 'Active numbers 29 of 30'. The buy flow always has 3 steps, plan cards show 100/250/400/600 minutes and 'Choose X', there is no plan-suggest box and no 'Coming soon' card. A real dry-run purchase fired buy_viewed > plan_picked > search > number_picked > checkout_started > paid, and the rows are in webEvents. The mobile bottom nav is Home/Numbers/Call/Messages/More, with Wallet & billing inside More. Number cards show '+1 (334) 111-2222' and 'Copy'/'Add number'/'Turn features on/off'. The refer nudge copy put the right link on the clipboard, fired referral_copied, and close hides it. A new account sees the 4-step first-value card with answer and ring locked, and Daily activity is off by default; turning it on survived a reload. Page titles are 'Home · CloudIVR'. The Telegram text in bulk-esim/core.js no longer says 'on hold'. No breaking bugs; only minor issues below.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "funnel-report.js counts()", "issue": "Daily Telegram funnel counts distinct `anon` per event. Events sent without an anon id (non-browser callers, or storage blocked so anonId() returns null) are dropped. admin.js counts chatId || anon instead, so the Telegram report and the admin Insights can disagree."},
+      {"endpoint": "notify.js unreadCounts vs alertQuery", "issue": "alertQuery uses chatId: String(chatId), but unreadCounts/the list use the raw req.webChatId. This works today because the ids are stored as strings, but the two are inconsistent."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "BuyNumber Steps", "issue": "The step count stays at 3, but the step-2 label changes from 'Pick a number' (before a kind is chosen) to 'Plan & number' after choosing Calls. Small text jump.", "selector": "[data-testid=buy-step-2]", "priority": "LOW"},
+      {"component": "track() dedupe", "issue": "buy_viewed {kind:'start'} was saved twice 3 ms apart on one page open. page_view comes in between, so the 'same event twice in a row' dedupe misses it. Likely only in development (React.StrictMode double effects), but worth a per-name debounce.", "selector": "n/a", "priority": "LOW"},
+      {"component": "Numbers page", "issue": "Only numbers starting with +1 are formatted. International numbers show raw: +447860089499, +3197010278502, +557140427804.", "selector": "[data-testid^=number-card-][data-testid$=-phone]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Home (desktop + mobile)", "issues": ["'What's new' modal opens over Home on every first load for this account; it blocks Home until dismissed (not new, but it hides the new Home)", "Header says 'Hi there' for civr.uxtest because the account name is empty; could fall back to the email local part", "Mobile: next-step card + Today panel take about 1.5 screens before the stats; the 'Campaign updates' tile wraps to 2 lines, so the tiles are uneven heights"]},
+      {"screen": "Naming consistency", "issues": ["'Overview' is still used for Home in safety.js ('Go to Overview'), help/topics.js (route label 'Overview' for /app and the 'Go to Overview' link in the private-mode answer), and the landing HeroTabs tab 'Overview'"]},
+      {"screen": "Settings", "issues": ["The left section nav still highlights 'Account' while the page is scrolled to 'Notifications & integrations'"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_ux_audit_funnel_alerts.py", "/app/test_reports/pytest/pytest_iter332.xml"],
+  "action_items": [
+    "Optional: count events by chatId || anon in funnel-report.js to match admin insights",
+    "Optional: format international numbers on number cards (libphonenumber-style grouping)",
+    "Optional: replace the remaining 'Overview' labels (safety.js, help/topics.js, landing HeroTabs) with 'Home'",
+    "Optional: debounce track('buy_viewed') per kind so it is saved once per page open"
+  ],
+  "critical_code_review_comments": [
+    "NextStep upgrade rule: lines.find() picks the first line at 80% or more; if that line's next plan is unavailable, no other hot line is tried. Minor.",
+    "CallsBuy: 'paid' is skipped when the response has d.order (open order / pending flows), so those purchases never show as paid in the funnel unless the server sends 'paid' later.",
+    "EmailPrefs Toggle uses prefs[k] !== false, so a missing key shows as ON. The backend currently always returns daily:false via DEFAULTS, so this is safe for now but fragile."
+  ],
+  "updated_files": ["/app/backend/tests/test_ux_audit_funnel_alerts.py"],
+  "success_rate": {"backend": "100% (18/18)", "frontend": "100% of requested checks (minor polish items only)"},
+  "seed_data_creation": "Bought one dry-run Basic number +541152756792 on civr.uxtest through the UI, then released it with DELETE /numbers (record kept with status=released, plus phoneTransactions rows). Restored the wallet usdOut to 1501.72 (balance $174.63). The test webEvents (props.test=TEST_iter332) were deleted. The new sign-up qa.uxaudit1796171283@example.com (chatId 5000000000000173) and its prefs, events, notifications and wallet were deleted. The pytest run toggles civr.uxtest daily pref and restores it.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Login civr.uxtest@example.com / UxTest#2026 (dismiss cookie-allow-all, then the 'What's new' modal via the 'Got it' button). Number search defaulted to country AR in the buy flow. Admin login gives devCode in preview. Run pytest with -p no:xdist -o addopts=\"\" for -s output. The 80% upgrade prompt was not checked live: it would need usage data on a seeded number; only the code was reviewed. The admin Insights UI tab was not opened (API checked only)."
+}

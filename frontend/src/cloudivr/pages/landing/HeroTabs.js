@@ -4,7 +4,7 @@ import { useInView, reducedMotion } from './kit';
 
 // Real screens from the app (demo account), captured with scripts/capture_landing_shots.js.
 const TABS = [
-  ['dashboard', 'Overview', LayoutDashboard, 'overview', 'app', 'Your numbers, wallet and calls at a glance.'],
+  ['dashboard', 'Home', LayoutDashboard, 'overview', 'app', 'Your numbers, wallet and calls at a glance.'],
   ['ivr', 'Keypad menus', Workflow, 'ivr', 'app/numbers', 'Write a greeting, pick a voice and send each key where it belongs.'],
   ['campaigns', 'Campaigns', Megaphone, 'campaigns', 'app/campaigns', 'Call a whole list and watch every call ring, talk and finish.'],
   ['live', 'Live map', MapPinned, 'live', 'app/live', 'See where today’s calls are, state by state, as they happen.'],

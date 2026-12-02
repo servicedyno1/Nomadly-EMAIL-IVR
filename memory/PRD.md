@@ -958,3 +958,13 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 ## 2026-12-01 — SIP server config saved to GitHub
 - The live SIP server (188.166.34.29) had been edited in place. Copied the live kamailio.cfg (50b42dac) and Asterisk extensions.conf, pjsip.conf and ari.conf into `ops/sip-server/`. Keys stay as placeholders (__MY_IP__, __TANDEM_KEY__, __SIP_KEY__, __ARI_PASSWORD__). tls.cfg, sip_watchdog.py and voice-status-agent.py already matched.
 - Save to GitHub only saves this workspace. Files changed directly on servers must be copied back by hand.
+
+## 2026-12-02 — CloudIVR UX audit implemented
+- Buying steps tracked (buy_viewed, search, plan_picked, number_picked, checkout_started, paid, checkout_failed, upgrade_viewed, referral_copied); admin Insights shows a "Buying a number" step list; the daily Telegram funnel adds buy, Pay-pressed and paid counts.
+- Home: next step, Today panel, stats ("29 of 30" active), numbers, referral nudge, one promo slot, then a "Do more" section. New accounts get a 4-step first-value path.
+- Bell = Alerts only (offers and receipts no longer counted). Nav item renamed to Messages. Mobile tabs: Home/Numbers/Call/Messages/More.
+- Plan cards show included minutes and a Choose button; the buy flow always has 3 steps; the duplicate Ask Emily box and the card "coming soon" option in checkout are removed.
+- Formatted +1 numbers, labeled card actions, and "Overview" renamed to "Home" for the dashboard.
+- Upgrade prompt when a line uses 80% of its minutes; opt-in daily activity email at 18:00 UTC (Settings → Email).
+- Bulk eSIM low-credit alert no longer says "new bookings are on hold" (when the forecast is short, it says renewals are at risk).
+- Backlog: format international numbers, make the Telegram funnel count chatId||anon, fall back to the email name in the "Hi there" greeting, add fr/es copy for the daily email, and tidy the Settings section highlight.

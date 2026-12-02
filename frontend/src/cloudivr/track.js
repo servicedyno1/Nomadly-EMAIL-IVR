@@ -20,10 +20,10 @@ export const sourceOf = () => { try { return JSON.parse(localStorage.getItem(KEY
 
 const anonId = () => { try { let a = localStorage.getItem(ANON); if (!a) { a = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem(ANON, a); } return a; } catch { return null; } };
 
-let last = '';
+const recent = {};
 export function track(name, props = {}) {
-  const key = `${name}|${window.location.pathname}|${JSON.stringify(props)}`;
-  if (key === last) return; // same event twice in a row (React dev double-run, re-renders)
-  last = key;
+  const key = `${name}|${window.location.pathname}|${JSON.stringify(props)}`, now = Date.now();
+  if (now - (recent[key] || 0) < 1500) return; // same event again within 1.5s (React dev double-run, re-renders)
+  recent[key] = now;
   api('/events', { method: 'POST', body: { name, props, anon: anonId(), path: window.location.pathname } }).catch(() => {});
 }
