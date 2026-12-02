@@ -114,6 +114,11 @@ const alcazar = {
   Sprint: ['T-MOBILE', 'OMNIPOINT', 'METROPCS', 'SPRINT', 'AERIAL'],
   'Verizon Wireless': ['CELLCO', 'ONVOY'],
   'AT&T': ['CINGULAR'],
+  Bell: ['Bell'],
+  Telus: ['TELUS'],
+  Roger: ['Rogers', 'Fido'],
+  Fido: ['Fido', 'Rogers'],
+  Freedom: ['Freedom'],
 }
 
 // Note: these button labels must not mix with each other, other wise it may mess up bot

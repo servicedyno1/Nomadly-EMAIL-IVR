@@ -167,6 +167,7 @@ const carriersOf = {
     'Telus',
     'Roger',
     'Fido',
+    'Freedom',
   ],
 
   'New Zealand': [
