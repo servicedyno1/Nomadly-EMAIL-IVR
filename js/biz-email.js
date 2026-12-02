@@ -24,7 +24,7 @@ const usd = (n) => `$${Number(n).toFixed(2)}`
 
 // Cheapest available domains from the admin's word; `tld` limits them to one ending (null = any cheap ending).
 // A typed full domain (swiftpay.com) is checked first.
-async function suggest(word, tld = null, exact = null) {
+async function suggest(word, tld = null, exact = null, sell = false) {
   const ds = require('./domain-service')
   const found = []
   const ends = tld ? [tld] : TLDS
@@ -32,7 +32,7 @@ async function suggest(word, tld = null, exact = null) {
   // Registrars refuse bursts (HTTP 500), so 4 checks at a time; `originalPrice` is our registrar cost.
   for (let i = 0; i < names.length && found.length < SHOW * 2; i += 4) {
     const rs = await Promise.all(names.slice(i, i + 4).map(d => ds.checkDomainPrice(d, S.db).then(r => ({ domain: d, ...r })).catch(() => null)))
-    for (const r of rs) { const cost = Number(r?.originalPrice || r?.price); if (r?.available && cost > 0) found.push({ domain: r.domain, price: cost, registrar: r.registrar }) }
+    for (const r of rs) { const cost = Number(sell ? r?.price : (r?.originalPrice || r?.price)); if (r?.available && cost > 0) found.push({ domain: r.domain, price: cost, registrar: r.registrar }) }
   }
   const top = found.sort((a, b) => a.price - b.price).slice(0, SHOW)
   const mine = exact && found.find(f => f.domain === exact)
@@ -42,9 +42,9 @@ async function suggest(word, tld = null, exact = null) {
 const fqdn = (name, domain) => (!name || name === '@' || name === domain ? domain : name.endsWith(`.${domain}`) ? name : `${name}.${domain}`)
 
 // Resend receiving-only domain + its DNS records in the Cloudflare zone, then ask Resend to verify.
-async function setupReceiving(domain, zoneId) {
+async function setupReceiving(domain, zoneId, sending = false) {
   const cf = require('./cf-service')
-  const d = await resend('post', '/domains', { name: domain, capabilities: { sending: 'disabled', receiving: 'enabled' } })
+  const d = await resend('post', '/domains', { name: domain, capabilities: { sending: sending ? 'enabled' : 'disabled', receiving: 'enabled' } })
   for (const r of d.records || []) {
     const res = await cf.createDNSRecord(zoneId, r.type, fqdn(r.name, domain), r.value, 300, false, r.priority != null ? Number(r.priority) : undefined).catch(e => ({ success: false, errors: [{ message: e.message }] }))
     if (res?.success === false) log(`DNS ${r.type} ${r.name} for ${domain}: ${JSON.stringify(res.errors || res).slice(0, 200)}`)
@@ -148,10 +148,11 @@ async function listText() {
 // Every 5 min: tell the admin when Resend has verified a new domain (give up after 48 h).
 async function tick() {
   for (const x of await col().find({ status: 'verifying', resendId: { $ne: null } }).toArray()) {
+    const to = x.kind === 'customer' ? x.chatId : S.admin
     const d = await resend('get', `/domains/${x.resendId}`).catch(() => null)
     const rx = d?.capabilities?.receiving, ok = d?.status === 'verified' || (d?.records || []).some(r => r.record === 'Receiving' && r.status === 'verified')
-    if (ok) { await col().updateOne({ _id: x._id }, { $set: { status: 'ready', readyAt: new Date() } }); S.bot.sendMessage(S.admin, `✅ <b>${x.local}@${x._id}</b> is live (${rx || 'receiving'}). Any email to anything@${x._id} now arrives here.`, { parse_mode: 'HTML' }).catch(() => {}) }
-    else if (Date.now() - x.createdAt.getTime() > 48 * 3600e3) { await col().updateOne({ _id: x._id }, { $set: { status: 'email_failed', error: 'not verified in 48 h' } }); S.bot.sendMessage(S.admin, `⚠️ Email for ${x._id} wasn't verified by Resend within 48 h. Check its DNS records in Cloudflare.`).catch(() => {}) }
+    if (ok) { await col().updateOne({ _id: x._id }, { $set: { status: 'ready', readyAt: new Date() } }); S.bot.sendMessage(to, `✅ <b>${x.local}@${x._id}</b> is live. Any email to anything@${x._id} now arrives here${x.kind === 'customer' ? ' — open 📬 Inbox to read and reply.' : '.'}`, { parse_mode: 'HTML', ...(x.kind === 'customer' ? require('./biz-mail').openBtn() : {}) }).catch(() => {}) }
+    else if (Date.now() - x.createdAt.getTime() > 48 * 3600e3) { await col().updateOne({ _id: x._id }, { $set: { status: 'email_failed', error: 'not verified in 48 h' } }); S.bot.sendMessage(S.admin, `⚠️ Email for ${x._id}${x.kind === 'customer' ? ` (customer ${x.chatId})` : ''} wasn't verified by Resend within 48 h. Check its DNS records in Cloudflare.`).catch(() => {}) }
     else if (Date.now() - (x.verifyAskedAt?.getTime?.() || 0) > 30 * 60e3) { await resend('post', `/domains/${x.resendId}/verify`).catch(() => {}); await col().updateOne({ _id: x._id }, { $set: { verifyAskedAt: new Date() } }) }
   }
 }
@@ -192,7 +193,11 @@ const buttons = (links) => {
 // Inbound email (Resend webhook) for one of these domains → admin chat: tidy text, clickable links, link buttons, full email as a file.
 async function forward(doc, attachments = []) {
   const doms = (doc.to || []).map(a => String(a).toLowerCase().match(/@([^>\s]+)/)?.[1]).filter(Boolean)
-  if (!doms.length || !(await col().findOne({ _id: { $in: doms } }))) return
+  const box = doms.length ? await col().findOne({ _id: { $in: doms } }) : null
+  if (!box) return
+  const mail = require('./biz-mail')
+  const saved = await mail.store(box, doc, attachments).catch(e => log(`store: ${e.message}`))
+  if (box.kind === 'customer') return mail.notify(box, saved || doc)
   const { body, links } = readable(doc.html, doc.text)
   const head = `📨 <b>${esc(doc.subject || '(no subject)')}</b>\nFrom: ${esc(doc.from)}\nTo: ${esc((doc.to || []).join(', '))}\n━━━━━━━━━━━━\n\n`
   const room = 4000 - head.length
@@ -214,4 +219,4 @@ function init({ db, bot, adminChatId }) {
   require('./active-slot').singletonInterval('biz-email-verify', () => tick().catch(e => log(`tick: ${e.message}`)), 5 * 60000)
 }
 
-module.exports = { init, handle, suggest, forward, tick, listText, variants, TLDS, readable }
+module.exports = { init, handle, suggest, forward, tick, listText, variants, TLDS, readable, setupReceiving, resend, kb, esc, usd, CANCEL, ANY, TLD_BTNS, LOCAL_RE, WORD_RE, TLD_RE, col }
