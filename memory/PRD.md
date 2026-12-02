@@ -1005,3 +1005,6 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Cause: Buy Leads → targetSelectTarget lists US bank targets only; the country flow (USA/Canada/NZ/AU/UK, provinces → area codes → carriers) existed but nothing in the menu reached it.
 - Fix (_index.js): "🇨🇦 Canada Leads" first row of the Buy Leads keyboard (5 languages) → clears bank-target info, country=Canada, SMS, no names (CA_LEADS_NOTE) → buyLeadsSelectArea (provinces) → area code → carrier → amount → format → coupon → leads-pay. Back from provinces returns to Buy Leads. config.alcazar adds Bell/Telus/Roger/Fido/Freedom (Canadian carrier filters were missing → would have crashed on a specific carrier); "Freedom" carrier added. Price = RATE_LEAD ($40/1000).
 - Tests: js/tests/test_canada_leads_flow.js (13 via webhook) + live generation of 5 Bell Ontario mobiles.
+
+## 2026-12-02 — Upload validator names via EZCNAM
+- validatePhoneBulkFile.js: owner names now via cnam-service lookupCnam (EZCNAM first, 30-day cache incl. "no name"; MultiTEL/SignalWire only as fallback) instead of SignalWire direct (401). Names only for +1 numbers and only when requested. Validation stays Alcazar (+1) / NPL+Neutrino (others). Verified live: Canadian Bell mobile validated + named via EZCNAM.
