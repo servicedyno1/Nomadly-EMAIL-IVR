@@ -35,7 +35,7 @@ function KeysDemo() {
 const QR = '111o11 1o1o1o 11o111 o1o1oo 1o11o1 11o1o1'.replace(/ /g, '').split('');
 
 // The products as tiles, each with a small demo instead of a paragraph.
-export function Bento({ fax }) {
+export function Bento({ fax, bulkOn }) {
   return (
     <section id="features" className="lx-dark scroll-mt-16" data-testid="features-section">
       <div className="lx-glow" aria-hidden="true" /><div className="lx-grain" aria-hidden="true" />
@@ -61,10 +61,10 @@ export function Bento({ fax }) {
             action={<Link to={cp('/pricing#pricing-fax')} className={more} data-testid="feature-tile-fax-link">Fax numbers<ArrowRight className="w-4 h-4" aria-hidden="true" /></Link>}>
             <div className="lx-demo grid place-items-center"><div className="lx-page"><i /><i style={{ width: '60%' }} /><i /><i style={{ width: '45%' }} /><i /><i style={{ width: '70%' }} /></div></div>
           </Tile>
-          <Tile id="bulksms" span="lg:col-span-6" Icon={MessagesSquare} title={<>Bulk SMS <span className="ml-2 align-middle text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-400 text-slate-950" data-testid="feature-tile-bulksms-new">New</span></>} text="Text 500 to 20,000 USA & Canada mobiles from real mobile numbers — $0.10 a text. Test it free on your own phone first, then send now or schedule it. Also by API." delay={100}
+          {bulkOn && <Tile id="bulksms" span="lg:col-span-6" Icon={MessagesSquare} title={<>Bulk SMS <span className="ml-2 align-middle text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-400 text-slate-950" data-testid="feature-tile-bulksms-new">New</span></>} text="Text 500 to 20,000 USA & Canada mobiles from real mobile numbers — $0.10 a text. Test it free on your own phone first, then send now or schedule it. Also by API." delay={100}
             action={<Link to={cp('/app/bulk-sms')} className={more} data-testid="feature-tile-bulksms-link">Send your first campaign<ArrowRight className="w-4 h-4" aria-hidden="true" /></Link>}>
             <div className="lx-demo grid sm:grid-cols-3 gap-3 text-xs">{[['Numbers', '1,240 mobiles'], ['Test text', 'Arrived ✓'], ['Sending', '68%']].map(([l, v]) => <div key={l}><div className="text-slate-300">{l}</div><div className="font-semibold text-emerald-300 mt-1">{v}</div></div>)}</div>
-          </Tile>
+          </Tile>}
           <Reveal delay={120} className="lx-tile lg:col-span-6 sm:!flex-row sm:items-center gap-6" data-testid="feature-tile-esim">
             <div className="lx-qr shrink-0" aria-hidden="true">{QR.map((c, i) => <i key={i} className={c === 'o' ? 'o' : ''} />)}</div>
             <div className="flex-1"><div className="flex items-center gap-3"><Smartphone className="w-5 h-5 text-[#8ec0ff]" aria-hidden="true" /><h3 className="text-lg font-semibold text-white">USA eSIM</h3></div><p className="text-sm text-slate-300 mt-2 max-w-xl">A USA line on your own phone with unlimited data, calls and texts. Scan a QR code and it is installed.</p></div>

@@ -46,6 +46,7 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
   // /start always leaves BulkSMS for the main menu, whatever step the user is on.
   if (/^\/start\b/.test(String(message || '')) && action.startsWith('bse-')) { await go('none'); if (info) info.action = 'none'; return false }
   if (isHome(message) && !B.configured()) { await send(chatId, say('soon')); return true }
+  if ((isHome(message) || action.startsWith('bse-') || allLabels('one').includes(message)) && await B.closed()) { if (action.startsWith('bse-')) await go('none'); await send(chatId, say('closed')); return true }
   if (isHome(message)) {
     const from = msg?.from || {}
     await B.customer(brand(), chatId, { username: from.username, firstName: from.first_name, lastName: from.last_name }); await go('bse-home')
@@ -466,7 +467,7 @@ async function paidFromWallet(chatId, info, price) {
   return { ok: true, text: r.validating ? t(lang, 'val_running', r.n) : t(lang, 'paid_ok') }
 }
 
-// Admin commands (bot admins only): /bulk, /bulkpause, /bulkresume, /bulkset key value, /bulkprovision, /bulktest, /bulkreplace ESIM-0001 reason,
+// Admin commands (bot admins only): /bulk, /bulkoff, /bulkon, /bulkpause, /bulkresume, /bulkset key value, /bulkprovision, /bulktest, /bulkreplace ESIM-0001 reason,
 // /bulklimit brand:chatId 3000, /bulksuspend brand:chatId, /bulkrestore brand:chatId, /bulkbookings, /bulkcancel bookingCode, /bulkwebhook, /bulkaccounts, /bulkreport, /bulklines, /bulkplan
 async function admin(chatId, message, say) {
   const [cmd, a1, ...rest] = String(message).trim().split(/\s+/), by = `admin:${chatId}`, ok = (r) => say(r?.error ? `⚠️ ${r.args ? t('en', r.error, ...r.args) : r.error}` : `✅ Done${r?.esimId || r?.newEsimId ? ` (${r.esimId || r.newEsimId})` : ''}`)
@@ -476,6 +477,8 @@ async function admin(chatId, message, say) {
       const credit = o.credit == null ? '?' : `$${o.credit}${f ? ` · promised $${f.committed} · free $${f.available}${f.runway != null ? ` · ~${f.runway} days left` : ''}` : ''}`
       return say(`🛰 <b>eSIM BulkSMS</b>\n${o.paused.length ? `⏸ PAUSED: ${o.paused.join(', ')}` : '▶️ Sending'}\nSpenza credit: ${credit}\nBulkSMS accounts: ${o.accounts.map(a => `#${a.n} ${a.lines}/${a.maxLines} lines · ${a.perMin}/min · $${a.credit ?? '?'}${a.suspended ? ' 🚫 SUSPENDED by Spenza' : a.low ? ' ⛔ low' : ''}`).join(' | ')}\neSIMs: ${e.total} total · ${e.active} usable · ${e.testing} testing · ${e.pending} pending · ${e.suspended} suspended · ${e.expired} expired · ${e.failed} failed · ${e.replaced} replaced\nCapacity: ${cp.perHour} SMS/hour · ${cp.perDay} SMS today · ${cp.tomorrow} tomorrow (${cp.lines} line(s), ${c.esimDailyLimit}/line/day${c.warmupDays ? ` after a ${c.warmupDays}-day warm-up` : ', no warm-up'}; line ceiling ${o.capacity.maxLines})${cp.unmet ? `\nRefused for capacity in the last 24 h: ${cp.unmet} SMS` : ''}\nAuto-buy: ${c.autoProvision && !c.manualApproval ? `ON (ceiling ${o.capacity.maxLines} lines${c.maxEsims ? '' : ' from the Spenza rate'}, budget: ${c.provisionBudget ? `$${c.provisionBudget}/month` : 'Spenza credit forecast'})` : 'OFF — /bulkset autoProvision true + /bulkset manualApproval false'} · auto-replace: ${c.autoReplace ? 'ON' : 'OFF'}\nToday: ${Object.entries(o.today).map(([k, v]) => `${k} ${v}`).join(' · ') || 'nothing yet'}\n\n${e.list.map(x => `${x._id}${x.role === 'monitor' ? ' 🩺' : x.role === 'tester' ? ' 🧪' : ''} ${x.msisdn || '—'} ${x.status}/${x.health} score ${x.healthScore} · today ${x.today}/${x.cap} · ${x.stats?.sent || 0} sent${x.verify && x.status === 'testing' ? ' · delivery test' : ''}${x.expirationDate ? ` · plan to ${new Date(x.expirationDate).toISOString().slice(0, 10)}` : ''}`).join('\n') || 'No eSIMs yet — /bulkprovision'}`)
     }
+    case '/bulkoff': await B.pause('closed', rest.join(' ') || a1 || 'unavailable'); return say('⏸ BulkSMS is now OFF everywhere (all bots + CloudIVR web + the Android app): no new orders, sending paused. /bulkon to switch it back on.')
+    case '/bulkon': await B.resume('closed'); return say(`▶️ BulkSMS is back on for customers.${(await B.state()).reasons?.length ? ` Sending still paused: ${(await B.state()).reasons.join(', ')}` : ''}`)
     case '/bulkpause': await B.pause('admin', rest.join(' ') || a1 || 'manual'); return say('⏸ Paused.')
     case '/bulkresume': await B.resume('admin'); await B.creditWatch(); return say(`▶️ ${(await B.state()).reasons?.length ? `Still paused: ${(await B.state()).reasons.join(', ')}` : 'Sending.'}`)
     case '/bulkset': return a1 ? ok(await B.setConfig({ [a1]: rest[0] }, by)) : say(`Settings:\n${Object.entries(await B.cfg()).filter(([k]) => k !== 'accounts').map(([k, v]) => `${k} = ${v}`).join('\n')}`)
@@ -528,7 +531,7 @@ function startNotices(bot, db) {
   const col = () => B.db().collection('bsNotify'); BOT = bot
   setInterval(() => askReviews(bot, db).catch(() => {}), 15000)
   setInterval(() => sendPendingTexts(bot, db).catch(() => {}), 30000).unref?.()
-  const winback = () => sendWinbacks(bot, db).catch(() => {})
+  const winback = async () => { if (!(await B.closed().catch(() => false))) await sendWinbacks(bot, db).catch(() => {}) }
   setTimeout(winback, 60000).unref?.(); setInterval(winback, 3600000).unref?.()
   setInterval(async () => {
     try {
@@ -624,6 +627,7 @@ async function onReview(q, { saveInfo, send, lang }) {
 async function onCallback(q, { set, state, saveInfo, send, lang = 'en' }) {
   if (String(q.data || '').startsWith('bse-rv:')) return onReview(q, { saveInfo, send, lang })
   const sid = String(q.data || '').split(':')[1], chatId = q.message?.chat?.id
+  if (await B.closed()) { await send(chatId, t(lang, 'closed')); return true }
   const s = sid && await B.db().collection('bsSessions').findOne({ _id: sid, cid: B.cidOf(brand(), chatId) }); if (!s) return false
   const rr = await B.replyRoute(s.cid, s._id); if (rr.error) { await send(chatId, t(lang, rr.error)); return true }
   await saveInfo('bseTo', s.to); await saveInfo('bseSession', s._id); await set(state, chatId, 'action', 'bse-reply')
@@ -633,7 +637,7 @@ const homeBtn = (lang) => btn(lang || 'en').home
 
 // Called after a validation or a leads purchase (USA/Canada): keeps the list and offers "Text them now / Schedule / Just the file".
 async function offerSend({ chatId, numbers, lang = 'en', fromBulk = false, send }) {
-  if (!B.configured() || !numbers?.length) return false
+  if (!B.configured() || !numbers?.length || await B.closed()) return false
   const cid = B.cidOf(brand(), chatId), c = await B.cfg(), L = btn(lang), list = [...new Set(numbers)].slice(0, c.maxVolume)
   await B.db().collection('bsHandoff').updateOne({ _id: cid }, { $set: { numbers: list, fromBulk: !!fromBulk, at: new Date() } }, { upsert: true })
   await B.saveList(cid, list, 'validator')

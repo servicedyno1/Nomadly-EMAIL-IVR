@@ -49,7 +49,7 @@ async function stamp(col, doc) {
 }
 
 const WEB = /^5000000000\d{3,}$/
-const NAMES = { 'bulksms-payment': 'BulkSMS', 'esim-purchase': 'USA eSIM', 'esim-renewal': 'eSIM renewal', 'travel-esim': 'Travel eSIM', 'fax-number': 'Fax number', 'fax-number-renewal': 'Fax number renewal', purchase: 'Phone number', purchase_sub: 'Extra phone number', renew: 'Phone number renewal', auto_renew: 'Phone number renewal', upgrade: 'Plan upgrade', 'wallet-topup': 'Wallet top-up', 'lead-check': 'Lead check', leads: 'Lead list', 'hosted-sms-setup': 'Business texting setup', 'hosted-sms-renewal': 'Business texting monthly', 'mobile-number-purchase': 'USA texting number' }
+const NAMES = { 'bulksms-payment': 'BulkSMS', 'business-email': 'Business email', 'business-email-renewal': 'Business email monthly', 'esim-purchase': 'USA eSIM', 'esim-renewal': 'eSIM renewal', 'travel-esim': 'Travel eSIM', 'fax-number': 'Fax number', 'fax-number-renewal': 'Fax number renewal', purchase: 'Phone number', purchase_sub: 'Extra phone number', renew: 'Phone number renewal', auto_renew: 'Phone number renewal', upgrade: 'Plan upgrade', 'wallet-topup': 'Wallet top-up', 'lead-check': 'Lead check', leads: 'Lead list', 'hosted-sms-setup': 'Business texting setup', 'hosted-sms-renewal': 'Business texting monthly', 'mobile-number-purchase': 'USA texting number' }
 const label = (s) => NAMES[s] || String(s || 'order').replace(/[-_]+/g, ' ').replace(/^./, c => c.toUpperCase())
 // A charge already refunded within the 90 s (e.g. the provider rejected the order) gets no receipt.
 async function refunded(o) {

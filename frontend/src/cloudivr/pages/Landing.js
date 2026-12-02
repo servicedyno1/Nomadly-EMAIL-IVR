@@ -41,7 +41,7 @@ export default function Landing() {
         <OneHero />
         <TrustBand catalog={catalog} />
         <TryCall />
-        <Bento fax={fax} />
+        <Bento fax={fax} bulkOn={catalog?.bulkSms === true} />
         <AiSection catalog={catalog} />
         <UseCases />
         <HowItWorks catalog={catalog} />

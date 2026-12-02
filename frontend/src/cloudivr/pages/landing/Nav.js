@@ -29,7 +29,7 @@ function MobileMenu({ onClose, account }) {
   );
 }
 
-export function LandingNav() {
+export function LandingNav({ catalog } = {}) {
   const { account } = useCivrAuth();
   const [scrolled, setScrolled] = useState(0);
   const [mobile, setMobile] = useState(false);
@@ -44,7 +44,7 @@ export function LandingNav() {
   return (
     <>
     <header className={`civr-l-navbar fixed top-0 inset-x-0 z-50 text-slate-900 ${scrolled > 8 ? 'scrolled' : ''}`} data-testid="civr-nav">
-      <a href={cp('/app/bulk-sms')} className="block text-center text-xs sm:text-sm h-8 leading-8 px-4 bg-emerald-500 text-slate-950 font-medium hover:bg-emerald-400 transition-colors truncate" data-testid="landing-new-ribbon"><b>New:</b> Bulk SMS to USA &amp; Canada — $0.10 a text, first test free →</a>
+      {catalog?.bulkSms === true && <a href={cp('/app/bulk-sms')} className="block text-center text-xs sm:text-sm h-8 leading-8 px-4 bg-emerald-500 text-slate-950 font-medium hover:bg-emerald-400 transition-colors truncate" data-testid="landing-new-ribbon"><b>New:</b> Bulk SMS to USA &amp; Canada — $0.10 a text, first test free →</a>}
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 md:px-8 h-16 flex items-center gap-1 min-[420px]:gap-2 sm:gap-4">
         <Link to={cp()} className="font-display text-2xl font-extrabold tracking-tight min-h-[44px] flex items-center gap-2 mr-auto lg:mr-6" data-testid="civr-nav-logo"><Wordmark accent="#059669" iconClass="w-7 h-7 sm:w-8 sm:h-8" textClass="max-[419px]:sr-only" /></Link>
         <nav className="hidden lg:flex items-center gap-1 mr-auto" aria-label="Main">

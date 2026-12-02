@@ -30,7 +30,7 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
   const drafts = () => B.db().collection('bsDrafts')
   const fail = (res, r, code = 400) => res.status(code).json({ error: r.error, message: msgOf(r) })
   const bad = (res, error, message, code = 400) => res.status(code).json({ error, message })
-  const on = (req, res, next) => (B.configured() && B.db() ? next() : bad(res, 'off', 'Bulk SMS is not available right now.', 503))
+  const on = async (req, res, next) => { if (!(B.configured() && B.db())) return bad(res, 'off', 'Bulk SMS is not available right now.', 503); if (await B.closed().catch(() => false)) return bad(res, 'closed', plain(t('en', 'closed')), 503); next() }
   const unit = (c, links) => (links ? c.priceLink : c.pricePlain)
   const campaignOf = (cid, id) => B.db().collection('bsCampaigns').findOne({ _id: id, cid })
   const price = async (cp) => { const c = await B.cfg(); return r2(cp.parts * unit(c, cp.withLinks) + (cp.replies ? c.replyFee : 0)) }

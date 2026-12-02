@@ -38,7 +38,7 @@ const CAT_COLORS = {
   Domains: '#00E599', Hosting: '#00C2FF', VPS: '#A78BFA', 'Cloud Phone': '#FFB800',
   Calls: '#F472B6', SMS: '#22D3EE', 'Digital Products': '#FF8A3D', Subscriptions: '#B4F461',
   Leads: '#E879F9', Marketplace: '#60A5FA', 'Bulk SMS': '#2DD4BF', eSIM: '#F59E0B', 'Texting Numbers': '#38BDF8',
-  Fax: '#94A3B8', 'Short Links': '#FB7185', 'Email Blast': '#C084FC', Other: '#A1A1AA',
+  Fax: '#94A3B8', 'Short Links': '#FB7185', 'Email Blast': '#C084FC', 'Business Email': '#38BDF8', Other: '#A1A1AA',
 };
 const colorFor = (c) => CAT_COLORS[c] || '#A1A1AA';
 const TIER_COLOR = { bronze: '#CD7F32', silver: '#D4D4D8', gold: '#FFB800', platinum: '#A78BFA' };

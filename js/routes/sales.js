@@ -47,6 +47,7 @@ const SALE_TYPES = new Set([
   'hosted-sms-setup', 'hosted-sms-renewal', 'hosted-sms-text', 'hosted-sms-inbound',
   'fax-number', 'fax-number-renewal',
   'lead-check', 'short-link', 'email-blast', 'bundle', 'reseller-priority',
+  'business-email', 'business-email-renewal',
 ])
 // Refunds of these services come straight off revenue and profit (a refunded text/eSIM/number was never earned).
 const NETTED_REFUNDS = {
@@ -72,6 +73,7 @@ function categoryOf(type) {
   if (t === 'lead-check' || t === 'lead-check-refund') return 'Leads'
   if (t === 'short-link') return 'Short Links'
   if (t === 'email-blast') return 'Email Blast'
+  if (t.startsWith('business-email')) return 'Business Email'
   if (t === 'phone-number' || t === 'phone-sub-number' || t === 'cloudphone-subscription' || t === 'cloudphone-upgrade') return 'Cloud Phone'
   if (t === 'plan-subscription') return 'Subscriptions'
   if (t === 'leads') return 'Leads'
@@ -190,6 +192,7 @@ function normalizeTxn(doc) {
   else if ((category === 'Hosting' || category === 'VPS') && md.plan) product = md.plan
   else if (category === 'Cloud Phone' && (md.plan || md.phoneNumber)) product = md.plan || md.phoneNumber
   else if (category === 'Digital Products' && (md.product || md.plan)) product = md.product || md.plan
+  else if (category === 'Business Email' && md.address) product = md.address
   return {
     id: doc._id,
     chatId: String(doc.chatId || ''),

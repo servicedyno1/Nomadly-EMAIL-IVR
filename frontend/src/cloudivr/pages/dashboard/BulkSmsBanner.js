@@ -2,13 +2,15 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MessagesSquare, ArrowRight, X } from 'lucide-react';
 import { cp } from '../../paths';
+import { useShell } from '../../Shell';
 
 const KEY = 'civr-bulksms-banner-off';
 
 // "New: Bulk SMS" launch banner — dismissible; the first test text to your own phone is free.
 export function BulkSmsBanner() {
   const [off, setOff] = useState(() => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } });
-  if (off) return null;
+  const open = useShell()?.catalog?.bulkSms === true;
+  if (off || !open) return null;
   const hide = () => { try { localStorage.setItem(KEY, '1'); } catch { /* private mode */ } setOff(true); };
   return (
     <div className="civr-card civr-rise p-5 mb-6 flex flex-col sm:flex-row sm:items-center gap-4 border border-[#34d399]/40" data-testid="dashboard-bulksms-banner">

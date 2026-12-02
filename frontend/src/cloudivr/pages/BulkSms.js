@@ -15,6 +15,12 @@ export default function BulkSms() {
   const { data, error, loading, reload } = useApi('/bulksms');
   const [tab, setTab] = useState(null);
   if (loading && !data) return <Spinner />;
+  if (error?.code === 'closed' && !data) return (
+    <div className="civr-rise" data-testid="bulksms-page">
+      <PageHeader title="Bulk SMS" sub="Text USA & Canada mobiles from real mobile numbers." testid="bulksms-header" />
+      <Note icon={AlertTriangle} testid="bulksms-closed">{error.message}</Note>
+    </div>
+  );
   if (error && !data) return <ErrorNote error={error} onRetry={reload} />;
   const active = tab || (data?.campaigns?.length ? 'campaigns' : 'new');
   const p = data.prices, quiet = data.window && !data.window.open, down = !!data.ready?.paused || data.ready?.send === false;

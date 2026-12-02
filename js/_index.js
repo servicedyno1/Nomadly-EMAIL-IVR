@@ -37743,7 +37743,7 @@ Select a category:`), k.of(catBtns))
 
   if (message === user.freeTrialAvailable || message === user.smsAppMain || (typeof message === 'string' && (message.startsWith('📧') || message.startsWith('📱')) && (message.includes('BulkSMS') || message.includes('SMS en masse')))) {
     // 2026-11: the old Android-app BulkSMS (100 free SMS trial) is retired — every old button/keyboard opens the simless BulkSMS.
-    if (process.env.SMS_APP_LEGACY !== 'true') { await set(state, chatId, 'action', 'bse-home'); return bulkEsimBot.showHome(send, chatId, info?.userLanguage || 'en') }
+    if (process.env.SMS_APP_LEGACY !== 'true') { if (await require('./bulk-esim/core').closed().catch(() => false)) return send(chatId, require('./bulk-esim/i18n').t(info?.userLanguage || 'en', 'closed')); await set(state, chatId, 'action', 'bse-home'); return bulkEsimBot.showHome(send, chatId, info?.userLanguage || 'en') }
     // Show BulkSMS sub-menu with dynamic status
     await set(state, chatId, 'action', a.submenu7)  // Set BulkSMS action state
     const sub = smsSubStatus
