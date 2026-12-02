@@ -857,7 +857,7 @@ ${CHAT_BOT_NAME}`,
  buyLeadsSelectArea: `Veuillez sélectionner une zone`,
  buyLeadsSelectAreaCode: `Veuillez sélectionner un code régional`,
  buyLeadsSelectCarrier: `Veuillez sélectionner un opérateur`,
- buyLeadsSelectCnam: `Voulez-vous le <b>nom du propriétaire du téléphone</b> avec chaque lead ? C'est 15 $ de plus par 1 000 leads — et ça vaut le coup.`,
+ buyLeadsSelectCnam: `Voulez-vous le <b>nom du propriétaire du téléphone</b> avec chaque lead ? C'est inclus dans le prix.`,
  buyLeadsSelectAmount: (min, max) =>
  `Combien de leads souhaitez-vous acheter ? Sélectionnez ou saisissez un nombre. Le minimum est de ${min} et le maximum est de ${max}`,
 

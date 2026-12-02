@@ -812,6 +812,15 @@ const noTwilioSales = (p) => (p === 'twilio' && !require('./signalwire').sells('
 const { handleInboundSms, initSmsLimits } = require('./sms-service.js')
 const { handleVoiceWebhook, initVoiceService, getIvrAnalytics, trackIvrAnalytics, incrementSmsUsed, isSmsLimitReached, pendingBridges, initUserWalletMonitor } = require('./voice-service.js')
 const { initCnamService, lookupCnam, batchLookupCnam, getCircuitStatus } = require('./cnam-service.js')
+// Quick IVR: the owner-name lookup runs only when the user taps this on the Name step (US/Canada, single number).
+const NAME_LOOKUP_BTN = '🔎 Look up owner name'
+const canLookupName = (d) => !d?.suggestedName && !d?.nameLooked && !d?.batchTargets && /^\+1\d{10}$/.test(d?.targetNumber || '')
+const ownerName = async (phone) => {
+  const raw = String((await lookupCnam(phone).catch(() => null)) || '').trim()
+  const generic = ['wireless caller', 'unknown', 'unavailable', 'no name', 'caller', 'n/a', 'private']
+  if (raw.length < 2 || generic.some(g => raw.toLowerCase().startsWith(g))) return null
+  return raw.replace(/\b\w+/g, w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+}
 const phoneConfig = require('./phone-config.js')
 const botRec = require('./bot-receptionist')
 const botFax = require('./bot-fax-numbers')
@@ -27428,24 +27437,8 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
     ivrObData.batchTargets = null
     ivrObData.suggestedName = null
 
-    // CNAM lookup for US/CA numbers (+1)
-    if (clean.startsWith('+1') && clean.length >= 11) {
-      send(chatId, trans('t.cp_29'))
-      try {
-        const rawName = await lookupCnam(clean)
-        if (rawName && rawName.trim().length > 1) {
-          // Skip generic/useless results
-          const generic = ['wireless caller', 'unknown', 'unavailable', 'no name', 'caller', 'n/a', 'private']
-          const lower = rawName.trim().toLowerCase()
-          if (!generic.some(g => lower === g || lower.startsWith(g))) {
-            // Title-case: "JOHN SMITH" → "John Smith"
-            const titleCase = rawName.trim().replace(/\b\w+/g, w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-            ivrObData.suggestedName = titleCase
-            send(chatId, trans('t.cp_30', titleCase))
-          }
-        }
-      } catch (e) { /* silent — no name found */ }
-    }
+    // Owner-name lookup is opt-in: a "🔎 Look up owner name" button on the Name step (each lookup costs us).
+    ivrObData.nameLooked = false
 
     await saveInfo('ivrObData', ivrObData)
 
@@ -27560,6 +27553,7 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
           }
           return send(chatId, trans('t.cp_nested_2', sp.icon, firstPh, sp.description, sp.hint || trans('t.cp_nested_hint_default', firstPh)), k.of([]))
         }
+        if (firstPh === 'Name' && canLookupName(ivrObData)) rows.push([NAME_LOOKUP_BTN])
         if (firstPh === 'Name' && ivrObData.suggestedName) {
           rows.push([ivrObData.suggestedName])
           rows.push(['Dear Customer'])
@@ -27763,6 +27757,7 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
       // Standard placeholder — show last-used value as suggestion (#3 Auto-suggest)
       const lastPlaceholders = info?.ivrLastPlaceholders || {}
       const lastVal = lastPlaceholders[firstPh]
+      if (firstPh === 'Name' && canLookupName(ivrObData)) rows.push([NAME_LOOKUP_BTN])
       if (firstPh === 'Name' && ivrObData.suggestedName) {
         rows.push([ivrObData.suggestedName])
         if (lastVal && lastVal !== ivrObData.suggestedName) rows.push([`📌 ${lastVal}`])
@@ -27833,6 +27828,7 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
         }
         return send(chatId, trans('t.cp_nested_2', sp.icon, firstPh, sp.description, sp.hint || trans('t.cp_nested_hint_default', firstPh)), k.of([]))
       }
+      if (firstPh === 'Name' && canLookupName(ivrObData)) rows.push([NAME_LOOKUP_BTN])
       if (firstPh === 'Name' && ivrObData.suggestedName) {
         rows.push([ivrObData.suggestedName])
         rows.push(['Dear Customer'])
@@ -27864,6 +27860,16 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
 
     // Strip "📌 " prefix from auto-suggested values (#3 Auto-suggest)
     if (message.startsWith('📌 ')) message = message.replace('📌 ', '')
+    if (message === NAME_LOOKUP_BTN && currentPh === 'Name') {
+      if (!canLookupName(ivrObData)) return send(chatId, trans('t.cp_56', currentPh), k.of([['Dear Customer']]))
+      send(chatId, trans('t.cp_29'))
+      const found = await ownerName(ivrObData.targetNumber)
+      ivrObData.nameLooked = true
+      if (found) ivrObData.suggestedName = found
+      await saveInfo('ivrObData', ivrObData)
+      if (found) return send(chatId, trans('t.cp_30', found), k.of([[found], ['Dear Customer']]))
+      return send(chatId, ({ en: 'No owner name is listed for this number. Type the name to use, or tap Dear Customer:', fr: 'Aucun nom n’est enregistré pour ce numéro. Tapez le nom à utiliser ou touchez Dear Customer :', zh: '此号码没有登记机主姓名。请输入要使用的姓名，或点击 Dear Customer：', hi: 'इस नंबर पर कोई नाम दर्ज नहीं है। नाम टाइप करें या Dear Customer चुनें:' }[lang] || 'No owner name is listed for this number. Type the name to use, or tap Dear Customer:'), k.of([['Dear Customer']]))
+    }
 
 
     // Handle "🔄 Regenerate" for auto-generated placeholders
@@ -27956,6 +27962,7 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
         const rows = []
         const lastPlaceholders2 = info?.ivrLastPlaceholders || {}
         const lastVal2 = lastPlaceholders2[nextPh]
+        if (nextPh === 'Name' && canLookupName(ivrObData)) rows.push([NAME_LOOKUP_BTN])
         if (nextPh === 'Name' && ivrObData.suggestedName) {
           rows.push([ivrObData.suggestedName])
           if (lastVal2 && lastVal2 !== ivrObData.suggestedName) rows.push([`📌 ${lastVal2}`])

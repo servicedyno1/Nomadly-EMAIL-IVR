@@ -848,7 +848,7 @@ ${CHAT_BOT_NAME}`,
  buyLeadsSelectArea: `请选择区域`,
  buyLeadsSelectAreaCode: `请选择区号`,
  buyLeadsSelectCarrier: `请选择运营商`,
- buyLeadsSelectCnam: `需要每条线索附带<b>电话号码机主姓名</b>吗？每 1,000 条额外 $15 — 绝对值得。`,
+ buyLeadsSelectCnam: `需要每条线索附带<b>电话号码机主姓名</b>吗？已包含在价格中。`,
  buyLeadsSelectAmount: (min, max) => `您想购买多少 leads？选择或输入一个数量。最小值为 ${min} 最大值为 ${max}`,
 
  buyLeadsSelectFormat: `选择格式，例如本地 (212) 或国际 (+1212)`,

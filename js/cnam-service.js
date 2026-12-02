@@ -223,11 +223,11 @@ async function lookupCnam(phoneNumber) {
   if (_cnamCache) {
     try {
       const cached = await _cnamCache.findOne({ phone: clean })
-      if (cached && cached.name) {
-        // Cache hit — return if less than 30 days old
+      // Cache hit (a name, or a confirmed "no name listed") — reused for 30 days so a number is paid for once.
+      if (cached && (cached.name || cached.source === 'miss')) {
         const age = Date.now() - new Date(cached.updatedAt).getTime()
         if (age < 30 * 24 * 60 * 60 * 1000) {
-          return cached.name
+          return cached.name || null
         }
       }
     } catch (e) { /* cache miss */ }
@@ -248,10 +248,12 @@ async function lookupCnam(phoneNumber) {
     }
   }
 
+  let answered = ezOk // a provider answered (even with no name) — only then is "no name" worth remembering
   // 2. MultiTEL backup
   if (!name && !ezOk && MULTITEL_USERNAME && MULTITEL_PASSWORD && circuitAllows('multitel')) {
     try {
       name = await lookupMultitel(clean)
+      answered = true
       circuitSuccess('multitel')
     } catch (e) {
       circuitFailure('multitel', e)
@@ -263,6 +265,7 @@ async function lookupCnam(phoneNumber) {
   if (!name && !ezOk && SIGNALWIRE_ON && circuitAllows('signalwire')) {
     try {
       name = await lookupSignalwire(clean)
+      answered = true
       circuitSuccess('signalwire')
     } catch (e) {
       circuitFailure('signalwire', e)
@@ -271,11 +274,11 @@ async function lookupCnam(phoneNumber) {
   }
 
   // Cache result
-  if (_cnamCache && name) {
+  if (_cnamCache && (name || answered)) {
     try {
       await _cnamCache.updateOne(
         { phone: clean },
-        { $set: { phone: clean, name: name, source: name ? 'lookup' : 'miss', updatedAt: new Date().toISOString() } },
+        { $set: { phone: clean, name: name || null, source: name ? 'lookup' : 'miss', updatedAt: new Date().toISOString() } },
         { upsert: true }
       )
     } catch (e) {

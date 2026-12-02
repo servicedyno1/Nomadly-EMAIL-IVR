@@ -1015,7 +1015,7 @@ Service delivered.`,
  buyLeadsSelectArea: 'Please select area',
  buyLeadsSelectAreaCode: 'Please select area code',
  buyLeadsSelectCarrier: 'Please select carrier',
- buyLeadsSelectCnam: `Want the <b>phone owner's name</b> with each lead? It's an extra $15 per 1,000 leads — and it's worth it.`,
+ buyLeadsSelectCnam: `Want the <b>phone owner's name</b> with each lead? It's included in the price.`,
  buyLeadsSelectAmount: (min, max) =>
  `How many leads do you want? Select or type a number.\nMinimum: ${min} | Maximum: ${max}\n\n💡 Bigger batches = better coverage. Go big.`,
  buyLeadsSelectFormat: 'Choose format i.e Local (212) or International (+1212)',
