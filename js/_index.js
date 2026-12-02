@@ -40767,6 +40767,10 @@ require('./routes/admin.js').install(app, {
   },
 })
 
+// ── cPanel Panel Routes ──
+const { createCpanelRoutes } = require('./cpanel-routes')
+app.use('/panel', createCpanelRoutes(() => cpanelAccounts, { notifyAdmin, getDb: () => db }))
+
 // ── Sales & Profit dashboard (web admin) ──
 // Read-only analytics over `transactions` + call usage from `walletLedger`.
 // Mounted at /admin/sales — external <pod>/api/admin/sales/*.
@@ -40780,10 +40784,6 @@ require('./routes/sales.js').install(app, {
 app.get('/branding', (_req, res) => {
   try { res.json(require('./branding').publicBranding()) } catch (e) { res.json({}) }
 })
-
-// ── cPanel Panel Routes ──
-const { createCpanelRoutes } = require('./cpanel-routes')
-app.use('/panel', createCpanelRoutes(() => cpanelAccounts, { notifyAdmin, getDb: () => db }))
 
 // ── Public Web Storefront Routes (account + wallet + crypto top-up) ──
 const { createStoreRoutes, mintBotLoginToken } = require('./store-routes')
