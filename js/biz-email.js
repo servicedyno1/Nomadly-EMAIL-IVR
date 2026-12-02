@@ -1,12 +1,17 @@
 'use strict'
-// Admin "📧 Create business email": pick a cheap "connect" domain, buy it (auto-renew off, Cloudflare DNS),
+// Admin "📧 Create business email": admin types a word (and optionally a TLD), picks one of the cheapest domains, buy it (auto-renew off, Cloudflare DNS),
 // add it to Resend for receiving only, and forward every email to any address @domain into the admin chat.
 const axios = require('axios')
 const log = (...a) => console.log('[BizEmail]', ...a)
 
-const WORDS = ['connect', 'getconnect', 'connecthq', 'connectly', 'connectnow', 'connecthub', 'myconnect', 'goconnect', 'connectpro', 'teamconnect', 'connectdesk', 'connectapp']
+// Name ideas around the admin's word, e.g. swiftpay → swiftpay, getswiftpay, swiftpayhq…
+const variants = (w) => [w, `get${w}`, `${w}hq`, `my${w}`, `go${w}`, `${w}hub`, `${w}app`, `try${w}`, `${w}now`, `${w}pro`, `the${w}`, `${w}online`]
 const TLDS = ['xyz', 'sbs', 'site', 'online', 'store', 'shop', 'click', 'top', 'icu', 'cfd', 'space', 'fun', 'website', 'info', 'live', 'biz', 'pro']
 const LOCAL_RE = /^[a-z0-9][a-z0-9._-]{0,31}$/
+const WORD_RE = /^[a-z0-9][a-z0-9-]{1,40}$/
+const TLD_RE = /^[a-z]{2,24}$/
+const ANY = '💸 Cheapest (any ending)'
+const TLD_BTNS = [ANY, '.com', '.net', '.org', '.io', '.co', '.xyz', '.online']
 const SHOW = 5
 const S = { db: null, bot: null, admin: null }
 const col = () => S.db.collection('bizEmailDomains')
@@ -17,17 +22,21 @@ const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 const CANCEL = '❌ Cancel'
 const usd = (n) => `$${Number(n).toFixed(2)}`
 
-// Cheapest available domains built on "connect": every TLD per name, name by name, until enough are found.
-async function suggest() {
+// Cheapest available domains from the admin's word; `tld` limits them to one ending (null = any cheap ending).
+// A typed full domain (swiftpay.com) is checked first.
+async function suggest(word, tld = null, exact = null) {
   const ds = require('./domain-service')
   const found = []
+  const ends = tld ? [tld] : TLDS
+  const names = [...new Set([...(exact ? [exact] : []), ...variants(word).flatMap(w => ends.map(t => `${w}.${t}`))])]
   // Registrars refuse bursts (HTTP 500), so 4 checks at a time; `originalPrice` is our registrar cost.
-  const names = WORDS.flatMap(w => TLDS.map(t => `${w}.${t}`))
   for (let i = 0; i < names.length && found.length < SHOW * 2; i += 4) {
     const rs = await Promise.all(names.slice(i, i + 4).map(d => ds.checkDomainPrice(d, S.db).then(r => ({ domain: d, ...r })).catch(() => null)))
     for (const r of rs) { const cost = Number(r?.originalPrice || r?.price); if (r?.available && cost > 0) found.push({ domain: r.domain, price: cost, registrar: r.registrar }) }
   }
-  return found.sort((a, b) => a.price - b.price).slice(0, SHOW)
+  const top = found.sort((a, b) => a.price - b.price).slice(0, SHOW)
+  const mine = exact && found.find(f => f.domain === exact)
+  return mine && !top.includes(mine) ? [mine, ...top.slice(0, SHOW - 1)] : top
 }
 
 const fqdn = (name, domain) => (!name || name === '@' || name === domain ? domain : name.endsWith(`.${domain}`) ? name : `${name}.${domain}`)
@@ -62,6 +71,20 @@ async function buy(chatId, pick, local) {
   return `✅ <b>${pick.domain}</b> registered (${usd(fresh.originalPrice || fresh.price)}, auto-renew off).\n📬 Email setup started for <b>${local}@${pick.domain}</b> — any address @${pick.domain} will arrive here. I'll message you when it's live (usually 5–30 minutes).`
 }
 
+// Search + list the cheapest matches as buttons.
+async function show(chatId, d, word, tld, exact, setAction, say) {
+  if (!word) { await setAction('bizEmail:word'); await say('Type the name for the domain:'); return true }
+  await say(`🔎 Finding the cheapest ${tld ? `<b>.${esc(tld)}</b> ` : ''}domains for <b>${esc(word)}</b>…`)
+  const options = await suggest(word, tld, exact)
+  if (!options.length) { await setAction('bizEmail:word'); await say(`Nothing available${tld ? ` with .${esc(tld)}` : ''} for “${esc(word)}”. Type another name:`, kb([CANCEL])); return true }
+  const local = d?.local
+  await drafts().updateOne({ _id: String(chatId) }, { $set: { word, tld, options } })
+  await setAction('bizEmail:pick')
+  const taken = exact && !options.some(o => o.domain === exact) ? `⚠️ ${esc(exact)} isn't available.\n\n` : ''
+  await say(`${taken}Cheapest available domains (first year, auto-renew off):\n\n${options.map(o => `• <b>${o.domain}</b> — ${usd(o.price)} → ${esc(local)}@${o.domain}`).join('\n')}\n\nTap one, or type another name to search again:`, kb([...options.map(o => `🌐 ${o.domain} — ${usd(o.price)}`), CANCEL]))
+  return true
+}
+
 // Admin chat steps. Returns true when the message was handled.
 async function handle({ chatId, message, action, setAction, label }) {
   const say = (t, o = { parse_mode: 'HTML' }) => S.bot.sendMessage(chatId, t, o)
@@ -77,17 +100,29 @@ async function handle({ chatId, message, action, setAction, label }) {
   if (action === 'bizEmail:local') {
     const local = String(message || '').trim().toLowerCase()
     if (!LOCAL_RE.test(local)) { await say('Use letters, numbers, dots or dashes only (e.g. hi, hello, support). Try again:'); return true }
-    await say(`🔎 Finding the cheapest "connect" domains for <b>${esc(local)}@…</b>`)
-    const options = await suggest()
-    if (!options.length) { await setAction('none'); await say('No available domains found right now. Try again in a few minutes.'); return true }
-    await drafts().updateOne({ _id: String(chatId) }, { $set: { local, options, at: new Date() } }, { upsert: true })
-    await setAction('bizEmail:pick')
-    await say(`Cheapest available domains (first year, auto-renew off):\n\n${options.map(o => `• <b>${o.domain}</b> — ${usd(o.price)} → ${esc(local)}@${o.domain}`).join('\n')}\n\nTap one:`, kb([...options.map(o => `🌐 ${o.domain} — ${usd(o.price)}`), CANCEL]))
+    await drafts().updateOne({ _id: String(chatId) }, { $set: { local, at: new Date() } }, { upsert: true })
+    await setAction('bizEmail:word')
+    await say(`Now type the <b>name for the domain</b> — a word or brand (e.g. <code>swiftpay</code>), or a full domain you want (e.g. <code>swiftpay.com</code>):`, kb([CANCEL]))
     return true
+  }
+  if (action === 'bizEmail:word') {
+    const raw = String(message || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\s+/g, '')
+    const [word, ...rest] = raw.split('.'), tld = rest.join('.')
+    if (!WORD_RE.test(word) || (tld && !/^[a-z]{2,24}(\.[a-z]{2,3})?$/.test(tld))) { await say('Use letters, numbers or dashes (e.g. swiftpay or swiftpay.com). Try again:'); return true }
+    if (tld) return show(chatId, d, word, tld, `${word}.${tld}`, setAction, say)
+    await drafts().updateOne({ _id: String(chatId) }, { $set: { word } })
+    await setAction('bizEmail:tld')
+    await say(`Which ending do you prefer for <b>${esc(word)}</b>? Tap one, type another (e.g. <code>.shop</code>), or let me find the cheapest:`, kb([...TLD_BTNS, CANCEL]))
+    return true
+  }
+  if (action === 'bizEmail:tld') {
+    const t = message === ANY ? null : String(message || '').trim().toLowerCase().replace(/^\./, '')
+    if (t !== null && !TLD_RE.test(t)) { await say(`Type an ending like .com or .shop, or tap ${ANY}.`); return true }
+    return show(chatId, d, d?.word, t, null, setAction, say)
   }
   if (action === 'bizEmail:pick') {
     const pick = d?.options?.find(o => message.startsWith(`🌐 ${o.domain} `))
-    if (!pick) { await say('Tap one of the domains below.'); return true }
+    if (!pick) { await setAction('bizEmail:word'); return handle({ chatId, message, action: 'bizEmail:word', setAction, label }) }
     await drafts().updateOne({ _id: String(chatId) }, { $set: { pick } })
     await setAction('bizEmail:confirm')
     await say(`<b>${pick.domain}</b>\nPrice: ${usd(pick.price)} for the first year · auto-renew off (it expires after a year)\nAddress: <b>${esc(d.local)}@${pick.domain}</b> — every address @${pick.domain} comes to this chat (receive only).\n\nBuy it?`, kb([`✅ Buy ${pick.domain} (${usd(pick.price)})`, CANCEL]))
@@ -139,4 +174,4 @@ function init({ db, bot, adminChatId }) {
   require('./active-slot').singletonInterval('biz-email-verify', () => tick().catch(e => log(`tick: ${e.message}`)), 5 * 60000)
 }
 
-module.exports = { init, handle, suggest, forward, tick, listText, WORDS, TLDS }
+module.exports = { init, handle, suggest, forward, tick, listText, variants, TLDS }
