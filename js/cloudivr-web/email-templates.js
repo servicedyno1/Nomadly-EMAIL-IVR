@@ -138,8 +138,22 @@ const B = {
     body: P(c.missed.intro(d, f)) + L.rows(d.calls.slice(0, 10).map(m => ({ k: f.dt(m.at), v: L.mono(m.from), html: true })))
       + L.callout(L.esc(c.missed.tip), 'brand') + L.button(c.missed.cta(d), x.app(`/app/numbers/${enc(d.to)}?tab=logs`)) }),
 
-  weekly: (d0, c, f, x) => {
-    const k = c.weekly, d = { ...d0, range: `${f.short(d0.start)} – ${f.short(d0.end)}` }
+  weekly: (d0, c, f, x) => digest(c.weekly, d0, c, f, x),
+  daily: (d0, c, f, x) => digest(c.daily || COPY.en.daily, d0, c, f, x),
+  // Landline to Texting setup: one email per step forward (d.step = verify | loa | documents | admin_docs | review | active | failed).
+  textingStep: (d, c, f, x) => {
+    const k = c.textingStep, st = k.steps[d.step] || k.steps.review, t = d.step === 'active' ? 'ok' : d.step === 'failed' ? 'bad' : ['review', 'admin_docs'].includes(d.step) ? 'brand' : 'warn'
+    return { subject: st.subject(d, f), preheader: st.title(d, f), eyebrow: st.eyebrow, title: st.title(d, f), t,
+      body: P(st.intro(d, f)) + (d.note ? L.callout(L.esc(k.note(d.note)), 'warn') : '')
+        + L.rows([{ k: c.labels.number, v: L.mono(d.phone), html: true }, { k: k.labels.status, v: st.status }, d.step === 'review' && d.expectedBy && { k: k.labels.expected, v: f.date(d.expectedBy) }, d.step === 'active' && d.nextBillAt && { k: k.labels.bill, v: `${f.usd(d.monthly)} · ${f.date(d.nextBillAt)}` }, d.step === 'failed' && d.refund && { k: k.labels.refund, v: f.usd(d.refund) }])
+        + L.button(k.cta, x.app(`/app/texting?id=${enc(d.id)}`), t === 'bad' ? 'bad' : 'brand') }
+  },
+}
+
+// Weekly and daily activity summaries share one layout; `k` is the copy for the period.
+function digest(k, d0, c, f, x) {
+  {
+    const d = { ...d0, range: `${f.short(d0.start)} – ${f.short(d0.end)}` }
     return { ...head(k, d, f), t: 'brand',
       body: P(k.intro(d, f))
         + L.stats([
@@ -152,15 +166,7 @@ const B = {
           + L.callout(L.esc(d.shortfall > 0 ? k.short(d, f) : k.covered(d, f)), d.shortfall > 0 ? 'warn' : 'ok') : '')
         + L.button(k.cta(d), x.app(d.quiet ? '/app/quick-call' : '/app'))
         + (NEXT[d.plan] ? upsell(c, d.plan, x) : L.callout(`${L.esc(c.refer.text)}<br>${L.link(c.refer.cta, x.app('/app/settings'))}`, 'brand')) }
-  },
-  // Landline to Texting setup: one email per step forward (d.step = verify | loa | documents | admin_docs | review | active | failed).
-  textingStep: (d, c, f, x) => {
-    const k = c.textingStep, st = k.steps[d.step] || k.steps.review, t = d.step === 'active' ? 'ok' : d.step === 'failed' ? 'bad' : ['review', 'admin_docs'].includes(d.step) ? 'brand' : 'warn'
-    return { subject: st.subject(d, f), preheader: st.title(d, f), eyebrow: st.eyebrow, title: st.title(d, f), t,
-      body: P(st.intro(d, f)) + (d.note ? L.callout(L.esc(k.note(d.note)), 'warn') : '')
-        + L.rows([{ k: c.labels.number, v: L.mono(d.phone), html: true }, { k: k.labels.status, v: st.status }, d.step === 'review' && d.expectedBy && { k: k.labels.expected, v: f.date(d.expectedBy) }, d.step === 'active' && d.nextBillAt && { k: k.labels.bill, v: `${f.usd(d.monthly)} · ${f.date(d.nextBillAt)}` }, d.step === 'failed' && d.refund && { k: k.labels.refund, v: f.usd(d.refund) }])
-        + L.button(k.cta, x.app(`/app/texting?id=${enc(d.id)}`), t === 'bad' ? 'bad' : 'brand') }
-  },
+  }
 }
 
 const TYPES = Object.keys(B)
@@ -173,14 +179,14 @@ function render(type, d, ctx) {
   const body = L.p(L.esc(c.hi(ctx.name)), 'font-weight:600;color:#0f172a') + m.body
   const html = L.layout({
     lang, preheader: m.preheader, eyebrow: m.eyebrow, title: m.title, t: m.t, body, base: ctx.base,
-    foot: { why: c.foot.why(ctx.email), settings: [c.foot.settings, ctx.app('/app/settings#emails')], off: ctx.group && ctx.offUrl ? [c.foot.off[ctx.group], ctx.offUrl] : null, support: ctx.supportUrl ? [c.foot.support, ctx.supportUrl] : null },
+    foot: { why: c.foot.why(ctx.email), settings: [c.foot.settings, ctx.app('/app/settings#emails')], off: ctx.group && ctx.offUrl ? [c.foot.off[ctx.group] || COPY.en.foot.off[ctx.group], ctx.offUrl] : null, support: ctx.supportUrl ? [c.foot.support, ctx.supportUrl] : null },
   })
   return { subject: m.subject, html }
 }
 
 // Page behind the "stop these emails" link: 'ask' (confirm button), 'done' or 'bad' (wrong / old link).
 function offPage(lang, group, state, ctx) {
-  const c = (COPY[lang] || COPY.en).off, what = c.what[group]
+  const c = (COPY[lang] || COPY.en).off, what = c.what[group] || COPY.en.off.what[group]
   const form = `<form method="post" action="${L.esc(ctx.action)}" style="margin:28px 0 8px"><button type="submit" style="border:0;cursor:pointer;border-radius:999px;background:#4f46e5;padding:15px 30px;font:700 16px/1 'Helvetica Neue',Helvetica,Arial,sans-serif;color:#ffffff">${L.esc(c.ask.button)}</button></form>`
   const body = state === 'ask' ? P(c.ask.body(what)) + form + L.p(L.link(c.back, ctx.app('/app/settings#emails')))
     : (state === 'done' ? P(c.body(what)) : '') + L.button(c.back, ctx.app('/app/settings#emails'))

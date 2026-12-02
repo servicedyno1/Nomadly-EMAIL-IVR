@@ -81,8 +81,13 @@ function attach(bot) {
 const unreadCounts = async (chatId) => {
   const rows = await _col.aggregate([{ $match: { chatId, read: false } }, { $group: { _id: '$kind', n: { $sum: 1 } } }]).toArray()
   const unreadByKind = Object.fromEntries(rows.map(r => [r._id || 'info', r.n]))
-  return { unread: rows.reduce((a, r) => a + r.n, 0), unreadByKind }
+  return { unread: rows.reduce((a, r) => a + r.n, 0), unreadByKind, alerts: await _col.countDocuments(alertQuery(chatId)) }
 }
+
+// Bell badge: only what needs the owner (texts, calls, voicemail, fax, campaigns, billing/wallet warnings) — never offers or receipts.
+const WARN = /low|empty|insufficient|short|not enough|fail|paused|suspend|expir|due/i
+const alertQuery = (chatId) => ({ chatId: String(chatId), read: false, $or: [{ kind: { $in: ['sms', 'voicemail', 'call', 'fax', 'campaign'] } }, { kind: { $in: ['billing', 'wallet'] }, $or: [{ 'meta.topup': { $gt: 0 } }, { text: WARN }] }] })
+const alertCount = (chatId) => (_col ? _col.countDocuments(alertQuery(chatId)) : 0)
 
 const PHONE_RE = /\+?\d[\d\s().-]{6,}\d/g
 const digits = (s) => String(s || '').replace(/\D/g, '')
@@ -161,4 +166,4 @@ function routes(router, { h, numbersApi, smsReply }) {
   }))
 }
 
-module.exports = { WEB_ID_BASE, isWebChatId, setDb, attach, push, strip, routes }
+module.exports = { WEB_ID_BASE, isWebChatId, setDb, attach, push, strip, routes, alertCount }

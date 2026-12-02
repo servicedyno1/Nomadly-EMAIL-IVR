@@ -124,6 +124,8 @@ async function charge(chatId, amount, what) {
   const r = await S.deduct(chatId, amount, { type: 'business-email', what })
   return !!r?.success
 }
+// Sales record (wallet history + reseller Sales dashboard): written only once the purchase went through.
+const sale = (chatId, type, amount, metadata) => require('./transaction-id.js').logTransaction(S.db, { chatId, type, amount: Number(amount), currency: 'USD', status: 'completed', metadata: { product: 'business-email', ...metadata } }).catch(e => log(`sale ${type}: ${e.message}`))
 const capacityNote = async () => { S.bot.sendMessage(S.admin, `⚠️ A customer tried to set up business email but the Resend plan's ${RESEND_DOMAIN_CAP} domain slots are full. Upgrade Resend or set RESEND_DOMAIN_CAP.`).catch(() => {}) }
 const FULL_MSG = '😔 Business email is full right now — we are adding capacity. You were not charged; please try again later.'
 
@@ -137,6 +139,8 @@ async function buyNew(chatId, d) {
   const reg = await ds.registerDomain(d.pick.domain, fresh.registrar, 'cloudflare', S.db, chatId).catch(e => ({ error: e.message }))
   if (!reg?.success) { await S.refund(chatId, total); return `❌ Couldn't register ${d.pick.domain}. ${usd(total)} was refunded to your wallet.` }
   await S.onBought(chatId, d.pick.domain)
+  await sale(chatId, 'domain', fresh.price, { domain: d.pick.domain, via: 'business-email' })
+  await sale(chatId, 'business-email', MONTHLY, { domain: d.pick.domain, address: `${d.local}@${d.pick.domain}` })
   if (!reg.dryRun) await ds.postRegistrationNSUpdate(d.pick.domain, reg.registrar || fresh.registrar, 'cloudflare', reg.nameservers || [], S.db).catch(e => log(`NS ${d.pick.domain}: ${e.message}`))
   return activate(chatId, d.pick.domain, d.local, reg.cfZoneId, { domainPrice: Number(fresh.price), registrar: reg.registrar || fresh.registrar, dryRun: !!reg.dryRun, origin: 'new' })
 }
@@ -147,6 +151,7 @@ async function buyOwn(chatId, d) {
   const cf = await require('./domain-service').ensureCloudflare(d.domain, S.db).catch(e => ({ error: e.message }))
   if (!cf?.cfZoneId) return `⚠️ ${d.domain} isn't on our DNS, so email can't be added. Switch it to our nameservers in 🔧 DNS Management first. You were not charged.`
   if (!(await charge(chatId, MONTHLY, `${d.local}@${d.domain}`))) return `💰 Your wallet doesn't have ${usd(MONTHLY)}. Top up and try again — you were not charged.`
+  await sale(chatId, 'business-email', MONTHLY, { domain: d.domain, address: `${d.local}@${d.domain}` })
   return activate(chatId, d.domain, d.local, cf.cfZoneId, { domainPrice: 0, origin: 'own' })
 }
 
@@ -219,6 +224,7 @@ async function bill(now = new Date()) {
   for (const b of await boxes().find({ kind: 'customer', status: { $in: ['ready', 'verifying', 'paused'] }, 'billing.nextChargeAt': { $lte: now } }).toArray()) {
     if (b.expiresAt && new Date(b.expiresAt) <= now) { await stop(b, 'expired', `⌛ ${b._id} has expired (it wasn't renewed), so ${b.local}@${b._id} has stopped.`); continue }
     if (await charge(b.chatId, MONTHLY, `${b.local}@${b._id} monthly`)) {
+      await sale(b.chatId, 'business-email-renewal', MONTHLY, { domain: b._id, address: `${b.local}@${b._id}` })
       await boxes().updateOne({ _id: b._id }, { $set: { 'billing.nextChargeAt': new Date(new Date(b.billing.nextChargeAt).getTime() + MONTH), status: b.status === 'paused' ? 'ready' : b.status, pausedAt: null }, $inc: { 'billing.paidMonths': 1 } })
       S.bot.sendMessage(b.chatId, b.status === 'paused' ? `✅ ${b.local}@${b._id} is active again — ${usd(MONTHLY)} paid.` : `🧾 ${usd(MONTHLY)} paid for ${b.local}@${b._id} (next month).`).catch(() => {})
       continue

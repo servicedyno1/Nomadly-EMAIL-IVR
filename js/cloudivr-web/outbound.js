@@ -161,7 +161,7 @@ async function trialStatus(db, numbersApi, chatId) {
     db.collection('state').findOne({ _id: `ivrTrialUsed_${chatId}` }),
     numbersApi.myNumbers(chatId),
   ])
-  const hasCaller = nums.some(n => n.status === 'active' && ['telnyx', 'signalwire', 'multitel', 'infobip', 'retell'].includes(n.provider) && phoneConfig.canAccessFeature(n.plan, 'ivrOutbound'))
+  const hasCaller = nums.some(n => n.status === 'active' && ['telnyx', 'signalwire', 'multitel', 'infobip', 'retell', '2chat'].includes(n.provider) && phoneConfig.canAccessFeature(n.plan, 'ivrOutbound'))
   const used = !!p?.ivrTrialUsed || st?.val === true
   const heldUntil = p?.ivrTrialPendingAt ? new Date(p.ivrTrialPendingAt).getTime() + TRIAL_HOLD_MS : 0
   const inProgress = !used && heldUntil > Date.now()
@@ -185,7 +185,7 @@ function routes(router, { db, h, numbersApi, audioLibraryService, voiceService, 
     if (!trial) {
       caller = await numbersApi.findMine(chatId, b.callerId)
       if (!caller || caller.status !== 'active') return { err: [400, 'invalid_caller', 'Pick one of your active numbers as caller ID.'] }
-      if (!['telnyx', 'signalwire', 'multitel', 'infobip', 'retell'].includes(caller.provider) || caller.provider === 'signalwire_fax') return { err: [400, 'invalid_caller', 'This number cannot place outbound IVR calls.'] }
+      if (!['telnyx', 'signalwire', 'multitel', 'infobip', 'retell', '2chat'].includes(caller.provider) || caller.provider === 'signalwire_fax') return { err: [400, 'invalid_caller', 'This number cannot place outbound IVR calls.'] }
       if (!phoneConfig.canAccessFeature(caller.plan, 'ivrOutbound')) return { err: [403, 'plan_upgrade_required', 'Quick IVR calls need the Pro plan or higher on the caller number.'] }
     }
     let callerId = trial ? null : caller.phoneNumber
@@ -323,7 +323,7 @@ function routes(router, { db, h, numbersApi, audioLibraryService, voiceService, 
     const results = []
     for (const to of cfg.targets) {
       const r = await voiceService.initiateOutboundIvrCall(engineParams(chatId, cfg, to, trial)).catch(e => ({ error: e.message }))
-      results.push({ to, ok: !r?.error, error: r?.error ? strip(r.error) : null, callControlId: r?.callControlId || null, ...(r?.callerUsed ? { callerUsed: r.callerUsed } : {}) })
+      results.push({ to, ok: !r?.error, error: r?.error ? strip(r.error) : null, callControlId: r?.callControlId || null, ...(r?.callerUsed ? { callerUsed: r.callerUsed } : {}), ...(r?.callerIdRejected && cfg.showAs ? { callerIdRejected: true } : {}) })
     }
     doc.results = results
     await history.insertOne(doc)
@@ -331,7 +331,8 @@ function routes(router, { db, h, numbersApi, audioLibraryService, voiceService, 
     const ok = results.filter(r => r.ok).length
     if (!ok) return { status: 424, body: { error: 'call_failed', message: results[0]?.error || 'The call could not be started.', results } }
     const swapped = results.find(r => r.callerUsed)
-    return { status: 201, body: { started: ok, results, rate, callId: doc._id, mode: cfg.mode, ...(cfg.skipped?.length ? { skipped: cfg.skipped } : {}), ...(swapped ? { callerUsed: swapped.callerUsed, notice: `Your number ${cfg.showAs || cfg.callerId} can't be shown as caller ID right now, so this call went out from ${swapped.callerUsed}.` } : {}) } }
+    const cidRefused = !swapped && cfg.showAs && results.some(r => r.callerIdRejected)
+    return { status: 201, body: { started: ok, results, rate, callId: doc._id, mode: cfg.mode, ...(cfg.skipped?.length ? { skipped: cfg.skipped } : {}), ...(swapped ? { callerUsed: swapped.callerUsed, notice: `Your number ${cfg.showAs || cfg.callerId} can't be shown as caller ID right now, so this call went out from ${swapped.callerUsed}.` } : {}), ...(cidRefused ? { callerUsed: cfg.callerId, notice: `${cfg.showAs} can't be shown as caller ID right now (only numbers verified with us can be shown), so this call went out from ${cfg.callerId}.` } : {}) } }
   }
 
   // Preview the personalized script for the first few contacts before dialing (and who would be skipped).

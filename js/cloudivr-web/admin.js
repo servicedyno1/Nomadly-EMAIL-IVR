@@ -29,6 +29,8 @@ function createAdmin(db, { log = console.log, bulkCallService, adminAuth }) {
   const resellerDb = async (r) => { if (!clients[r.key]) clients[r.key] = MongoClient.connect(r.url, { serverSelectionTimeoutMS: 8000 }); return (await clients[r.key]).db(r.db) }
   const sumTx = (d, since, types) => d.collection('transactions').aggregate([{ $match: { createdAt: { $gt: since }, ...(types ? { type: { $in: types } } : {}) } }, { $group: { _id: '$type', n: { $sum: 1 }, usd: { $sum: '$amount' } } }, { $sort: { usd: -1 } }]).toArray()
 
+  try { require('../voice-map').start() } catch (e) { log(`[VoiceMap] watch start failed: ${e.message}`) }
+
   function routes(r, h) {
     const A = adminAuth.require
     r.get('/admin/fax-sales', A, h(async (req, res) => res.json(await require('../fax-sales').report(db))))
@@ -37,7 +39,28 @@ function createAdmin(db, { log = console.log, bulkCallService, adminAuth }) {
     r.get('/admin/channel-posts', A, h(async (req, res) => res.json({ targets: require('../channel-ads').targets(), items: (await require('../channel-ads').recentPosts(20)).map(({ _id, ...x }) => ({ slot: _id, ...x })) })))
     r.post('/admin/channel-posts/now', A, h(async (req, res) => { const ca = require('../channel-ads'), chat = ca.targets().find(t => t.chat === req.body?.chat)?.chat; if (req.body?.chat && !chat) return res.status(400).json({ error: 'Unknown channel' }); ca.postNow(chat).catch(() => {}); res.json({ started: true, chat: chat || ca.targets()[0]?.chat }) }))
     r.get('/admin/emily-misuse', A, h(async (req, res) => res.json({ items: await require('../emily-guard').list({ limit: Number(req.query.limit) || 100 }) })))
+    r.get('/admin/voice-map', A, h(async (req, res) => { const vm = require('../voice-map'), snap = await vm.snapshot(); res.json({ ...snap, events: await vm.events(Number(req.query.after) || 0) }) }))
     r.get('/admin/bird-spend', A, h(async (req, res) => res.json(await require('../bird-spend').status())))
+    // 2Chat UK numbers: orders the supplier couldn't fill (admin finishes them by hand) and numbers waiting for their forward.
+    r.get('/admin/twochat', A, h(async (req, res) => {
+      const orders = (await require('../pending-orders').waiting('2chat')).map(o => ({ id: o._id, chatId: o.chatId, placeholder: o.phoneNumber, where: o.meta?.label || o.phoneNumber, type: o.meta?.type || 'local', amount: o.amount, why: o.meta?.why || null, bought: o.meta?.bought?.phone_number || null, tries: o.tries || 0, createdAt: o.createdAt }))
+      const setup = []
+      for (const d of await db.collection('phoneNumbersOf').find({ 'val.numbers': { $elemMatch: { provider: '2chat', awaitingForward: true } } }).toArray())
+        for (const n of d.val.numbers.filter(x => x.provider === '2chat' && x.awaitingForward)) setup.push({ chatId: d._id, phoneNumber: n.phoneNumber, landingNumber: n.landingNumber, tries: n.forwardSetup?.tries || 0, lastTry: n.forwardSetup?.armedAt || null, nextTry: n.forwardSetup?.nextTryAt || null, since: n.purchaseDate })
+      res.json({ orders, setup })
+    }))
+    r.post('/admin/twochat/orders/:id/complete', A, h(async (req, res) => {
+      const reason = need(req, res); if (!reason) return
+      const number = String(req.body?.number || '').replace(/[^\d+]/g, ''), landing = String(req.body?.landing || '').replace(/[^\d+]/g, '') || null
+      if (!/^\+?44\d{9,10}$/.test(number)) return bad(res, 400, 'number', 'Enter the UK number you bought on 2Chat, e.g. +442012345678.')
+      if (landing && !/^\+?1\d{10}$/.test(landing)) return bad(res, 400, 'landing', 'The landing number must be a US/Canada number on our Infobip account, e.g. +17635550123.')
+      try {
+        const got = await require('../pending-orders').completeManual(req.params.id, number, landing)
+        await log1(req, 'twochat-complete', req.params.id, reason, got)
+        res.json(got)
+      } catch (e) { bad(res, 400, 'twochat', e.message) }
+    }))
+    r.post('/admin/twochat/check/:number', A, h(async (req, res) => res.json(await require('../twochat').checkNow(decodeURIComponent(req.params.number)))))
     r.post('/admin/bird-spend/topup', A, h(async (req, res) => {
       const reason = need(req, res); if (!reason) return
       try {
@@ -127,6 +150,11 @@ function createAdmin(db, { log = console.log, bulkCallService, adminAuth }) {
         if (e.chatId && e.name === 'page_view') lastUser[e.chatId] = e.path
       }
       const visitorExits = count(Object.entries(lastAnon).filter(([a]) => !anonOf[a] && !seen.done.has(a)).map(([, p]) => p || '/')).slice(0, 10)
+      // Buying steps: distinct people (account, else device) who reached each step.
+      const BUY = [['buy_viewed', 'Opened Get a number'], ['search', 'Searched numbers'], ['plan_picked', 'Picked a plan'], ['number_picked', 'Picked a number'], ['checkout_started', 'Pressed Pay'], ['paid', 'Paid']]
+      const who = (e) => e.chatId || anonOf[e.anon] || e.anon
+      const buyFunnel = BUY.map(([name, label]) => [label, new Set(events.filter(e => e.name === name).map(who).filter(Boolean)).size])
+      const checkoutFailed = events.filter(e => e.name === 'checkout_failed').length
       const userExits = count(ids.filter(id => !paid.has(id) && lastUser[id]).map(id => lastUser[id])).slice(0, 10)
       res.json({
         days, signups: accs.length, optIn: accs.filter(a => a.marketingOptIn).length, paid: ids.filter(id => paid.has(id)).length,
@@ -134,7 +162,7 @@ function createAdmin(db, { log = console.log, bulkCallService, adminAuth }) {
         byDevice: count(accs.map(a => (/mobile|iphone|android/i.test(a.signupDevice || '') ? 'Phone' : a.signupDevice ? 'Computer' : 'Unknown'))),
         purposes: count(answered.flatMap(p => p.purposes || [])), skipped: answered.filter(p => !(p.purposes || []).length).length, unanswered: accs.length - answered.length,
         funnel: [['Visited the site', seen.visit.size], ['Opened sign-up', seen.started.size], ['Signed up (tracked visits)', seen.done.size], ['Said what they need', answered.filter(p => (p.purposes || []).length).length], ['Added money', ids.filter(id => paid.has(id)).length]],
-        visitorExits, userExits,
+        visitorExits, userExits, buyFunnel, checkoutFailed,
       })
     }))
 

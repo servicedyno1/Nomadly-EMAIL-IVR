@@ -86,7 +86,7 @@ function createCloudIvrWeb(deps) {
       } catch (e) { log(`[CloudIVR-Web] calendar feed error: ${e.message}`); res.sendStatus(500) }
     })
     r.get('/public/catalog', h(async (req, res) => { const c = numbers.catalog(); await mollie.warm(req); res.json({
-      ...c, cardPayments: c.cardPayments || mollie.cardsLive(req), paymentMethods: await mollie.publicMethods(req).catch(() => []), coins: deps.coins || [], minTopup: wallet.MIN_TOPUP_USD, supportLink: support.supportLink(), channelLink: String(process.env.CLOUDIVR_CHANNEL_LINK || '').trim(),
+      ...c, cardPayments: c.cardPayments || mollie.cardsLive(req), paymentMethods: await mollie.publicMethods(req).catch(() => []), bulkSms: require('../bulk-esim/core').configured() && !(await require('../bulk-esim/core').closed().catch(() => false)), coins: deps.coins || [], minTopup: wallet.MIN_TOPUP_USD, supportLink: support.supportLink(), channelLink: String(process.env.CLOUDIVR_CHANNEL_LINK || '').trim(),
     }) }))
     trycall.routes(r, { ...deps, db, h })
     publicStats.routes(r, { db, h })
@@ -191,6 +191,9 @@ function createCloudIvrWeb(deps) {
     r.post('/campaigns', permission('campaign'))
     r.post('/calls/quick', permission('quick'))
     require('./esim').routes(r, { h, legalProfile })
+    const bulkSms = require('./bulksms').createBulkSms({ db, h, walletOps: require('./wallet').walletOps, log })
+    bulkSms.routes(r)
+    require('../active-slot').singletonInterval('cloudivr-bulksms-notices', () => bulkSms.deliver().catch(e => log(`[BulkSMS web] deliver: ${e.message}`)), 5000)
     const offers = createOffers(db, { log })
     offers.routes(r, { h })
     offersRef = offers
@@ -262,7 +265,7 @@ function createCloudIvrWeb(deps) {
       const all = [...nums, ...mobile, ...texting], now = Date.now()
       const [balance, unread, campaigns, pendingVerification, trial, liveCampaigns, messagesUnread, textsThisMonth] = await Promise.all([
         wallet.walletOps(db).balance(id),
-        db.collection('webNotifications').countDocuments({ chatId: id, read: false }),
+        notify.alertCount(id),
         db.collection('bulkCallCampaigns').countDocuments({ chatId: id, status: { $in: ['running', 'paused', 'scheduled'] } }),
         db.collection('telnyxRegSessions').countDocuments({ chatId: id, status: 'collecting' }),
         outbound.trialStatus(db, numbersApi, id).catch(() => ({ available: false })),

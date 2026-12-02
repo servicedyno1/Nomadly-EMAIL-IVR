@@ -500,6 +500,10 @@ async function maybeNudgeImsUser(strChatId, simCarrier, appVersion) {
 
 // ─── Register Express Routes ───
 
+// /bulkoff (admin) also pauses the Android app: maintenance screen, no campaigns handed out or created.
+const bulkClosed = () => require('./bulk-esim/core').closed().catch(() => false)
+const CLOSED_MSG = 'BulkSMS is temporarily unavailable. Campaigns are paused — we will let you know when it is back.'
+
 function registerRoutes(app, get, set, increment, clicksOfSms, today, week, month, year) {
 
   // ── Bootstrap config for the SMS app ──
@@ -508,12 +512,13 @@ function registerRoutes(app, get, set, increment, clicksOfSms, today, week, mont
   // rebuilding+redistributing the APK). All fields are optional — when
   // `apiBase` is absent or blank the app stays on its baked-in seed URL.
   // Kept on the same Express app so it's served by every deployment.
-  app.get('/sms-app/config', (_req, res) => {
+  app.get('/sms-app/config', async (_req, res) => {
+    const off = await bulkClosed()
     res.json({
       apiBase: process.env.SMS_APP_API_BASE || null,
       minAppVersion: process.env.SMS_APP_MIN_VERSION || null,
-      maintenance: process.env.SMS_APP_MAINTENANCE === 'true',
-      maintenanceMessage: process.env.SMS_APP_MAINTENANCE_MESSAGE || null,
+      maintenance: off || process.env.SMS_APP_MAINTENANCE === 'true',
+      maintenanceMessage: off ? CLOSED_MSG : process.env.SMS_APP_MAINTENANCE_MESSAGE || null,
     })
   })
 
@@ -674,6 +679,7 @@ function registerRoutes(app, get, set, increment, clicksOfSms, today, week, mont
   // Get all campaigns for user
   app.get('/sms-app/campaigns/:chatId', async (req, res) => {
     try {
+      if (await bulkClosed()) return res.json({ campaigns: [], maintenance: true, message: CLOSED_MSG })
       const campaigns = await getCampaigns(req.params.chatId)
       res.json({ campaigns })
     } catch (error) {
@@ -686,6 +692,7 @@ function registerRoutes(app, get, set, increment, clicksOfSms, today, week, mont
     try {
       const { chatId, name, content, contacts, smsGapTime, scheduledAt, source } = req.body
       if (!chatId) return res.status(400).json({ error: 'chatId required' })
+      if (await bulkClosed()) return res.status(503).json({ error: CLOSED_MSG })
 
       // Enforce subscription
       const sub = await checkSubscription(chatId)

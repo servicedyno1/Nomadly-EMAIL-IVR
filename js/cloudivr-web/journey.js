@@ -1,7 +1,7 @@
 'use strict'
 // Journey events for performance + marketing (signup source, chosen service, buying steps, drop-offs).
 // Public route; the account id is attached when signed in. Names are whitelisted; props are trimmed.
-const NAMES = new Set(['page_view', 'signup_started', 'signup_done', 'purpose_picked', 'purpose_skipped', 'buy_viewed', 'search', 'checkout_started', 'paid', 'checkout_failed', 'intl_texting_country', 'travel_esim_zone', 'travel_esim_paid', 'lookup_done', 'upgrade_viewed'])
+const NAMES = new Set(['page_view', 'signup_started', 'signup_done', 'purpose_picked', 'purpose_skipped', 'buy_viewed', 'search', 'plan_picked', 'number_picked', 'checkout_started', 'paid', 'checkout_failed', 'intl_texting_country', 'travel_esim_zone', 'travel_esim_paid', 'lookup_done', 'upgrade_viewed', 'referral_copied'])
 const clean = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).slice(0, 12).map(([k, v]) => [String(k).slice(0, 40), typeof v === 'number' || typeof v === 'boolean' ? v : String(v ?? '').slice(0, 300)]))
 
 function createJourney({ db, h, accountOf }) {

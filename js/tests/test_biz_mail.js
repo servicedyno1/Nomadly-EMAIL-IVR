@@ -63,6 +63,8 @@ const ok = (n, c, x = '') => { if (!c) fail++; console.log(`${c ? '✅' : '❌'}
   wallet[7] = 25; await M.bill(); const after = await db.collection('bizEmailDomains').findOne({ _id: 'mine.com' })
   ok('topped up → charged $20, active again, next month set', after.status === 'ready' && wallet[7] === 5 && new Date(after.billing.nextChargeAt) > new Date())
   await db.collection('bizEmailDomains').updateOne({ _id: 'mine.com' }, { $set: { 'billing.nextChargeAt': past, status: 'paused', pausedAt: new Date(Date.now() - 8 * 864e5) } }); wallet[7] = 0
+  const tx = await db.collection('transactions').find({ chatId: '7' }).sort({ createdAt: 1 }).toArray()
+  ok('sales records: domain $30 + email $20 (new), email $20 (own), monthly $20', JSON.stringify(tx.map(t => `${t.type}:${t.amount}`)) === JSON.stringify(['domain:30', 'business-email:20', 'business-email:20', 'business-email-renewal:20']), tx.map(t => `${t.type}:${t.amount}`).join(' '))
   await M.bill(); ok('7 days unpaid → stopped', (await db.collection('bizEmailDomains').findOne({ _id: 'mine.com' })).status === 'stopped')
   // mini app auth
   const user = JSON.stringify({ id: 7 }), auth = String(Math.floor(Date.now() / 1000))
