@@ -980,3 +980,4 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - No fax, no number porting into Vobiz, no CNAM lookup. Has 10DLC/toll-free registration, AMD, campaigns, sub-accounts, SIP trunks (IP/credential).
 - Verdict: cannot replace MultiTEL (custom CID, international numbers, fax, CNAM). Possible add-on: cheap US texting numbers or a secondary US outbound route using owned numbers.
 - Note: Vobiz API paths must have no trailing slash (a trailing slash gives a 307 to an internal http host).
+- Vobiz no-verification scan (2026-12-02): voice inventory is India only, 6,715 numbers, none needing Aadhaar or registration (80-series $5/month: 5,780; 79-series $6/month: 935; voice only, no setup fee). Messaging: US local $1+$1 (texts, picture messages, calls; no documents, but 10DLC needed before sending to US phones) and GB local $3+$3 (texts only, no documents). There is no stock in any other country.
