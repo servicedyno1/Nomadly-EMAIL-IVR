@@ -9,7 +9,7 @@ const plFr = (n, one, many) => `${n} ${n <= 1 ? one : many}`
 const en = {
   hi: (n) => (n ? `Hi ${n},` : 'Hi there,'),
   labels: { number: 'Number', plan: 'Plan', country: 'Country', renews: 'Renews on', monthly: 'Monthly price', paid: 'Paid from wallet', next: 'Next renewal', balance: 'Wallet balance', added: 'Added', newBalance: 'New balance', from: 'From', to: 'To', when: 'When', length: 'Length', calls: 'Calls', answered: 'Answered', pressed: 'Pressed a key', transferred: 'Transferred', voicemail: 'Voicemail', messagesLeft: 'Messages left', noAnswer: 'No answer', failed: 'Failed / busy', callsIn: 'Calls received', missed: 'Missed', voicemails: 'Voicemails', texts: 'Texts', outgoing: 'Outgoing calls', minutes: 'Minutes' },
-  foot: { why: (e) => `You're getting this because ${e} has a CloudIVR account.`, settings: 'Email settings', support: 'Message support', off: { weekly: 'Stop weekly summaries', campaigns: 'Stop campaign reports', voicemail: 'Stop voicemail alerts', receptionist: 'Stop AI receptionist messages', missed: 'Stop missed-call alerts' } },
+  foot: { why: (e) => `You're getting this because ${e} has a CloudIVR account.`, settings: 'Email settings', support: 'Message support', off: { weekly: 'Stop weekly summaries', daily: 'Stop daily activity emails', campaigns: 'Stop campaign reports', voicemail: 'Stop voicemail alerts', receptionist: 'Stop AI receptionist messages', missed: 'Stop missed-call alerts' } },
   adds: {
     standard: ['Keypad menu — press 1 for sales', 'Ring groups — ring several phones at once', 'Call recording', 'AI call summaries'],
     pro: ['Quick IVR & recorded-message campaigns', 'AI conversation campaigns — an AI talks with each lead', 'Verify your customers identity via OTP', 'Scheduled calls & saved presets'],
@@ -202,6 +202,19 @@ const en = {
     covered: (d, f) => `Your wallet (${f.usd(d.balance)}) covers everything due this week.`,
     cta: (d) => (d.quiet ? 'Place a Quick IVR call' : 'Open CloudIVR'),
   },
+  daily: {
+    subject: (d) => `Today on CloudIVR: ${pl(d.callsIn + d.outgoing, 'call', 'calls')}, ${pl(d.smsIn + d.smsOut, 'text', 'texts')}${d.missed ? `, ${d.missed} missed` : ''}`,
+    preheader: (d, f) => `Last 24 hours · Wallet ${f.usd(d.balance)}`,
+    eyebrow: () => 'Daily activity',
+    title: (d) => (d.missed ? `${pl(d.missed, 'caller', 'callers')} didn’t reach you today.` : 'Here’s your day.'),
+    intro: () => 'Calls, texts, voicemails and campaigns from the last 24 hours.',
+    campaigns: (d) => `${pl(d.campaigns, 'campaign', 'campaigns')} finished · ${pl(d.campaignCalls, 'call', 'calls')} · ${d.campaignAnswered} answered`,
+    busiest: (d) => `Busiest number: ${d.busiest.phone} with ${d.busiest.n} calls.`,
+    renewalsTitle: 'Renewing in the next 7 days',
+    short: (d, f) => `Your wallet (${f.usd(d.balance)}) is ${f.usd(d.shortfall)} short of what’s due this week.`,
+    covered: (d, f) => `Your wallet (${f.usd(d.balance)}) covers everything due this week.`,
+    cta: (d) => (d.missed ? 'Call them back' : 'Open CloudIVR'),
+  },
   textingStep: {
     labels: { status: 'Status', expected: 'Expected by', bill: 'Next monthly fee', refund: 'Refunded to wallet' },
     cta: 'Open Landline to Texting',
@@ -216,7 +229,7 @@ const en = {
       failed: { subject: (d) => `We couldn’t set up texting for ${d.phone}`, eyebrow: 'Not approved', title: () => 'This number couldn’t be text-enabled.', status: 'Not approved', intro: (d, f) => `The carrier didn’t approve texting for ${d.phone}.${d.refund ? ` ${f.usd(d.refund)} has gone back to your wallet.` : ''} Reply to this email if you’d like us to look into it.` },
     },
   },
-  off: { ask: { title: 'Stop these emails?', body: (w) => `You’ll stop getting ${w}. Receipts, renewal notices and wallet alerts still arrive.`, button: 'Yes, stop them' }, title: 'You’re unsubscribed', body: (w) => `You won’t get ${w} anymore. Changed your mind? Switch them back on in Settings → Email notifications.`, what: { weekly: 'weekly summaries', campaigns: 'campaign reports', voicemail: 'voicemail alerts', receptionist: 'AI receptionist messages', missed: 'missed-call alerts' }, back: 'Open CloudIVR', bad: 'This link is invalid or has expired.' },
+  off: { ask: { title: 'Stop these emails?', body: (w) => `You’ll stop getting ${w}. Receipts, renewal notices and wallet alerts still arrive.`, button: 'Yes, stop them' }, title: 'You’re unsubscribed', body: (w) => `You won’t get ${w} anymore. Changed your mind? Switch them back on in Settings → Email notifications.`, what: { weekly: 'weekly summaries', daily: 'daily activity emails', campaigns: 'campaign reports', voicemail: 'voicemail alerts', receptionist: 'AI receptionist messages', missed: 'missed-call alerts' }, back: 'Open CloudIVR', bad: 'This link is invalid or has expired.' },
 }
 
 const fr = {

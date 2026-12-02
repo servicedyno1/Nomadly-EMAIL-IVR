@@ -265,7 +265,7 @@ function createCloudIvrWeb(deps) {
       const all = [...nums, ...mobile, ...texting], now = Date.now()
       const [balance, unread, campaigns, pendingVerification, trial, liveCampaigns, messagesUnread, textsThisMonth] = await Promise.all([
         wallet.walletOps(db).balance(id),
-        db.collection('webNotifications').countDocuments({ chatId: id, read: false }),
+        notify.alertCount(id),
         db.collection('bulkCallCampaigns').countDocuments({ chatId: id, status: { $in: ['running', 'paused', 'scheduled'] } }),
         db.collection('telnyxRegSessions').countDocuments({ chatId: id, status: 'collecting' }),
         outbound.trialStatus(db, numbersApi, id).catch(() => ({ available: false })),

@@ -92,7 +92,7 @@ export default function Inbox() {
   const s = useSearch(items, n => [n.text, n.kind, NAME[n.kind], n.meta?.coupon]);
   return (
     <div data-testid="inbox-page">
-      <PageHeader label="Home" title="Notifications" sub="Alerts about your wallet, billing, campaigns and calls. Conversations live in Messages." testid="inbox-header">
+      <PageHeader label="Home" title="Alerts & updates" sub="Missed calls, voicemails, campaign results and billing warnings. Offers and receipts are listed here too but never add to the bell count. Conversations live in Messages." testid="inbox-header">
         <button className="civr-btn civr-btn-ghost civr-btn-sm" onClick={markRead} disabled={!unreadOf(kind)} data-testid="inbox-mark-read-button"><CheckCheck className="w-4 h-4" />{kind ? 'Mark these as read' : 'Mark all read'}{unreadOf(kind) ? <span data-testid="inbox-mark-read-count"> ({unreadOf(kind)})</span> : null}</button>
       </PageHeader>
       <div className="flex flex-col lg:flex-row lg:items-center gap-3 mb-6">

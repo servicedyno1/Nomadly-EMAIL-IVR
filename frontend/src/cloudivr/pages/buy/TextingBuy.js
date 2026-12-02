@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { Check } from 'lucide-react';
 import { api, money, useApi } from '../../api';
 import { cp } from '../../paths';
+import { track } from '../../track';
 import { Flag } from '../../Pickers';
 import { Spinner, ErrorNote, Label } from '../../ui';
 import { WalletPay } from '../../WalletPay';
@@ -56,14 +57,15 @@ export function TextingBuy({ onStage }) {
     try { const d = await api(`/numbers/search?country=${it.country}&type=${it.type}&texting=1`); setRes((d.numbers || []).filter(n => n.capabilities?.sms)); } catch (e) { setErr(e); } finally { setBusy(''); }
   };
   const buy = async () => {
-    setBusy('buy'); setErr(null);
+    setBusy('buy'); setErr(null); track('checkout_started', { kind: 'texting', plan: data.plan, method: 'wallet' });
     try {
       const d = await api('/numbers/checkout', { method: 'POST', body: { phoneNumber: pick.phoneNumber, plan: data.plan, method: 'wallet', autoRenew: true, withTexting: true } });
+      if (!d.order) track('paid', { kind: 'texting', plan: data.plan, method: 'wallet' });
       refreshSummary();
       if (d.order) return nav(cp(`/app/orders/${encodeURIComponent(d.order.id)}`));
       toast.success(`${d.number?.phoneNumber || pick.phoneNumber} is yours`);
       nav(cp(`/app/numbers/${encodeURIComponent(d.number?.phoneNumber || pick.phoneNumber)}`));
-    } catch (e) { setErr(e); toast.error(e.message); } finally { setBusy(''); }
+    } catch (e) { setErr(e); toast.error(e.message); track('checkout_failed', { kind: 'texting', error: e.code || e.message }); } finally { setBusy(''); }
   };
   const intl = country;
   // Same rule as calling numbers: free with the plan in its countries, otherwise plan + country charge.

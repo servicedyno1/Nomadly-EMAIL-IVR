@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, ArrowRight, AlertTriangle, ChevronRight } from 'lucide-react';
-import { money, day, enc, startPrice, useApi } from '../../api';
+import { money, day, enc, startPrice, useApi, fmtPhone } from '../../api';
 import { useShell } from '../../Shell';
 import { statusPill } from '../../ui';
 import { cp } from '../../paths';
@@ -47,7 +47,7 @@ function NumberRow({ n, i, pv, catalog }) {
     <div className={`py-4 -mx-2 px-2 rounded-lg ${n.isSubNumber ? 'ml-2 sm:ml-6 pl-3 border-l-2 border-[var(--c-border)]' : ''}`} data-testid={`dashboard-number-${i}`}>
       <Link to={numberLink(n)} className="flex items-center gap-4 min-h-[44px] hover:text-[var(--c-accent)] transition-colors" data-testid={`dashboard-number-${i}-link`}>
         <div className="flex-1 min-w-0">
-          <div className="font-mono text-lg truncate" data-testid={`dashboard-number-${i}-phone`}>{pv.phone(n.phoneNumber)}</div>
+          <div className="font-mono text-lg truncate" data-testid={`dashboard-number-${i}-phone`}>{fmtPhone(pv.phone(n.phoneNumber))}</div>
           <div className="text-xs text-[#a1a1aa] mt-1">{calling ? (n.countryName || n.country) : <>{n.texting ? n.planName : `${n.countryName || n.country} · ${n.planName}`} · separate service{n.planNumber && <> · included with {pv.phone(n.planNumber)}</>}{n.expiresAt && <> · {n.texting ? 'next bill' : n.autoRenew ? 'renews' : 'expires'} {day(n.expiresAt)}</>}</>}</div>
         </div>
         <span className={statusPill(n.status)} data-testid={`dashboard-number-${i}-status`}>{n.status}</span><ChevronRight className="w-4 h-4 text-[#a1a1aa]" />

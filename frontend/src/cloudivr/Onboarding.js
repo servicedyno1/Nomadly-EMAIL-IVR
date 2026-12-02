@@ -60,7 +60,7 @@ export function Onboarding({ data, setData }) {
           <>
             <span className="w-12 h-12 rounded-full bg-[#34d399]/15 text-[#34d399] grid place-items-center civr-pop"><Sparkles className="w-6 h-6" /></span>
             <h2 id="onb-title" className="civr-page-title text-3xl mt-5">Your plan to get going</h2>
-            <p className="text-[#a1a1aa] mt-2">Three steps picked for you. They also stay on your Overview and at the top of the menu.</p>
+            <p className="text-[#a1a1aa] mt-2">Three steps picked for you. They also stay on your Home page.</p>
             <ol className="mt-7 space-y-3" data-testid="onboarding-plan">
               {recs.map(([label, to], i) => (
                 <li key={to} className="civr-rise" style={{ animationDelay: `${i * 90}ms` }}>
@@ -72,7 +72,7 @@ export function Onboarding({ data, setData }) {
               ))}
             </ol>
             <div className="flex flex-wrap justify-end gap-2 mt-8">
-              <button type="button" className="civr-btn civr-btn-ghost" onClick={finish} data-testid="onboarding-done">Go to my Overview</button>
+              <button type="button" className="civr-btn civr-btn-ghost" onClick={finish} data-testid="onboarding-done">Go to Home</button>
               {trial?.available && <button type="button" className="civr-btn civr-btn-primary" onClick={() => { finish(); nav(cp('/app/quick-call')); }} data-testid="onboarding-free-call">Make my free call first</button>}
             </div>
           </>

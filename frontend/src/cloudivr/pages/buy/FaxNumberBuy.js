@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { Printer, Search, Loader2, Check } from 'lucide-react';
 import { api, money, useApi } from '../../api';
 import { cp } from '../../paths';
+import { track } from '../../track';
 import { Field, ErrorNote } from '../../ui';
 import { WalletPay } from '../../WalletPay';
 import { FaxSuggest } from './FaxSuggest';
@@ -54,13 +55,14 @@ export function FaxNumberBuy({ balance, onBought, onStage }) {
     setTimeout(() => document.querySelector('[data-testid="fax-buy-search-form"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
   };
   const buy = async () => {
-    setBusy('buy'); setError(null);
+    setBusy('buy'); setError(null); track('checkout_started', { kind: 'fax', method: 'wallet' });
     try {
       const d = await api('/fax-numbers', { method: 'POST', body: { phoneNumber: pick.phoneNumber, autoRenew } });
+      track('paid', { kind: 'fax', method: 'wallet' });
       sessionStorage.removeItem('civr.faxPick');
       toast.success(d.pending ? `Payment received — we're setting up ${d.number.phoneNumber} and will message you when it's ready` : d.number.registration?.needsDetails ? `${d.number.phoneNumber} is paid and reserved — one quick step left to switch it on` : d.number.status === 'pending_registration' ? `${d.number.phoneNumber} is waiting for the carrier’s approval` : `${d.number.phoneNumber} is your fax number`);
       onBought?.(); nav(cp('/app/fax'));
-    } catch (err) { setError(err); toast.error(err.message); } finally { setBusy(''); }
+    } catch (err) { setError(err); toast.error(err.message); track('checkout_failed', { kind: 'fax', error: err.code || err.message }); } finally { setBusy(''); }
   };
   return (
     <>{offer?.countries?.length > 1 && <FaxSuggest onPick={fromEmily} />}

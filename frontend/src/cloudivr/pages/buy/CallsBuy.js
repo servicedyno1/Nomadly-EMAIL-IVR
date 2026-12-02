@@ -9,7 +9,7 @@ import { Field, Spinner, ErrorNote, Label } from '../../ui';
 import { cp } from '../../paths';
 import Checkout from './Checkout';
 import { PlanFeatures, RecommendedBadge, availablePlans, PLAN_JOB } from '../../PlanFeatures';
-import { PlanSuggest } from '../../PlanSuggest';
+import { track } from '../../track';
 import { usePrivacy } from '../../privacy';
 import { Flag, IconSelect } from '../../Pickers';
 import { saveIntent, setupPath, USE_PLAN, rememberedUse } from './setupIntent';
@@ -85,23 +85,24 @@ function Results({ res, isOn, onPick, planTexting, planId }) {
 
 function PlanPicker({ plans, value, onChange, pick, businessOnly }) {
   return (
-    <>{!businessOnly && <div className="mb-4"><PlanSuggest dark onPick={onChange} testid="buy-plan-suggest" /></div>}
     <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-4" data-testid="buy-plan-picker">
-      {availablePlans(plans).map(p => { const locked = businessOnly && p.id !== 'business'; return (
-        <button key={p.id} type="button" disabled={locked} onClick={() => onChange(p.id)} aria-pressed={value === p.id} data-testid={`buy-plan-${p.id}`} data-selected={value === p.id ? 'true' : 'false'} title={locked ? 'Numbers from this country come with the Business plan' : undefined}
-          className={`civr-card text-left p-6 flex flex-col ${value === p.id ? 'civr-trace' : ''} ${locked ? 'opacity-45 cursor-not-allowed' : ''}`}>
+      {availablePlans(plans).map(p => { const locked = businessOnly && p.id !== 'business'; const on = value === p.id; return (
+        <button key={p.id} type="button" disabled={locked} onClick={() => onChange(p.id)} aria-pressed={on} data-testid={`buy-plan-${p.id}`} data-selected={on ? 'true' : 'false'} title={locked ? 'Numbers from this country come with the Business plan' : undefined}
+          className={`civr-card text-left p-6 flex flex-col ${on ? 'civr-trace' : ''} ${locked ? 'opacity-45 cursor-not-allowed' : ''}`}>
           {locked && <span className="text-[11px] uppercase tracking-wider text-[#fbbf24] mb-2" data-testid={`buy-plan-${p.id}-locked`}>Business plan only for this country</span>}
           <div className="flex items-center justify-between gap-2 min-h-[28px]">
             <span className="font-display text-2xl font-bold">{p.name}</span>
-            <span className="flex items-center gap-2">{p.recommended && <RecommendedBadge testid={`buy-plan-${p.id}-recommended`} />}{value === p.id && <Check className="w-5 h-5 text-[#818cf8]" />}</span>
+            <span className="flex items-center gap-2">{p.recommended && <RecommendedBadge testid={`buy-plan-${p.id}-recommended`} />}{on && <Check className="w-5 h-5 text-[#818cf8]" />}</span>
           </div>
           {PLAN_JOB[p.id] && <div className="text-xs text-[var(--c-muted)]" data-testid={`buy-plan-${p.id}-job`}>{PLAN_JOB[p.id]}</div>}
           <div className="text-2xl font-semibold tabular-nums mt-2">{money(p.price + addonOf(pick, p.id))}<span className="text-xs text-[#a1a1aa]"> /month</span></div>
+          {p.minutes > 0 && <div className="mt-2 inline-flex self-start items-center gap-1.5 rounded-full bg-[var(--c-accent-strong,#6366f1)]/15 text-[var(--c-accent,#818cf8)] px-3 py-1 text-sm font-semibold" data-testid={`buy-plan-${p.id}-minutes`}><Clock className="w-3.5 h-3.5" />{`${p.minutes} minutes / month included`}</div>}
           {pick && <div className="text-xs text-[var(--c-muted)] mt-1" data-testid={`buy-plan-${p.id}-breakdown`}>{addonOf(pick, p.id) > 0 ? `Plan ${money(p.price)} + country charge ${money(addonOf(pick, p.id))}` : 'Number included free with this plan'}</div>}
-          <div className="mt-4"><PlanFeatures plan={p} plans={plans} compact testid={`buy-plan-${p.id}-feature`} /></div>
+          <div className="mt-4 flex-1"><PlanFeatures plan={p} plans={plans} compact testid={`buy-plan-${p.id}-feature`} /></div>
+          {!locked && <span className={`civr-btn mt-5 w-full justify-center ${on ? 'civr-btn-ghost' : 'civr-btn-primary'}`} aria-hidden="true" data-testid={`buy-plan-${p.id}-choose`}>{on ? <><Check className="w-4 h-4" />Selected</> : `Choose ${p.name}`}</span>}
         </button>
       ); })}
-    </div></>
+    </div>
   );
 }
 
@@ -189,12 +190,12 @@ export function CallsBuy({ extraOf, onStage }) {
   const avail = (id) => catalog.plans.find(p => p.id === id && p.available);
   const businessOnly = false;
   const planObj = extraOf ? avail(plan) || avail(catalog.recommendedPlan) || catalog.plans.find(p => p.available) : avail(plan) || null;
-  const choosePlan = (id) => { setPlan(id); setChanging(false); setTimeout(() => document.querySelector('[data-testid="buy-number-step"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150); };
+  const choosePlan = (id) => { track('plan_picked', { plan: id }); setPlan(id); setChanging(false); setTimeout(() => document.querySelector('[data-testid="buy-number-step"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150); };
   const total = extraOf ? Math.round(picks.reduce((t, p) => t + Math.max(0.5, (p.extraPrice ?? extra?.price ?? 0) * (extra?.prorate ?? 1)), 0) * 100) / 100 : planObj ? planObj.price + addonOf(pick, planObj.id) : 0;
 
   const search = async (e) => {
     e.preventDefault(); setBusy('search'); setError(null); setPick(null); setPicks([]);
-    try { setRes(await api(`/numbers/search?country=${q.country}&type=${q.type}${q.areaCode ? `&areaCode=${q.areaCode}` : ''}`)); } catch (err) { setError(err); setRes(null); } finally { setBusy(''); }
+    try { const r = await api(`/numbers/search?country=${q.country}&type=${q.type}${q.areaCode ? `&areaCode=${q.areaCode}` : ''}`); setRes(r); track('search', { country: q.country, type: q.type, areaCode: !!q.areaCode, results: r.numbers?.length || 0, extra: !!extraOf }); } catch (err) { setError(err); setRes(null); } finally { setBusy(''); }
   };
   const topUp = (shortBy) => {
     sessionStorage.setItem(RESUME_KEY, JSON.stringify({ q, res, pick: single, picks, plan: planObj?.id, coupon }));
@@ -202,13 +203,15 @@ export function CallsBuy({ extraOf, onStage }) {
   };
   const isOn = (n) => (extraOf ? picks.some(p => p.phoneNumber === n.phoneNumber) : single?.phoneNumber === n.phoneNumber);
   const onPick = (n) => {
-    if (!extraOf) { setPick(n); setTimeout(() => document.querySelector('[data-testid="buy-pay-step"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150); return; }
+    if (!extraOf) { track('number_picked', { country: q.country, type: q.type, plan: planObj?.id }); setPick(n); setTimeout(() => document.querySelector('[data-testid="buy-pay-step"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150); return; }
     if (isOn(n)) return setPicks(ps => ps.filter(p => p.phoneNumber !== n.phoneNumber));
     if (picks.length >= slots) return toast.error(`This plan has room for ${slots} more extra number${slots === 1 ? '' : 's'}. Untick one first, or upgrade the plan.`);
     setPicks(ps => [...ps, n]);
   };
   const buy = async ({ method, coin, autoRenew, texting, useWallet }) => {
     setBusy('buy'); setError(null);
+    const ev = { kind: extraOf ? 'extra' : 'calls', plan: planObj?.id, method, total, coupon: !!coupon };
+    track('checkout_started', ev);
     try {
       const d = extraOf
         ? method === 'crypto'
@@ -216,6 +219,7 @@ export function CallsBuy({ extraOf, onStage }) {
           : await api(`/numbers/${enc(extraOf)}/extra`, { method: 'POST', body: { phoneNumbers: picks.map(p => p.phoneNumber), coupon: coupon?.code, autoRenew } })
         : await api('/numbers/checkout', { method: 'POST', body: { phoneNumber: pick.phoneNumber, plan: planObj.id, method, coin, autoRenew, coupon: coupon?.code, texting, useWallet } });
       sessionStorage.removeItem(RESUME_KEY);
+      if (!d.order) track('paid', ev);
       refreshSummary();
       const useNow = use && !extraOf && USE_PLAN[use] === planObj?.id ? use : null;
       if (!extraOf) saveIntent(useNow, d.number?.phoneNumber || null);
@@ -231,7 +235,7 @@ export function CallsBuy({ extraOf, onStage }) {
       else if (d.substitutedFrom) toast.info(`${d.substitutedFrom} was just taken, so you got ${d.number.phoneNumber} instead — same price.`);
       else toast.success(`${d.number.phoneNumber} is yours`);
       nav(cp(setupPath(useNow, d.number.phoneNumber)));
-    } catch (err) { setError(err); toast.error(err.message); } finally { setBusy(''); }
+    } catch (err) { setError(err); toast.error(err.message); track('checkout_failed', { ...ev, error: err.code || err.message }); } finally { setBusy(''); }
   };
 
   return (

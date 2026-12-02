@@ -150,6 +150,11 @@ function createAdmin(db, { log = console.log, bulkCallService, adminAuth }) {
         if (e.chatId && e.name === 'page_view') lastUser[e.chatId] = e.path
       }
       const visitorExits = count(Object.entries(lastAnon).filter(([a]) => !anonOf[a] && !seen.done.has(a)).map(([, p]) => p || '/')).slice(0, 10)
+      // Buying steps: distinct people (account, else device) who reached each step.
+      const BUY = [['buy_viewed', 'Opened Get a number'], ['search', 'Searched numbers'], ['plan_picked', 'Picked a plan'], ['number_picked', 'Picked a number'], ['checkout_started', 'Pressed Pay'], ['paid', 'Paid']]
+      const who = (e) => e.chatId || anonOf[e.anon] || e.anon
+      const buyFunnel = BUY.map(([name, label]) => [label, new Set(events.filter(e => e.name === name).map(who).filter(Boolean)).size])
+      const checkoutFailed = events.filter(e => e.name === 'checkout_failed').length
       const userExits = count(ids.filter(id => !paid.has(id) && lastUser[id]).map(id => lastUser[id])).slice(0, 10)
       res.json({
         days, signups: accs.length, optIn: accs.filter(a => a.marketingOptIn).length, paid: ids.filter(id => paid.has(id)).length,
@@ -157,7 +162,7 @@ function createAdmin(db, { log = console.log, bulkCallService, adminAuth }) {
         byDevice: count(accs.map(a => (/mobile|iphone|android/i.test(a.signupDevice || '') ? 'Phone' : a.signupDevice ? 'Computer' : 'Unknown'))),
         purposes: count(answered.flatMap(p => p.purposes || [])), skipped: answered.filter(p => !(p.purposes || []).length).length, unanswered: accs.length - answered.length,
         funnel: [['Visited the site', seen.visit.size], ['Opened sign-up', seen.started.size], ['Signed up (tracked visits)', seen.done.size], ['Said what they need', answered.filter(p => (p.purposes || []).length).length], ['Added money', ids.filter(id => paid.has(id)).length]],
-        visitorExits, userExits,
+        visitorExits, userExits, buyFunnel, checkoutFailed,
       })
     }))
 

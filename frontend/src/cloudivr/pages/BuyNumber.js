@@ -12,6 +12,7 @@ import { CallsBuy } from './buy/CallsBuy';
 import { TextingBuy } from './buy/TextingBuy';
 import { FaxNumberBuy } from './buy/FaxNumberBuy';
 import { PlanSuggest } from '../PlanSuggest';
+import { track } from '../track';
 
 // Tap-to-try businesses on step 1: one for each kind of number.
 const START_EXAMPLES = ['Dental clinic, 3 front-desk phones', 'I call leads from a list every day', 'Salon that texts appointment reminders', 'Law office that sends and receives faxes', 'Solo consultant, just need a US number'];
@@ -48,6 +49,7 @@ export default function BuyNumber() {
   const kind = kindById(kindId);
   const [stage, setStage] = useState(2);
   useEffect(() => { setStage(2); }, [kindId]);
+  useEffect(() => { track('buy_viewed', { kind: extraOf ? 'extra' : kindId || 'start' }); }, [kindId, extraOf]);
   useEffect(() => { if (!extraOf && kindId && params.get('purpose') !== kindId) setParams(p => { const n = new URLSearchParams(p); n.set('purpose', kindId); return n; }, { replace: true }); }, [extraOf, kindId, params, setParams]);
   const onStage = useCallback((s) => setStage(s), []);
   const choose = (id) => setParams(p => { const n = new URLSearchParams(p); n.set('purpose', id); return n; });
@@ -64,8 +66,9 @@ export default function BuyNumber() {
   );
   return (
     <div data-testid="buy-page" data-kind={kindId || ''}>
-      <PageHeader label="Phone numbers" title="Get a number" sub="Say what it’s for, choose a plan, pick a number, pay. Month to month." testid="buy-header" />
-      <Steps labels={kindId === 'calls' ? ['What it’s for', 'Choose a plan', 'Pick a number', 'Pay'] : ['What it’s for', 'Pick a number', 'Pay']} current={kind ? stage : 1} onBack={change} />
+      <PageHeader label="Phone numbers" title="Get a number" sub="Say what it’s for, pick a plan and number, pay. Month to month." testid="buy-header" />
+      {/* Always three steps: calls fold "plan" and "number" into one step so the count never jumps. */}
+      <Steps labels={['What it’s for', kindId === 'calls' ? 'Plan & number' : 'Pick a number', 'Pay']} current={!kind ? 1 : kindId === 'calls' ? (stage >= 4 ? 3 : 2) : stage} onBack={change} />
       {!kind ? <><div className="mb-6 civr-rise"><PlanSuggest dark onContinue={fromEmily} title="Not sure what you need? Tell Emily about your business" testid="buy-start-suggest" examples={START_EXAMPLES} /></div><KindPicker facts={facts} onPick={choose} /></> : <>
         <KindChosen kind={kind} onChange={change} />
         {kindId === 'calls' && <CallsBuy onStage={onStage} />}

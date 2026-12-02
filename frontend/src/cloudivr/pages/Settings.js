@@ -80,10 +80,10 @@ function SuggestionsPref() {
   const { onboarding, setOnboarding } = useShell();
   if (!onboarding) return null;
   const hidden = !!onboarding.suggestionsHidden;
-  const flip = () => api('/prefs/suggestions', { method: 'PUT', body: { hidden: !hidden } }).then(d => { setOnboarding({ ...onboarding, ...d }); toast.success(d.suggestionsHidden ? 'Suggestions hidden' : 'Suggestions will show on Overview'); }).catch(e => toast.error(e.message));
+  const flip = () => api('/prefs/suggestions', { method: 'PUT', body: { hidden: !hidden } }).then(d => { setOnboarding({ ...onboarding, ...d }); toast.success(d.suggestionsHidden ? 'Suggestions hidden' : 'Suggestions will show on Home'); }).catch(e => toast.error(e.message));
   return (
     <div className="flex items-center justify-between gap-3 pt-4 border-t border-[#1f1f1f]" data-testid="settings-suggestions">
-      <div className="text-sm"><div className="font-semibold">Suggestions on Overview</div><div className="text-[#a1a1aa]">{hidden ? 'Hidden.' : 'A short line of next steps at the top of Overview.'}</div></div>
+      <div className="text-sm"><div className="font-semibold">Suggestions on Home</div><div className="text-[#a1a1aa]">{hidden ? 'Hidden.' : 'A short line of next steps at the top of Home.'}</div></div>
       <button type="button" role="switch" aria-checked={!hidden} onClick={flip} className="civr-btn civr-btn-ghost civr-btn-sm" data-testid="settings-suggestions-toggle">{hidden ? 'Show' : 'Hide'}</button>
     </div>
   );

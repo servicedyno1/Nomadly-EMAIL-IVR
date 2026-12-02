@@ -5,6 +5,7 @@ import { useApi, enc, usd } from './api';
 import { useShell } from './Shell';
 import { PlanFeatures, unlocks } from './PlanFeatures';
 import { cp } from './paths';
+import { track } from './track';
 
 // "This is on the Business plan" pop-up for locked features.
 //   showUpgrade({ feature: 'Scheduling', need: 'business', phone: '+1…' })  — need = plan id or name, phone = number to upgrade.
@@ -54,6 +55,7 @@ export function UpgradeHost() {
   const { catalog } = useShell();
   const [req, setReq] = useState(null);
   useEffect(() => { open = setReq; return () => { open = null; }; }, []);
+  useEffect(() => { if (req) track('upgrade_viewed', { need: req.need, feature: req.feature || '' }); }, [req]);
   useEffect(() => {
     if (!req) return undefined;
     const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); setReq(null); } };

@@ -3,7 +3,7 @@ import { Flag } from '../Pickers';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Hash, ShoppingCart, ChevronRight, ChevronDown, SlidersHorizontal, Copy, Plus } from 'lucide-react';
-import { useApi, api, day, money, enc } from '../api';
+import { useApi, api, day, money, enc, fmtPhone } from '../api';
 import { PageHeader, Spinner, ErrorNote, Empty, statusPill, useSwitch } from '../ui';
 import { cp } from '../paths';
 import { ask } from '../confirm';
@@ -30,8 +30,8 @@ function QuickSwitch({ num, feature, label, checked, onSaved, testid }) {
   );
 }
 
-const IconBtn = ({ icon: Icon, label, onClick, testid }) => (
-  <button type="button" onClick={onClick} aria-label={label} title={label} data-testid={testid} className="relative z-10 w-9 h-9 rounded-lg flex items-center justify-center text-[var(--c-muted,#a1a1aa)] hover:text-[var(--c-text)] hover:bg-[var(--c-surface-2,#1f1f1f)] transition-colors"><Icon className="w-4 h-4" /></button>
+const IconBtn = ({ icon: Icon, label, short, onClick, testid }) => (
+  <button type="button" onClick={onClick} aria-label={label} title={label} data-testid={testid} className="relative z-10 h-9 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-[13px] text-[var(--c-muted,#a1a1aa)] hover:text-[var(--c-text)] hover:bg-[var(--c-surface-2,#1f1f1f)] transition-colors"><Icon className="w-4 h-4" />{short && <span className="hidden sm:inline">{short}</span>}</button>
 );
 
 // Fax line on/off right on the card (Business + fax-capable numbers). Warns when it would silence calls.
@@ -78,8 +78,8 @@ function SwitchesToggle({ n, i, count, open, setOpen }) {
   const onCount = [n.access?.callForwarding && on(f.callForwarding), n.access?.ivr && on(f.ivr), on(f.hours), n.plan === 'business' && n.status === 'active' && n.capabilities?.fax && f.fax?.line === true].filter(Boolean).length;
   return (
     <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} data-testid={`number-card-${i}-switches-toggle`}
-      className="relative z-10 mt-3 self-start inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[32px] text-[13px] text-[var(--c-text-2,var(--c-muted))] hover:text-[var(--c-text)] transition-colors">
-      <SlidersHorizontal className="w-4 h-4" />Quick switches
+      title="Turn forwarding, the keypad menu (IVR), business hours or fax on and off without opening settings" className="relative z-10 mt-3 self-start inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[32px] text-[13px] text-[var(--c-text-2,var(--c-muted))] hover:text-[var(--c-text)] transition-colors">
+      <SlidersHorizontal className="w-4 h-4" />Turn features on/off
       <span className="text-[var(--c-muted)]" data-testid={`number-card-${i}-switches-count`}>· {onCount} of {count} on</span>
       <ChevronDown className={`w-4 h-4 transition-transform ${open ? 'rotate-180' : ''}`} />
     </button>
@@ -95,7 +95,7 @@ function NumberCard({ n, i, caps, pv, onSaved, reload }) {
     <div className="civr-card p-5 civr-rise flex flex-col" data-testid={`number-card-${i}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <Link to={href} className="font-mono text-xl inline-flex items-center gap-1.5 min-h-[44px] -my-2 hover:text-[var(--c-accent)] transition-colors" data-testid={`number-card-${i}-phone`} aria-label={`Open ${n.phoneNumber}`}>{pv.phone(n.phoneNumber)}</Link>
+          <Link to={href} className="font-mono text-xl inline-flex items-center gap-1.5 min-h-[44px] -my-2 hover:text-[var(--c-accent)] transition-colors" data-testid={`number-card-${i}-phone`} aria-label={`Open ${n.phoneNumber}`}>{fmtPhone(pv.phone(n.phoneNumber))}</Link>
           <div className="text-[13px] text-[var(--c-muted)] mt-1" data-testid={`number-card-${i}-country`}><span className="inline-block align-[-2px] mr-1.5"><Flag code={n.country} /></span>{n.countryName || n.country} · {n.planName} {money(n.planPrice)} · {n.autoRenew ? 'renews' : 'expires'} {day(n.expiresAt)}</div>
         </div>
         <span className={n.setup && n.status === 'provisioning' ? 'civr-pill civr-pill-warn' : statusPill(n.status)} data-testid={`number-card-${i}-status`}>{n.setup && n.status === 'provisioning' ? 'setting up' : n.status}</span>
@@ -121,8 +121,8 @@ function NumberCard({ n, i, caps, pv, onSaved, reload }) {
       <div className="flex items-center gap-1 mt-auto pt-4">
         <Link to={href} className="civr-btn civr-btn-ghost civr-btn-sm mr-auto" data-testid={`number-card-${i}-link`}>Settings<ChevronRight className="w-4 h-4" /></Link>
         <NumberActions n={n} reload={reload} testid={`number-card-${i}`} />
-        <IconBtn icon={Copy} label="Copy number" onClick={copy} testid={`number-card-${i}-copy-button`} />
-        {!n.isSubNumber && n.status === 'active' && !n.replacedBy && <Link to={cp(`/app/buy?extra=${enc(n.phoneNumber)}`)} className="relative z-10 w-9 h-9 rounded-lg flex items-center justify-center text-[var(--c-muted)] hover:text-[var(--c-text)] hover:bg-[var(--c-surface-2)] transition-colors" aria-label="Add another number that shares this plan" title="Add another number that shares this plan" data-testid={`number-card-${i}-add-extra`}><Plus className="w-4 h-4" /></Link>}
+        <IconBtn icon={Copy} label="Copy number" short="Copy" onClick={copy} testid={`number-card-${i}-copy-button`} />
+        {!n.isSubNumber && n.status === 'active' && !n.replacedBy && <Link to={cp(`/app/buy?extra=${enc(n.phoneNumber)}`)} className="relative z-10 h-9 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-[13px] text-[var(--c-muted)] hover:text-[var(--c-text)] hover:bg-[var(--c-surface-2)] transition-colors" aria-label="Add another number that shares this plan" title="Add another number that shares this plan" data-testid={`number-card-${i}-add-extra`}><Plus className="w-4 h-4" /><span className="hidden sm:inline">Add number</span></Link>}
       </div>
     </div>
   );

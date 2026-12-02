@@ -10,10 +10,11 @@ import { LangSwitcher, useLang } from './i18n';
 import { cp } from './paths';
 import { confirmLeave } from './guard';
 
-const SHORT = { 'nav-dashboard': 'Home', 'nav-numbers': 'Numbers', 'nav-messages': 'Inbox', 'nav-wallet': 'Wallet' };
+const SHORT = { 'nav-dashboard': 'Home', 'nav-numbers': 'Numbers', 'nav-calls': 'Call', 'nav-messages': 'Messages' };
 // Tab labels whose translation is too long for a 5-column phone bar.
 const NARROW = {};
-const MAIN = ['nav-dashboard', 'nav-numbers', 'nav-messages', 'nav-wallet'].map(id => SIDE_ITEMS.find(x => x[3] === id));
+// Wallet lives in More (the balance pill in the top bar opens it too); "Call" keeps the main action one tap away.
+const MAIN = ['nav-dashboard', 'nav-numbers', 'nav-calls', 'nav-messages'].map(id => SIDE_ITEMS.find(x => x[3] === id));
 // "More" sheet: everything not on the bar, under the same group headings as the desktop menu.
 const MORE_GROUPS = NAV.map(([gid, label, items]) => [gid, label, items.filter(([, , , id]) => !SHORT[id])]).filter(g => g[2].length);
 const MORE = MORE_GROUPS.flatMap(g => g[2]);
@@ -46,7 +47,7 @@ function MoreSettings() {
   );
 }
 
-// Phone-sized screens: bottom tab bar with Overview, Numbers, Inbox, Wallet + a "More" menu for the rest.
+// Phone-sized screens: bottom tab bar with Home, Numbers, Call, Messages + a "More" menu for the rest.
 export default function MobileNav({ onPhone }) {
   const [open, setOpen] = useState(false);
   const { pathname, search } = useLocation();

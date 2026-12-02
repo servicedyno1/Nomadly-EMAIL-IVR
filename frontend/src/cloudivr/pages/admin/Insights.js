@@ -31,6 +31,7 @@ function Body({ d }) {
         <Stat label="Want offer emails" value={d.optIn} sub={`${pct(d.optIn, d.signups)} opted in`} testid="insights-optin" />
       </div>
       <BarList title="Journey · visitors to paying" rows={funnel} testid="insights-funnel" extra={(r) => pct(r.n, funnel[0].n)} />
+      {d.buyFunnel && <BarList title={`Buying a number · step by step${d.checkoutFailed ? ` · ${d.checkoutFailed} failed payment(s)` : ''}`} rows={d.buyFunnel.map(([key, n]) => ({ key, n }))} testid="insights-buy-funnel" extra={(r) => pct(r.n, d.buyFunnel[0][1])} empty="No buying steps tracked yet." />}
       <div className="grid lg:grid-cols-2 gap-6">
         <BarList title="Where sign-ups come from" rows={d.bySource} testid="insights-sources" extra={(r) => `${r.paid} paid`} />
         <BarList title="What they need" rows={d.purposes} label={(k) => NEED[k] || k} testid="insights-purposes" />

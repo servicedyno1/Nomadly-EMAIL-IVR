@@ -15,9 +15,9 @@ const { supportLink } = require('./support')
 const T = require('./email-templates')
 const { LIVE_MOBILE, LIVE_TEXTING } = require('./numbers')
 
-const GROUPS = { weekly: 'weekly', campaignDone: 'campaigns', voicemail: 'voicemail', aiMessage: 'receptionist', missed: 'missed' }
+const GROUPS = { weekly: 'weekly', daily: 'daily', campaignDone: 'campaigns', voicemail: 'voicemail', aiMessage: 'receptionist', missed: 'missed' }
 const OPTIONAL = Object.values(GROUPS)
-const DEFAULTS = { weekly: true, campaigns: true, voicemail: true, receptionist: true, missed: true, marketing: false, lowBalanceAt: 10 }
+const DEFAULTS = { weekly: true, daily: false, campaigns: true, voicemail: true, receptionist: true, missed: true, marketing: false, lowBalanceAt: 10 }
 const LANGS = ['en', 'fr', 'es']
 const EMPTY_AT = 0.5
 const TEXTING_STEPS = ['verify', 'loa', 'documents', 'admin_docs', 'review', 'active', 'rejected', 'failed']
@@ -341,8 +341,8 @@ function createEmails(db, { log = console.log } = {}) {
     } catch (e) { log(`[CloudIVR-Email] scan failed: ${e.message}`); return 0 } finally { busy = false }
   }
 
-  async function weeklyFor(chatId, numbers, now = new Date()) {
-    const start = new Date(now.getTime() - 7 * DAY), phones = numbers.map(n => n.phoneNumber).filter(Boolean)
+  async function weeklyFor(chatId, numbers, now = new Date(), days = 7) {
+    const start = new Date(now.getTime() - days * DAY), phones = numbers.map(n => n.phoneNumber).filter(Boolean)
     // Calling numbers log timestamp as ISO text, USA mobile numbers as a Date: match both.
     const [logs, camps, balance] = await Promise.all([
       phones.length ? db.collection('phoneLogs').find({ phoneNumber: { $in: phones }, $or: [{ timestamp: { $gte: start.toISOString(), $lt: now.toISOString() } }, { timestamp: { $gte: start, $lt: now } }] }, { projection: { phoneNumber: 1, type: 1, duration: 1 } }).toArray() : [],
@@ -387,6 +387,21 @@ function createEmails(db, { log = console.log } = {}) {
     return n
   }
 
+  // Opt-in daily activity email (Settings → Email notifications); quiet days send nothing.
+  async function runDaily(now = new Date()) {
+    const nums = await webNumbers(), day = now.toISOString().slice(0, 10)
+    let n = 0
+    for (const [chatId, { numbers, mobile }] of nums.byChat) {
+      const mine = [...numbers, ...mobile].filter(x => x.status === 'active' || x.status === 'suspended')
+      if (!mine.length) continue
+      const p = await prefs.findOne({ _id: String(chatId) }, { projection: { 'emailPrefs.daily': 1 } })
+      if (p?.emailPrefs?.daily !== true) continue
+      try { const d = await weeklyFor(chatId, mine, now, 1); if (!d.quiet && await send(chatId, 'daily', d, `daily:${chatId}:${day}`)) n++ } catch (e) { log(`[CloudIVR-Email] daily for ${chatId} failed: ${e.message}`) }
+    }
+    log(`[CloudIVR-Email] daily activity emails sent: ${n}`)
+    return n
+  }
+
   // Example data for previews and test emails: the account's own number and wallet where it has them.
   async function sample(type, chatId) {
     const list = ((await db.collection('phoneNumbersOf').findOne({ _id: String(chatId) }))?.val?.numbers || []).filter(n => n.status !== 'released')
@@ -410,6 +425,7 @@ function createEmails(db, { log = console.log } = {}) {
       case 'aiMessage': return { agent: 'Ava', from: '+14155550122', to: phone, message: { name: 'Dana', callback: '+14155550122', text: 'Can someone call me back about a cleaning next week? Mornings are best.' }, booking: null, summary: null }
       case 'missed': return { to: phone, calls: [{ from: '+14155550122', at: at(-20 * 60000) }, { from: '+447700900123', at: at(-5 * 60000) }] }
       case 'weekly': return weeklyFor(chatId, list.length ? list : [n])
+      case 'daily': return weeklyFor(chatId, list.length ? list : [n], new Date(), 1)
       case 'textingStep': return { id: 'sample', step: 'review', phone: '+12125550123', expectedBy: at(3 * DAY), monthly: 50, nextBillAt: at(30 * DAY), note: null, refund: 0 }
       default: return {}
     }
@@ -490,10 +506,11 @@ function createEmails(db, { log = console.log } = {}) {
     if (t.unref) t.unref()
     setTimeout(tick, 15000).unref?.()
     schedule.scheduleJob({ rule: '0 8 * * 1', tz: 'Etc/UTC' }, () => runWeekly().catch(e => log(`[CloudIVR-Email] weekly run failed: ${e.message}`)))
-    log('[CloudIVR-Email] scanner on (every minute) · weekly summary Mondays 08:00 UTC')
+    schedule.scheduleJob({ rule: '0 18 * * *', tz: 'Etc/UTC' }, () => runDaily().catch(e => log(`[CloudIVR-Email] daily run failed: ${e.message}`)))
+    log('[CloudIVR-Email] scanner on (every minute) · weekly summary Mondays 08:00 UTC · opt-in daily activity 18:00 UTC')
   }
 
-  return { send, tick, runWeekly, weeklyFor, webNumbers, textingSteps, sample, render: build, routes, publicRoutes, start }
+  return { send, tick, runWeekly, runDaily, weeklyFor, webNumbers, textingSteps, sample, render: build, routes, publicRoutes, start }
 }
 
 module.exports = { createEmails, DEFAULTS, GROUPS, appUrl }

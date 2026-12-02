@@ -8,13 +8,14 @@ import { useShell } from '../../Shell';
 
 const SWITCHES = [
   ['weekly', 'Weekly summary', 'Monday morning: calls, texts, campaigns and what renews next.'],
+  ['daily', 'Daily activity', 'Each evening: today’s calls, missed callers, texts and campaign results. Skipped on quiet days.'],
   ['campaigns', 'Campaign reports', 'When a Bulk IVR campaign ends: who answered, pressed a key or was transferred.'],
   ['voicemail', 'New voicemail alerts', 'Who called, how long, and the transcript.'],
   ['receptionist', 'AI receptionist messages', 'Messages and bookings your AI receptionist takes.'],
   ['missed', 'Missed call alerts', 'Call back while they’re still keen.'],
   ['marketing', 'Offers and product news', 'Occasional deals and new services. Off unless you turn it on.'],
 ];
-const EXAMPLES = [['welcome', 'Welcome'], ['numberLive', 'Number live'], ['renewed', 'Renewal receipt'], ['upgraded', 'Plan upgrade'], ['renewSoon', 'Renewal reminder'], ['renewFailed', 'Renewal failed'], ['sipOldLogin', 'Old SIP login'], ['suspended', 'Number paused'], ['topup', 'Top-up received'], ['lowBalance', 'Low balance'], ['walletEmpty', 'Wallet empty'], ['campaignDone', 'Campaign report'], ['voicemail', 'New voicemail'], ['aiMessage', 'AI receptionist message'], ['missed', 'Missed call'], ['weekly', 'Weekly summary']];
+const EXAMPLES = [['welcome', 'Welcome'], ['numberLive', 'Number live'], ['renewed', 'Renewal receipt'], ['upgraded', 'Plan upgrade'], ['renewSoon', 'Renewal reminder'], ['renewFailed', 'Renewal failed'], ['sipOldLogin', 'Old SIP login'], ['suspended', 'Number paused'], ['topup', 'Top-up received'], ['lowBalance', 'Low balance'], ['walletEmpty', 'Wallet empty'], ['campaignDone', 'Campaign report'], ['voicemail', 'New voicemail'], ['aiMessage', 'AI receptionist message'], ['missed', 'Missed call'], ['weekly', 'Weekly summary'], ['daily', 'Daily activity']];
 const STATUS = { sent: 'civr-pill civr-pill-ok', preview: 'civr-pill civr-pill-warn', failed: 'civr-pill civr-pill-bad' };
 
 function Switches({ prefs, setPrefs }) {

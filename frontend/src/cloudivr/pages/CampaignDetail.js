@@ -12,6 +12,7 @@ import { outcomeLabel } from './ai/AiCalls';
 import { RunPlan, LiveNow, FeedAndAreas } from './campaign/DetailLive';
 import { Results } from './campaign/Results';
 import { useBalance, ShortNote } from '../WalletPay';
+import { ReferNudge } from '../ReferNudge';
 
 const STATS = [['total', 'Numbers'], ['completed', 'Called'], ['answered', 'Answered'], ['keyPressed', 'Pressed a key'], ['transferred', 'Transferred'], ['noAnswer', 'No answer']];
 const VM_STATS = [['voicemail', 'Voicemail'], ['voicemailLeft', 'Messages left']];
@@ -246,6 +247,7 @@ export default function CampaignDetail() {
         {(c.cancelledReason || c.pausedReason) && <div className="text-xs text-[#a1a1aa] mt-3" data-testid="campaign-reason">{c.cancelledReason || (c.pausedReason === "wallet" ? "Paused — wallet ran low. Top up and it continues by itself within a minute." : c.pausedReason === "user" ? "Paused by you." : c.pausedReason)}</div>}
       </div>
       <FeedAndAreas c={c} isAi={isAi} />
+      {c.status === 'completed' && <ReferNudge where="campaign" title="Campaign done — know another business that should try this?" />}
       <div className="civr-card p-5 sm:p-6 overflow-x-auto">
         <div className="font-display text-2xl font-bold mb-3">Numbers</div>
         <Leads leads={c.leads} isAi={isAi} ended={['completed', 'cancelled'].includes(c.status)} />

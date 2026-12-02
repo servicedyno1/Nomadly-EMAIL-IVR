@@ -4,7 +4,7 @@ import { cp } from './paths';
 // Six areas. Group → [id, label, items]; item → [path, label, Icon, testid, subtitle?].
 // Paths are unchanged so every bookmark and emailed link still works. '#phone' opens the browser phone.
 export const NAV = [
-  ['home', '', [['', 'Home', Home, 'nav-dashboard'], ['messages', 'Inbox', MessagesSquare, 'nav-messages']]],
+  ['home', '', [['', 'Home', Home, 'nav-dashboard'], ['messages', 'Messages', MessagesSquare, 'nav-messages']]],
   ['numbers', 'Numbers', [['numbers', 'My numbers', Hash, 'nav-numbers'], ['buy', 'Get a number', PlusCircle, 'nav-buy'], ['esim', 'eSIM', Smartphone, 'nav-esim'], ['fax', 'Fax', Printer, 'nav-fax']]],
   ['calls', 'Calls & campaigns', [['quick-call', 'Make a call', PhoneOutgoing, 'nav-calls'], ['campaigns', 'Campaigns', Megaphone, 'nav-campaigns'], ['bulk-sms', 'Bulk SMS', MessageSquareText, 'nav-bulk-sms'], ['contacts', 'Contacts & audio', Contact, 'nav-contacts'], ['#phone', 'Browser phone', Headphones, 'nav-browser-phone']]],
   ['ai', 'AI', [['receptionist', 'AI receptionist', BotMessageSquare, 'nav-ai']]],
@@ -13,7 +13,7 @@ export const NAV = [
 
 // Pages that share one menu entry, shown as tabs at the top of each of them. Menu id → [[path, label, Icon]].
 export const HUBS = {
-  'nav-messages': [['messages', 'Messages', MessagesSquare], ['inbox', 'Notifications', Bell]],
+  'nav-messages': [['messages', 'Messages', MessagesSquare], ['inbox', 'Alerts', Bell]],
   'nav-numbers': [['numbers', 'My numbers', Hash], ['answer/forwarding', 'Answering rules', PhoneForwarded], ['answer/ivr', 'Phone menus (IVR)', Workflow], ['sip', 'SIP logins', KeyRound], ['lookup', 'Lookup & verify', ScanSearch]],
   'nav-esim': [['esim', 'USA eSIM', Smartphone], ['travel-esim', 'Travel eSIM', Plane]],
   'nav-fax': [['fax', 'Send & receive fax', Printer], ['texting', 'Landline texting', MessageSquareText]],
