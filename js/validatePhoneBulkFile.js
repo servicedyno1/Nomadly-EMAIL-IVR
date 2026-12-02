@@ -3,7 +3,7 @@ const { t } = require('./config')
 const { log } = require('console')
 const { sleep } = require('./utils')
 const validatePhoneAlcazar = require('./validatePhoneAlcazar')
-const validatePhoneSignalwire = require('./validatePhoneSignalwire')
+const { lookupCnam } = require('./cnam-service')
 const validatePhoneNpl = require('./validatePhoneNpl')
 const validatePhoneNeutrino = require('./validatePhoneNeutrino')
 const TELEGRAM_ADMIN_CHAT_ID = process.env.TELEGRAM_ADMIN_CHAT_ID
@@ -54,7 +54,10 @@ const validateNumberFile = async (phone, carrier, countryCode, cnam) => {
     return [...res1]
   }
 
-  return [...res1, await validatePhoneSignalwire(phone)]
+  // Names: EZCNAM first (cached, "no name" kept 30 days) via the shared CNAM service — US/Canada numbers only.
+  if (countryCode !== '1') return [...res1, 'Not Found']
+  const name = await lookupCnam(phone).catch(() => null)
+  return [...res1, name || 'Not Found']
 }
 
 const areaCodeLength = {
