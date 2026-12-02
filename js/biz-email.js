@@ -156,12 +156,52 @@ async function tick() {
   }
 }
 
-// Inbound email (Resend webhook) for one of these domains → admin chat, attachments as files.
+const ENT = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", zwnj: '', zwj: '', mdash: '—', ndash: '–', hellip: '…', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', copy: '©', reg: '®', trade: '™', bull: '•' }
+const decode = (t) => String(t).replace(/&(#x[0-9a-f]+|#\d+|[a-z0-9]+);/gi, (m, e) => (e[0] === '#' ? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : ENT[e.toLowerCase()] ?? m))
+const LINK = /^https?:\/\//i
+// Email HTML → tidy Telegram HTML: paragraphs and lists kept, layout tables flattened, links stay clickable.
+function readable(html, text) {
+  const links = []
+  if (!html) return { body: esc(String(text || '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()), links }
+  let h = String(html).replace(/<!--[\s\S]*?-->/g, '').replace(/<(head|style|script|title)[\s\S]*?<\/\1>/gi, '')
+  h = h.replace(/<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (m, href, inner) => {
+    const url = decode(href).trim(), label = decode(inner.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim()
+    if (!LINK.test(url)) return label
+    links.push({ url, label })
+    return `\u0001${links.length - 1}\u0002`
+  })
+  h = h.replace(/<li\b[^>]*>/gi, '\n• ').replace(/<(br|hr)\b[^>]*>/gi, '\n').replace(/<\/(p|div|tr|h[1-6]|li|table|ul|ol|blockquote|section)>/gi, '\n').replace(/<\/t[dh]>/gi, ' ')
+  const plain = decode(h.replace(/<[^>]+>/g, '')).split('\n').map(l => l.replace(/[ \t\u00a0]+/g, ' ').trim()).filter((l, k, a) => l || (a[k - 1] && a[k - 1].trim())).join('\n').replace(/\n{3,}/g, '\n\n').trim()
+    .replace(/^(\d{1,2}|[•·\-–])\n+(?=\S)/gm, '$1 ').replace(/\n+[·|]\n+/g, ' · ')
+  const body = esc(plain).replace(/\u0001(\d+)\u0002/g, (m, n) => { const l = links[n]; return `<a href="${esc(l.url)}">${esc(l.label || l.url.replace(LINK, '').split(/[/?#]/)[0])}</a>` })
+  return { body, links }
+}
+// The first few distinct links become buttons (verify / activate / login…).
+const buttons = (links) => {
+  const seen = new Set(), rows = []
+  for (const l of links) {
+    if (seen.has(l.url) || /unsubscribe|preferences|privacy|facebook|twitter|linkedin|instagram/i.test(l.url + l.label)) continue
+    seen.add(l.url)
+    const label = (l.label || l.url.replace(LINK, '').split(/[?#]/)[0]).slice(0, 40)
+    rows.push([{ text: `🔗 ${label}`, url: l.url }])
+    if (rows.length === 3) break
+  }
+  return rows
+}
+
+// Inbound email (Resend webhook) for one of these domains → admin chat: tidy text, clickable links, link buttons, full email as a file.
 async function forward(doc, attachments = []) {
   const doms = (doc.to || []).map(a => String(a).toLowerCase().match(/@([^>\s]+)/)?.[1]).filter(Boolean)
   if (!doms.length || !(await col().findOne({ _id: { $in: doms } }))) return
-  const body = String(doc.text || String(doc.html || '').replace(/<[^>]+>/g, ' ')).replace(/\n{3,}/g, '\n\n').trim().slice(0, 3200)
-  await S.bot.sendMessage(S.admin, `📨 <b>New email</b>\nFrom: ${esc(doc.from)}\nTo: ${esc((doc.to || []).join(', '))}\nSubject: <b>${esc(doc.subject)}</b>\n\n${esc(body) || '<i>(no text)</i>'}`, { parse_mode: 'HTML', disable_web_page_preview: true })
+  const { body, links } = readable(doc.html, doc.text)
+  const head = `📨 <b>${esc(doc.subject || '(no subject)')}</b>\nFrom: ${esc(doc.from)}\nTo: ${esc((doc.to || []).join(', '))}\n━━━━━━━━━━━━\n\n`
+  const room = 4000 - head.length
+  let text = body || '<i>(no text)</i>'
+  if (text.length > room) text = `${text.slice(0, room - 40).replace(/<[^>]*$/, '').replace(/<a [^>]*>[^<]*$/, '')}…\n\n<i>(cut — full email attached)</i>`
+  const rows = buttons(links)
+  await S.bot.sendMessage(S.admin, head + text, { parse_mode: 'HTML', disable_web_page_preview: true, ...(rows.length ? { reply_markup: { inline_keyboard: rows } } : {}) })
+    .catch(() => S.bot.sendMessage(S.admin, `📨 ${doc.subject || '(no subject)'}\nFrom: ${doc.from}\n\n${String(doc.text || '').slice(0, 3500)}`, rows.length ? { reply_markup: { inline_keyboard: rows } } : {}))
+  if (doc.html) await S.bot.sendDocument(S.admin, Buffer.from(String(doc.html)), { caption: '📄 Full email — open to see it exactly as sent' }, { filename: 'email.html', contentType: 'text/html' }).catch(e => log(`html doc: ${e.message}`))
   for (const a of attachments.slice(0, 10)) {
     if (a.download_url) await S.bot.sendDocument(S.admin, a.download_url, { caption: `📎 ${a.filename || 'attachment'}` }).catch(() => S.bot.sendMessage(S.admin, `📎 ${a.filename || 'attachment'} (couldn't attach — open the email in Resend)`).catch(() => {}))
   }
@@ -174,4 +214,4 @@ function init({ db, bot, adminChatId }) {
   require('./active-slot').singletonInterval('biz-email-verify', () => tick().catch(e => log(`tick: ${e.message}`)), 5 * 60000)
 }
 
-module.exports = { init, handle, suggest, forward, tick, listText, variants, TLDS }
+module.exports = { init, handle, suggest, forward, tick, listText, variants, TLDS, readable }
