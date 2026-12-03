@@ -42,6 +42,7 @@ function finish(leg, errName) {
   leg.ended = true; leg.state = 'hangup'
   const [cause, sip] = CAUSE[errName] || (errName ? ['unspecified', '500'] : CAUSE.NORMAL_HANGUP)
   if (!leg.quietEnd) emit('call.hangup', leg, { hangup_cause: cause, sip_hangup_cause: sip, hangup_source: leg.hungUpByUs ? 'callee' : 'caller', end_time: new Date().toISOString() })
+  if (leg.direction === 'outgoing' && !leg.answered && cause === 'unspecified') legFailed()
   if (leg.transferOf) { const a = legs.get(leg.transferOf); if (a && !a.ended && a.peer === leg.id && leg.answered) hangupCall(a.id) }
   if (leg.peer) { const b = legs.get(leg.peer); if (b && !b.ended) hangupCall(b.id) } // caller left a forwarded call: end the forward too
   setTimeout(() => legs.delete(leg.id), 10 * 60000)
@@ -307,8 +308,37 @@ async function sendSms(from, to, text) {
   try { const r = (await M.http().post('/sms/2/text/advanced', { messages: [{ from: digits(from), destinations: [{ to: digits(to) }], text, ...(process.env.SELF_URL ? { notifyUrl: `${String(process.env.SELF_URL).replace(/\/+$/, '')}/infobip/sms-dlr/${smsHookKey()}`, notifyContentType: 'application/json' } : {}) }] })).data; return { id: r.messages?.[0]?.messageId || null } } catch (e) { return { error: errOf(e) } }
 }
 
+// SIP trunk watchdog: every forward/outbound phone leg goes through the trunk, so a DISABLED trunk fails them all at 0 s.
+const trunkAlert = (t) => require('../provider-health').alert(t)
+let trunkCheckAt = 0
+async function checkTrunk() {
+  if (!enabled() || !sipTrunk()) return null
+  trunkCheckAt = Date.now()
+  const path = `/calls/1/sip-trunks/${sipTrunk()}/status`
+  try {
+    const was = (await M.http().get(path)).data?.adminStatus
+    if (was === 'ENABLED') return { ok: true }
+    await M.http().post(path, { adminStatus: 'ENABLED' })
+    const now = (await M.http().get(path)).data?.adminStatus
+    log(`SIP trunk was ${was} → re-enabled: ${now}`)
+    trunkAlert(`🚨 [Providers] Infobip SIP trunk was ${was || 'not enabled'}: call forwarding and outgoing calls were failing at once. ${now === 'ENABLED' ? 'Re-enabled automatically ✅' : `Re-enabling did not work (now ${now}). Enable it in the Infobip portal.`}`)
+    return { ok: now === 'ENABLED', healed: now === 'ENABLED', was }
+  } catch (e) { log(`trunk check: ${errOf(e)}`); return null }
+}
+// Unanswered legs failing instantly: check the trunk at once (max every 60 s); 5+ in 10 min with the trunk on → alert.
+let fails = [], failAlertAt = 0
+function legFailed() {
+  const now = Date.now()
+  fails = fails.filter(t => now - t < 10 * 60000).concat(now)
+  if (now - trunkCheckAt > 60000) checkTrunk().catch(() => {})
+  if (fails.length >= 5 && now - failAlertAt > 2 * 3600000) {
+    failAlertAt = now
+    trunkAlert(`⚠️ [Providers] ${fails.length} Infobip call legs (forwards / outgoing calls) failed instantly in the last 10 min while the SIP trunk is enabled. Check the SIP server (188.166.34.29), Bird balance/limits and the trunk channel limit.`)
+  }
+}
+
 const M = module.exports = {
-  enabled, selling, sellsIn, isPR, isIb, sipTrunk, configId, http: makeHttp, errOf, recordingToken, smsHookKey, routeSms,
+  enabled, selling, sellsIn, isPR, isIb, sipTrunk, configId, http: makeHttp, errOf, recordingToken, smsHookKey, routeSms, checkTrunk,
   connectSip,
   voice: { ingest, setSink, _legs: legs, answerCall, rejectCall, hangupCall, isCallAlive, speakOnCall, playbackStart, playbackStop, gatherDTMF, gatherDTMFWithSpeak, gatherDTMFWithAudio, gatherStop, startRecording, stopRecording, transferCall, bridgeCalls, createOutboundCall },
   searchNumbers, isIbSearched, recall, searchedMeta, remember, buyNumber, releaseNumber, refreshOwned, ownedNumbers, lookup, sendSms, setResaleNote,
