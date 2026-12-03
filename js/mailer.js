@@ -259,8 +259,8 @@ async function sendResend(m) {
 }
 
 // ── Brevo (API) ──
-async function sendBrevo(m) {
-  if (!brevoKey()) throw new MailError('brevo', 0, 'BREVO_API_KEY is not set')
+async function sendBrevo(m, key = brevoKey()) {
+  if (!key) throw new MailError('brevo', 0, 'Brevo API key is not set')
   const body = {
     sender: { email: m.from.email, name: m.from.name || process.env.CHAT_BOT_BRAND || 'Nomadly' },
     to: m.to.map(a => ({ email: a.email, ...(a.name ? { name: a.name } : {}) })),
@@ -275,7 +275,7 @@ async function sendBrevo(m) {
   }
   if (!body.htmlContent && !body.textContent) body.textContent = ' '
   try {
-    const r = await axios.post(BREVO_API, body, { headers: { 'api-key': brevoKey() }, timeout: 20000 })
+    const r = await axios.post(BREVO_API, body, { headers: { 'api-key': key }, timeout: 20000 })
     return { ok: true, provider: 'brevo', id: r.data?.messageId || null }
   } catch (e) {
     throw new MailError('brevo', e.response?.status || 0, e.response?.data?.message || e.message)
@@ -349,5 +349,5 @@ function transport(smtpOptions) {
   }
 }
 
-const sendViaBrevo = async (msg) => sendBrevo(await normalise(msg))
+const sendViaBrevo = async (msg) => sendBrevo(await normalise(msg), process.env.CLOUDIVR_BREVO_API_KEY)
 module.exports = { send, sendViaBrevo, transport, deliver, normalise, msPayload, zohoPayload, telnyxPayload, resendPayload, parseAddress, parseList, verifiedDomains, resetDomainCache, MailError }
