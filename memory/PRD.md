@@ -1080,3 +1080,10 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 
 ## 2026-12-03 — Mobile / tablet pass on the new keypad screens
 - Checked 360 (small Android), 390 (iPhone), 820 (iPad). Keypad payments: cards on phones, table from md. Domain shop: no character-split names, one-line price buttons, full-width confirm on phones, primary buttons. "If they press nothing / voicemail" rows stack label above the select on phones. Remove-key button 44px touch target. Inputs already 16px on mobile (no iOS zoom).
+
+## 2026-12-03 — Cash-outs, gift cards, ID-check rule, device check
+- Device check: all app pages scanned at 360 and 820 widths — no horizontal overflow.
+- Cash-outs (cashout.js, webCashouts): only keypad-payment + credited gift-card money, any accepted crypto, $50 min, 15% fee, per-coin address check. Amount set aside (walletOf.usdCashoutHold, out of balance) at request; admin Cash-outs tab: Accept with tx hash = final debit + 'Cash-out' txn; Reject/cancel = released. One pending per account.
+- ID check (card-check isCardPayment): only a typed-in card (method creditcard without wallet). Apple/Google Pay & bank methods skip it.
+- Gift card → wallet (/app/gift-card): Mollie card-only payment, 20% fee, any amount. cardFunding 'prepaid' → auto credit (cash-outable); other cards → admin Gift cards tab: Refund (Mollie refund) or Approve anyway. Mollie description stays accurate ("Gift card to CloudIVR wallet credit") — not disguised as deposits.
+- Mollie keypad links + gift cards now use the site's Mollie profile (via CLOUDIVR_WEB_DOMAIN / request origin). Preview host has no Mollie profile, so payments can't be created in preview.

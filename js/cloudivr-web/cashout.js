@@ -9,6 +9,13 @@ const { logTransaction } = require('../transaction-id.js')
 const MIN_USD = 50
 const FEE_PCT = 15
 const net = (usd) => round2(usd * (1 - FEE_PCT / 100))
+// Address shape per coin, so a payout can't go to an address of another chain.
+const ADDR = [
+  [/^BTC/, /^(bc1[a-z0-9]{25,62}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/], [/^LTC/, /^(ltc1[a-z0-9]{25,62}|[LM3][a-km-zA-HJ-NP-Z1-9]{26,33})$/],
+  [/^(ETH|USDT \(ERC20\)|USDC)/, /^0x[a-fA-F0-9]{40}$/], [/^(USDT \(TRC20\)|TRON|TRX)/, /^T[1-9A-HJ-NP-Za-km-z]{33}$/],
+  [/^DOGE/, /^[DA9][1-9A-HJ-NP-Za-km-z]{25,34}$/], [/^BCH/, /^((bitcoincash:)?[qp][a-z0-9]{41}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/],
+]
+const addrOk = (coin, a) => { const rule = ADDR.find(([c]) => c.test(coin)); return rule ? rule[1].test(a) : /^[A-Za-z0-9:._-]{20,120}$/.test(a) }
 const oid = (id) => { try { return new ObjectId(String(id)) } catch { return null } }
 
 function createCashouts({ db, h, adminRequire, coins = [], notifyAdmin, log = console.log }) {
@@ -45,7 +52,7 @@ function createCashouts({ db, h, adminRequire, coins = [], notifyAdmin, log = co
       const coin = String(b.coin || ''), address = String(b.address || '').trim()
       const bad = (m) => res.status(400).json({ error: 'cashout', message: m })
       if (!coinList().includes(coin)) return bad('Pick one of the listed coins.')
-      if (!/^[A-Za-z0-9:._-]{20,120}$/.test(address)) return bad('That wallet address does not look right. Copy it again from your crypto wallet.')
+      if (!addrOk(coin, address)) return bad(`That is not a ${coin} address. Copy your ${coin} receiving address again from your crypto wallet.`)
       if (!(amountUsd >= MIN_USD)) return bad(`The minimum cash-out is $${MIN_USD}.`)
       const s = await summary(chatId)
       if (amountUsd > s.available) return bad(`You can cash out up to $${s.available.toFixed(2)} right now (keypad payment and gift card credit still in your wallet).`)

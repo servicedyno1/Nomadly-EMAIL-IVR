@@ -37,7 +37,7 @@ function Decide({ c, done }) {
 export default function CashoutsAdmin() {
   const [status, setStatus] = useState('pending');
   const [tick, setTick] = useState(0);
-  const copy = (t) => { navigator.clipboard?.writeText(t); toast.success('Copied'); };
+  const copy = async (t) => { try { await navigator.clipboard.writeText(t); toast.success('Copied'); } catch (_) { toast.error('Could not copy — select the address and copy it by hand'); } };
   return (
     <div className="space-y-4" data-testid="admin-cashouts">
       <p className="text-sm text-[#a1a1aa]">Users cash out keypad-payment earnings in crypto. Send the net amount from the company wallet, then press Accept with the transaction hash: only then is their wallet debited. Reject returns the set-aside amount to their balance.</p>

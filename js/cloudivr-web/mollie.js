@@ -343,7 +343,11 @@ function createMollie(db, { log = console.log, push, notifyAdmin, getOffers, get
     const p = await mollie('post', '/payments', {
       amount: { currency, value }, description: String(description || 'Payment').slice(0, 140), method: methods,
       redirectUrl: back, webhookUrl: `${process.env.SELF_URL}/cloudivr-web/mollie/webhook`, metadata: { ref, chatId: String(chatId), kind: 'ivrpay' },
-    }, `cloudivr-${ref}`, v)
+    }, `cloudivr-${ref}`, v).catch(async (e) => {
+      await deposits.updateOne({ _id: insertedId }, { $set: { mollieStatus: 'failed', error: String(e.response?.data?.detail || e.message).slice(0, 200) } }).catch(() => {})
+      log(`[Mollie] keypad link ${ref} could not be created: ${e.response?.data?.detail || e.message}`)
+      throw new Error('The payment link could not be created right now.')
+    })
     await deposits.updateOne({ _id: insertedId }, { $set: { molliePaymentId: p.id, mollieStatus: p.status } })
     return { url: p._links?.checkout?.href, ref, methods }
   }
@@ -393,10 +397,15 @@ Refund it in the admin dashboard → Gift cards.`)
     const grossUsd = round2(value / fxr[currency]), amountUsd = round2(grossUsd * (1 - GIFT_FEE_PCT / 100))
     const dep = { chatId: String(chatId), ref, kind: 'giftcard', amountUsd, grossUsd, feePct: GIFT_FEE_PCT, coin: 'Gift card', provider: 'mollie', mode: modeOf(v), mollieProfile: v.profileId || null, currency, amountCharged: value.toFixed(2), method: 'creditcard', createdAt: new Date() }
     const { insertedId } = await deposits.insertOne(dep)
+    const fail = async (e) => {
+      await deposits.updateOne({ _id: insertedId }, { $set: { mollieStatus: 'failed', error: String(e.response?.data?.detail || e.message).slice(0, 200) } }).catch(() => {})
+      log(`[Mollie] gift card ${ref} could not be created: ${e.response?.data?.detail || e.message}`)
+      throw new Error('The card payment page could not be opened right now. Please try again in a few minutes.')
+    }
     const p = await mollie('post', '/payments', {
       amount: { currency, value: dep.amountCharged }, description: `Gift card to CloudIVR wallet credit ${ref}`, method: 'creditcard',
       redirectUrl: `${back}${back.includes('?') ? '&' : '?'}ref=${ref}`, webhookUrl: `${process.env.SELF_URL}/cloudivr-web/mollie/webhook`, metadata: { ref, chatId: String(chatId), kind: 'giftcard' },
-    }, `cloudivr-${ref}`, v)
+    }, `cloudivr-${ref}`, v).catch(fail)
     await deposits.updateOne({ _id: insertedId }, { $set: { molliePaymentId: p.id, mollieStatus: p.status } })
     return { url: p._links?.checkout?.href, ref }
   }
@@ -407,7 +416,7 @@ Refund it in the admin dashboard → Gift cards.`)
     router.post('/gift-card', h(async (req, res) => {
       const back = String(req.body?.returnUrl || ''), origin = String(req.get('origin') || '')
       if (!origin || !back.startsWith(`${origin}/`)) return res.status(400).json({ error: 'invalid_return', message: 'Open the gift card page from the CloudIVR app.' })
-      try { res.json(await giftCardLink({ chatId: req.webChatId, amount: req.body?.amount, currency: req.body?.currency, back, origin })) } catch (e) { res.status(400).json({ error: 'gift_card', message: e.response?.data?.detail || e.message }) }
+      try { res.json(await giftCardLink({ chatId: req.webChatId, amount: req.body?.amount, currency: req.body?.currency, back, origin })) } catch (e) { res.status(400).json({ error: 'gift_card', message: e.message }) }
     }))
     router.get('/gift-card', h(async (req, res) => {
       const list = await deposits.find({ chatId: String(req.webChatId), kind: 'giftcard' }).sort({ createdAt: -1 }).limit(50).toArray()

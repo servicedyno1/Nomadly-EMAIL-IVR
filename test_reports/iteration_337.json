@@ -1,0 +1,39 @@
+{
+  "summary": "Tested the CloudIVR cash-out flow (user and admin), gift card to wallet (user and admin), the isCardPayment ID-check rule, and the mobile/tablet layout. Backend pytest: 16/16 passed. Node unit checks: 9/9 passed (isCardPayment cases; settleGiftCard prepaid gets credited exactly once; debit card and unknown-funding card both go to review with no credit and an admin alert). UI was tested with Playwright at 1920, 360x780 and 820x1180. Cash-out card: available $150.50 (= $70.50 keypad + $80 gift card gft_qa1). Min and max errors show, 'Use all' works, and the breakdown and confirm steps work. The request set aside $60 (topbar went from $174.63 to $114.63, and the wallet page showed '$60.00 set aside'). In admin Cash-outs, the row shows net $51, coin, fee and the copyable address. Accept stays disabled until the hash has 6 characters. Reject via the UI gave the money back. Accept was checked through the API: hold back to 0, balance stays reduced, wallet history says 'Cash-out', a second accept returns 409. Gift card page: the rules say gift cards only and that debit/credit cards get refunded; the breakdown shows the 20% fee; the Pay button stays disabled until the confirm box is ticked; history shows gft_qa1 'Added to wallet +$80.00' and gft_qa2 'Not a gift card — will be refunded'. The preview POST error toast showed. Admin Gift cards tab lists gft_qa2 with Refund and Approve anyway. Approve and refund were tested on TEST copies only: approve credited $40 and a second approve returned 409; refund with the fake payment id returned 502 and the record went back to review. No horizontal overflow on any requested page at 360 or 820. One frontend bug found and fixed: the admin copy-address button crashed with an unhandled clipboard rejection.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/cloudivr-web/gift-card", "issue": "giftCardLink saves the webDeposits row before calling Mollie. If the Mollie call fails, the row stays 'open' with no molliePaymentId, and the user's history shows 'Waiting for payment' forever. One such row is left from E1's own test: gft_mx7r3h2v0ssvbj (16:10). I deleted the rows my tests created. ivrPayLink has the same pattern."},
+      {"endpoint": "POST /api/cloudivr-web/gift-card", "issue": "The raw Mollie error ('Missing authentication, or failed to authenticate') goes straight to the user's toast. It should be mapped to a friendly message and logged on the server."},
+      {"endpoint": "POST /api/cloudivr-web/cashouts", "issue": "The address is only checked against a generic pattern, not against the chosen coin. A BTC cash-out with a TRON (T...) address was accepted. A per-coin address check, at least a prefix/length check, would prevent lost payouts."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "CashoutsAdmin copy address", "issue": "navigator.clipboard.writeText rejection was not handled. The 'Copied' toast showed even when copying failed, and the dev overlay blocked the page. FIXED: it now awaits the copy and shows an error toast if it fails.", "selector": "[data-testid^='admin-cashout-address-']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Gift card page at 360px", "issues": ["The 'Add a gift card' title wraps to 2 lines next to the Visa/Mastercard/Amex pills. Readable, but tight; the pills could go on their own row on xs."]},
+      {"screen": "Admin Cash-outs intro text", "issues": ["It says 'cash out keypad-payment earnings' and leaves out gift card credit, which is now also cash-outable."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_cashout_giftcard_iter337.py", "/app/backend/tests/test_giftcard_unit_iter337.js", "/app/test_reports/pytest/iter337.xml"],
+  "action_items": [
+    "giftCardLink (and ivrPayLink): when the Mollie create fails, delete the deposit or set mollieStatus 'failed'. Also clean up gft_mx7r3h2v0ssvbj.",
+    "Map Mollie errors to a friendly gift card message instead of passing on Mollie's detail text.",
+    "Optional: check the cash-out address against the selected coin's format.",
+    "Optional: mention gift card credit in the admin Cash-outs intro text."
+  ],
+  "critical_code_review_comments": [
+    "cashout.js: request, cancel, accept and reject are atomic (status-flip guard plus a unique partial index for one pending request per account). The money math was correct in every test.",
+    "The unique index is created with .catch(() => {}). If it ever fails to build, the double-pending protection is silently missing. Consider logging that failure.",
+    "Gift card amount max (10000) is only checked on the server; the UI input has no max."
+  ],
+  "updated_files": ["/app/frontend/src/cloudivr/pages/admin/CashoutsAdmin.js", "/app/backend/tests/test_cashout_giftcard_iter337.py", "/app/backend/tests/test_giftcard_unit_iter337.js"],
+  "success_rate": {"backend": "100% (16/16 pytest + 9/9 node unit)", "frontend": "100% of the requested flows (after the clipboard fix)"},
+  "seed_data_creation": "None kept. All TEST cash-outs, copied gift-card rows, the TEST wallet and transactions, and the orphan deposits I created were removed. The uxtest wallet is back to $174.63 with usdCashoutHold 0, gft_qa2 is still 'review', and there are 0 cashout transactions.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run pytest with -p no:xdist, because the tests share the uxtest wallet. The admin devCode comes from the POST /admin/login response (intercept it in Playwright). Do not call refund on gft_qa2; use copies (see test_admin_approve_and_refund_on_copy). Headless Chromium denies clipboard permission, so the admin copy now shows 'Could not copy…'."
+}
