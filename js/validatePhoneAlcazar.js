@@ -14,7 +14,8 @@ const apiUrl = 'http://api.east.alcazarnetworks.com/api/2.2/lrn'
 let alcazarKeyErrorLastLoggedAt = 0
 const ALCAZAR_KEY_ERROR_LOG_TTL_MS = 60 * 60 * 1000  // 1 hour
 
-const validatePhoneAlcazar = async (carrier, phone) => {
+// voice: landlines count too (voice-call validation); default keeps mobiles only (SMS).
+const validatePhoneAlcazar = async (carrier, phone, { voice = false } = {}) => {
   // Validate US phone number format: must be exactly 11 digits starting with 1
   const cleanPhone = String(phone).replace(/[^0-9]/g, '')
   if (cleanPhone.length !== 11 || !cleanPhone.startsWith('1')) {
@@ -48,7 +49,7 @@ const validatePhoneAlcazar = async (carrier, phone) => {
   }
 
   const lec = res?.data?.LEC
-  const isMobile = res?.data?.LINETYPE === 'WIRELESS'
+  const isMobile = res?.data?.LINETYPE === 'WIRELESS' || (voice && ['LANDLINE', 'VOIP'].includes(res?.data?.LINETYPE))
 
   const filter = carrier === 'Mixed Carriers' ? true : alcazar[carrier].some(c => lec?.includes(c))
   isMobile && log('Alcazar', phone, lec)

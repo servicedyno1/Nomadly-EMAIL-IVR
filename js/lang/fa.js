@@ -2490,7 +2490,7 @@ const buyLeadsSelectAmount = ['1000', '2000', '3000', '4000', '5000']
 const buyLeadsSelectFormat = ['فرمت محلی', 'فرمت بین‌المللی']
 
 const validatorSelectCountry = Object.keys(areasOfCountry)
-const validatorSelectSmsVoice = ['SMS (قیمت 15$ برای 1000)', 'Voice (قیمت 0$ برای 1000)']
+const validatorSelectSmsVoice = [`SMS — فقط موبایل (قیمت ${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}$ برای 1000)`, `Voice — موبایل + ثابت (قیمت ${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}$ برای 1000)`]
 const validatorSelectCarrier = country => carriersOf[country]
 const validatorSelectCnam = yesNo
 const validatorSelectAmount = ['ALL', '1000', '2000', '3000', '4000', '5000']

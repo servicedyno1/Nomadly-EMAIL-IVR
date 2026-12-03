@@ -2333,7 +2333,7 @@ const buyLeadsSelectAmount = ['1000', '2000', '3000', '4000', '5000']
 const buyLeadsSelectFormat = ['Format Local', 'Format International']
 
 const validatorSelectCountry = Object.keys(areasOfCountry)
-const validatorSelectSmsVoice = ['SMS (Prix 20$ pour 1000)', 'Voix (Prix 0$ pour 1000)']
+const validatorSelectSmsVoice = [`SMS — mobiles uniquement (Prix ${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}$ pour 1000)`, `Voix — mobiles + fixes (Prix ${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}$ pour 1000)`]
 const validatorSelectCarrier = country => carriersOf[country]
 const validatorSelectCnam = yesNo
 const validatorSelectAmount = ['ALL', '1000', '2000', '3000', '4000', '5000']
