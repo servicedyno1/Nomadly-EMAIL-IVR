@@ -25,6 +25,13 @@ const ev = (type, callId, properties = {}) => ib.voice.ingest({ type, callId, pr
   await ev('SAY_FINISHED', 'c1'); await wait(); ok('SAY_FINISHED → speak.ended', !!last('call.speak.ended'))
   await ib.voice.playbackStart('ib:c1', 'https://a/hold.mp3', { loop: 'infinity' }); ok('infinite loop → big loopCount', posts.at(-1)[1].loopCount === 1000)
   const n = events.length; await ib.voice.playbackStop('ib:c1'); await ev('PLAY_FINISHED', 'c1'); await wait(); ok('stopped playback emits nothing', events.slice(n).length === 0)
+  // Prod 2026-12-03: ringback stopped → greeting started → the ringback's late PLAY_FINISHED fired the beep mid-greeting.
+  await ib.voice.playbackStart('ib:c1', 'https://a/ringback.wav', { loop: 'infinity' }); await ib.voice.playbackStop('ib:c1')
+  await ib.voice.playbackStart('ib:c1', 'https://a/greeting.mp3'); const m = events.length
+  await ev('PLAY_FINISHED', 'c1', { playedCompletely: false }); await wait(); ok('late finish of the stopped ringback is ignored', !events.slice(m).some(e => e.event_type === 'call.playback.ended'))
+  await ev('PLAY_FINISHED', 'c1', { playedCompletely: true }); await wait(); ok('greeting finish → playback.ended (beep after the greeting)', events.slice(m).some(e => e.event_type === 'call.playback.ended'))
+  await ib.voice.playbackStart('ib:c1', 'https://a/x.mp3'); const q = events.length
+  await ev('PLAY_FINISHED', 'c1'); await wait(); ok('a single clip still reports its end', events.slice(q).some(e => e.event_type === 'call.playback.ended'))
   await ev('CALL_RECORDING_READY', 'c1', { recording: { files: [{ id: 'f9', duration: 7 }] } }); await wait()
   ok('recording → signed proxy link', /\/infobip\/recording\/f9\?k=[a-f0-9]{24}$/.test(last('call.recording.saved')?.recording_urls?.mp3 || '') && last('call.recording.saved').duration_secs === 7)
   await ib.voice.transferCall('ib:c1', '+33611111111', null, { targetLegClientState: 'x' }); await wait()

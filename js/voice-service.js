@@ -5287,6 +5287,13 @@ async function sendIvrText(chatId, option, caller) {
 // SPEAK ENDED — After IVR/Voicemail greeting
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+// Upload the file: Telegram can't fetch some links itself (Infobip WAV via our proxy → "failed to get HTTP URL content").
+async function sendRecordingAudio(chatId, url, caption, name) {
+  const r = await require('axios').get(url, { responseType: 'arraybuffer', timeout: 30000, maxContentLength: 45 * 1024 * 1024 })
+  const type = String(r.headers['content-type'] || 'audio/mpeg').split(';')[0]
+  return _bot.sendAudio(chatId, Buffer.from(r.data), { caption, parse_mode: 'HTML' }, { filename: `${name}.${/wav/.test(type) ? 'wav' : 'mp3'}`, contentType: type })
+}
+
 async function handleSpeakEnded(payload) {
   const callControlId = payload.call_control_id
   if (activeBridgeTransfers[callControlId]?.announcing) { activeBridgeTransfers[callControlId].announcing = false; await handleBridgeTransferAnswered(payload); return }
@@ -5420,7 +5427,7 @@ async function handleRecordingSaved(payload) {
     if (num.features?.voicemail?.forwardToTelegram && recordingUrl) {
       const caption = `🎙️ <b>New Voicemail</b>\n\n📞 To: ${formatPhone(to)}\n👤 From: ${formatPhone(from)}\n⏱️ Duration: ${formatDuration(duration)}\n🕐 ${time}`
       try {
-        await _bot.sendAudio(chatId, recordingUrl, { caption, parse_mode: 'HTML' })
+        await sendRecordingAudio(chatId, recordingUrl, caption, 'voicemail')
       } catch (e) {
         log(`[Voice] Failed to send voicemail audio: ${e.message}`)
         _bot.sendMessage(chatId, caption + `\n\n🔗 <a href="${recordingUrl}">Listen</a>`, { parse_mode: 'HTML' }).catch(() => {})
@@ -5435,7 +5442,7 @@ async function handleRecordingSaved(payload) {
     log(`[Voice] Call recording saved for ${to} from ${from}: ${recordingUrl}`)
     const caption = `🔴 <b>Call Recording</b>\n\n📞 To: ${formatPhone(to)}\n👤 From: ${formatPhone(from)}\n⏱️ Duration: ${formatDuration(duration)}\n🕐 ${time}`
     try {
-      await _bot.sendAudio(chatId, recordingUrl, { caption, parse_mode: 'HTML' })
+      await sendRecordingAudio(chatId, recordingUrl, caption, 'call-recording')
     } catch (e) {
       log(`[Voice] Failed to send recording audio: ${e.message}`)
       _bot.sendMessage(chatId, caption + `\n\n🔗 <a href="${recordingUrl}">Listen</a>`, { parse_mode: 'HTML' }).catch(() => {})

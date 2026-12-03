@@ -75,7 +75,11 @@ async function ingest(ev) {
       if (leg.transferOf) { const a = legs.get(leg.transferOf); if (a) emit('call.bridged', a); emit('call.bridged', leg) }
       break
     case 'SAY_FINISHED': if (!leg.stopped) emit('call.speak.ended', leg, { status: 'completed' }); leg.stopped = false; break
-    case 'PLAY_FINISHED': if (!leg.stopped) emit(leg.gathering ? 'call.speak.ended' : 'call.playback.ended', leg, { status: 'completed' }); leg.stopped = false; break
+    case 'PLAY_FINISHED':
+      // A stopped clip (e.g. ringback) reports PLAY_FINISHED after the next clip started: only the newest clip's end counts.
+      if (leg.plays > 0) leg.plays--
+      if (leg.plays > 0) break
+      if (!leg.stopped) emit(leg.gathering ? 'call.speak.ended' : 'call.playback.ended', leg, { status: 'completed' }); leg.stopped = false; break
     case 'DTMF_CAPTURED': {
       leg.gathering = false
       if (leg.stopped) { leg.stopped = false; break }
@@ -126,9 +130,11 @@ const isCallAlive = async (id) => !!live(id)
 const speakOnCall = async (id, text, voice, language) => (live(id) ? post(`/calls/1/calls/${raw(id)}/say`, { text: String(text || ''), language: lang2(language), preferences: voicePrefs(voice) }) : null)
 async function playbackStart(id, audioUrl, options = {}) {
   const l = live(id); if (!l) return null
-  l.stopped = false; l.gathering = false; l.playAt = Date.now()
+  l.stopped = false; l.gathering = false; l.playAt = Date.now(); l.plays = (l.plays || 0) + 1
   const loopCount = String(options.loop) === 'infinity' ? 1000 : Math.max(1, Number(options.loop) || 1)
-  return post(`/calls/1/calls/${raw(id)}/play`, { content: { type: 'URL', fileUrl: audioUrl }, loopCount })
+  const r = await post(`/calls/1/calls/${raw(id)}/play`, { content: { type: 'URL', fileUrl: audioUrl }, loopCount })
+  if (!r && l.plays > 0) l.plays--
+  return r
 }
 // Infobip starts a play a moment after accepting it: a stop sent right away is lost and the loop then blocks what follows.
 async function playbackStop(id) {
