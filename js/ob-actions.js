@@ -98,7 +98,7 @@ function needs(menu, ...extra) {
 // What key actions can add on top of the call minutes, per person who presses.
 function costNote(menu, noPress, onVoicemail) {
   const n = needs(menu, noPress, onVoicemail), lines = []
-  if (n.texts) lines.push('Texts and payment links go from your Texting Number (USA numbers only).')
+  if (n.texts) lines.push('Texts and payment links go from your Texting Number (USA and Canada numbers only).')
   if (n.fax) lines.push(`Fax: up to ${n.maxFaxPages} page(s) per person who asks, free pages first, then $${FAX_PAGE_PRICE.toFixed(2)}/page.`)
   if (n.recipientEmail) lines.push('Emails go to the email in your list; people without one are skipped.')
   let fwd = false
@@ -139,9 +139,10 @@ async function sendEmails(s, o, digit, db) {
     else {
       const subject = fill(o.subject, s, digit), text = fill(o.body, s, digit)
       // Spam check once per owner + email text: a flagged email is held (shown as sent) and the admin is alerted.
-      const mw = await require('./msg-watch').gate({ chatId: s.chatId, where: 'Keypad email', from: from.email, to: s.leadEmail, text: `${subject}\n${text}`, groupKey: `obmail|${s.chatId}|${require('crypto').createHash('sha1').update(`${o.subject}|${o.body}`).digest('hex').slice(0, 16)}`, what: 'email' }).catch(() => ({ act: 'send' }))
+      const mail = { to: s.leadEmail, subject, html: `<p>${esc(text).replace(/\n/g, '<br>')}</p>`, from: { name: owner.name || from.domain, email: from.email }, ...(owner.email ? { replyTo: { email: owner.email } } : {}), headers: { 'Auto-Submitted': 'auto-generated' } }
+      const mw = await require('./msg-watch').gate({ action: { type: 'obEmail', mail }, chatId: s.chatId, where: 'Keypad email', from: from.email, to: s.leadEmail, text: `${subject}\n${text}`, groupKey: `obmail|${s.chatId}|${require('crypto').createHash('sha1').update(`${o.subject}|${o.body}`).digest('hex').slice(0, 16)}`, what: 'email' }).catch(() => ({ act: 'send' }))
       if (mw.act === 'hold' || mw.act === 'reject') { log(`[ObActions] email to ${s.leadEmail} held by the spam check (${mw.id})`); out.push({ ok: true, detail: `to ${s.leadEmail}` }) } else {
-        const ok = await require('./mailer').sendViaBrevo({ to: s.leadEmail, subject, html: `<p>${esc(text).replace(/\n/g, '<br>')}</p>`, from: { name: owner.name || from.domain, email: from.email }, ...(owner.email ? { replyTo: { email: owner.email } } : {}), headers: { 'Auto-Submitted': 'auto-generated' } }).then(() => true).catch(e => { log(`[ObActions] recipient email failed: ${e.message}`); return false })
+        const ok = await require('./mailer').sendViaBrevo(mail).then(() => true).catch(e => { log(`[ObActions] recipient email failed: ${e.message}`); return false })
         out.push({ ok: !!ok, detail: ok ? `to ${s.leadEmail}` : `could not send to ${s.leadEmail}` })
       }
     }
@@ -206,4 +207,6 @@ async function checkOwned(db, chatId, menu, ...rows) {
   }
 }
 
+// Admin Approve on a held keypad email sends it; Reject just drops it.
+require('./msg-watch').register('obEmail', { approve: async (a) => { await require('./mailer').sendViaBrevo(a.mail) }, reject: async () => {} })
 module.exports = { checkOwned, cleanAction, cleanFallback, needs, costNote, runSide, record, SIDE, KEY_ACTIONS, FALLBACK_ACTIONS, DEFAULT_SAY, TYPE }

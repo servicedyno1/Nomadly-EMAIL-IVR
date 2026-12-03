@@ -1057,3 +1057,11 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Fax sweep keeps documents used by outbound campaigns / quick calls / presets.
 - Tests: js/tests/test_ob_actions_harness.js (19), backend/tests/test_ob_key_actions.py (19), iteration_333.
 - Open: save-time ownership check of Texting Number / fax number / file; campaign detail summary of key setup; reset fields on action change; real-call validation in production.
+
+## 2026-12-03 — Keypad actions round 2
+- Texts/payment links from the user's own Spenza Texting Number only (USA & Canada); BulkSMS never uses customer lines.
+- Fax key uses the list's Fax column, asks only if missing.
+- Recipient emails sent via Brevo from the user's own bought domain (email-domain.js, /email-domain); spam-check hold shows "sent", admin alerted, Approve sends (msg-watch 'obEmail').
+- Pay key: Mollie payment on our account (Apple Pay, Google Pay, Pay by Bank, iDEAL/Bancontact etc., no card/PayPal/bank transfer) → credited to owner wallet (deposit kind 'ivrpay').
+- Twilio campaigns: voicemail row active (machineDetection). Save-time checks of texting/fax numbers & fax docs. Campaign detail shows key setup. Switching key action clears old fields.
+- Backlog: web domain shop (domains only buyable in Telegram bot now); Twilio DetectMessageEnd for voicemail drop; ivrPayLink org-token-only fallback; send currency explicitly / in-app min-amount message; move key setup list under campaign title.

@@ -1,0 +1,40 @@
+{
+  "summary": "Tested keypad actions round 2 (preview, dry-run, civr.uxtest). BACKEND: new pytest suite /app/backend/tests/test_ob_key_actions_iter334.py passes 21/21. (1) Save-time Texting Number check: an sms or pay key, a sub-menu sms, a noPress row or an onVoicemail row that uses Alice's mn_ab01 returns 400 'pick one of your active Texting Numbers' on Quick call and on campaign (validateOnly). The user's own qa-mobile-1 is accepted. (2) Fax check: a voice number used as faxFrom returns 400 'not one of your active fax numbers'. With a seeded TEST fax number, another account's fileId and a malformed fileId both return 400 'upload the document again', and an owned seeded file is accepted. (3) Pay key: {pay, 25 EUR, Deposit} is accepted and stored with payVia:'mollie'. Amount 0.5 returns 400 'between 1 and 5,000'. Currency XYZ returns 400. payVia 'own' with http returns 400 and with https is accepted. An unowned smsFrom returns 400. (4) GET /email-domain returns exactly {domains:[], sending:null}. POST with an unowned domain returns 400 'Pick a domain you bought from us.' and the call without a session returns 401. (5) parseLeads keeps the Fax column on the lead. A real campaign created from the CSV 'Phone,Name,Email,Fax' with '(415) 555-0199' stored fax '+14155550199' and email on the lead, and the campaign was then deleted. Regressions: node harness 20/20 pass, test_ob_key_actions.py 19/19 pass. Code review: the Mollie keypad link is filtered to IVR_PAY_METHODS, with no creditcard, paypal or banktransfer. settle() skips the card-hold check for kind 'ivrpay' and credits the owner's USD wallet once, atomically, with the amount checked. /pay/done returns 200. FRONTEND (Playwright, 1920x1080): on Quick call and New campaign, the Email key with Them or Both shows *-email-domain-none ('Buy one in our Telegram bot'), Me hides it, and the voicemail-row email shows it too. The pay key shows the mollie/own toggle plus amount, currency and description, and the own toggle shows pay-url. Switching a key email→pay→email clears subject and body and resets emailTo to Both, and switching pay→email→pay clears the amount. The Quick call submit with pay 25 + voicemail sms gets 'Preview mode: 1 call(s) validated'. The 'If voicemail answers' row is enabled with Text/Email/Notify/Hang up. The campaign detail page shows campaign-key-setup with Key 1 'Text a payment link 25 EUR', Key 2 'Stop calling them', No key 'Hang up' and Voicemail 'Text them'. One layout bug on that detail list.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "ob-actions sendEmails → msg-watch.gate", "issue": "A keypad email held by the spam check is called with no `action`. In msg-watch.decide(), when the admin presses Approve, nothing is sent, yet the admin sees 'Approved — sent.' Later emails with the same groupKey go out, but the held ones are lost. Fix: register an actions type (e.g. 'obEmail') that re-sends through Brevo, and pass action:{type,to,subject,html,from} into gate()."},
+      {"endpoint": "ob-actions costNote", "issue": "The estimate line says 'Texts and payment links go from your Texting Number (USA numbers only).' The UI and the user's choice say USA & Canada."},
+      {"endpoint": "bulk-call-service /twilio/bulk-ivr voicemail branch", "issue": "The onVoicemail 'hangup' message is never said on the Twilio path. machineDetection is 'Enable', not 'DetectMessageEnd', so the voicemail drop plays over the greeting and the start is lost before the beep. Consider DetectMessageEnd when voicemailAudioUrl is set."},
+      {"endpoint": "mollie.ivrPayLink", "issue": "It always uses the single-profile key (key()) with v={}. If only MOLLIE_CLOUDIVR_API_KEY (the org token) is set, enabled() is true but every keypad payment link fails with 401. Preview currently has both keys, so this works today. ivrPayLink also has no dry-run guard (it is only reached on a real key press)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "campaign/ActionChips.js KeySetup / KeyLine", "issue": "The key label column is w-14. 'Voicemail' overflows into the action text and renders as 'VoicemailText them'. Use w-20 or min-w-[5rem].", "selector": "[data-testid='campaign-key-setup-voicemail']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Campaign detail", "issues": ["The key setup list sits above the campaign title. It reads more naturally below the title or inside the Progress card."]},
+      {"screen": "Quick call pay key", "issues": ["The currency is not sent unless the user changes the select. The backend defaults to EUR, so this works, but send o.currency||'EUR' explicitly. An amount below 1 is blocked only by native HTML min validation (a browser tooltip), not by an in-app message."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_ob_key_actions_iter334.py", "/app/backend/tests/test_ob_key_actions.py", "/app/js/tests/test_ob_actions_harness.js", "/app/test_reports/pytest/pytest_iter334.xml"],
+  "action_items": [
+    "Pass an approve action for held keypad emails in ob-actions sendEmails, so an admin Approve really sends them (msg-watch registerAction + action in gate)",
+    "Widen the KeyLine label column in ActionChips.js so 'Voicemail' does not overlap",
+    "costNote: say 'USA and Canada numbers only'",
+    "Optional: Twilio voicemail branch — use DetectMessageEnd when a voicemail drop is set, and say onVoicemail.message for hangup"
+  ],
+  "critical_code_review_comments": [
+    "ivrPayLink depends on MOLLIE_API_KEY. Org-token-only setups fail.",
+    "ivrpay deposits store chatId as a String while normal top-ups use webChatId (also a String). This is consistent, OK.",
+    "The checkOwned fax check runs before the file check, so an unowned file can only be reported once the fax number is valid. This is fine."
+  ],
+  "updated_files": ["/app/backend/tests/test_ob_key_actions_iter334.py"],
+  "success_rate": {"backend": "100% (21/21 new + 19/19 regression + 20/20 node harness)", "frontend": "95% (all flows work; 1 cosmetic overlap)"},
+  "seed_data_creation": "Temporary data only, all removed: faxNumbers '+13345550199' (uxtest, faxOnly active), faxFiles.files ObjectId 6aef00000000000000a00334, and campaign c8116c14-756c-4c99-af97-81981acfbe7a. Dry-run Quick calls were validated only, never dialed.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run pytest with REACT_APP_BACKEND_URL exported (the tests read it from env). The iter334 suite seeds and removes its own TEST fax number and file through mongosh (DB 'test'). Use campaigns validateOnly:true for save checks without creating anything. In the UI, a 'What's new' modal (button 'Got it') blocks clicks after login, so dismiss it after the cookie banner. The Quick call script testid is quick-script-text, and a script with [Name] needs a placeholder value or the error 'Fill in: [Name]' appears. The uxtest Texting Number is qa-mobile-1 (+12025550192). uxtest has no fax-only numbers and no domainsOf entry."
+}

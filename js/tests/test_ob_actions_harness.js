@@ -8,7 +8,7 @@ stub('cloudivr-web/notify.js', { push: async (chatId, text) => { sent.push.push(
 stub('fax-service.js', { sendIvrDoc: async (a) => { sent.fax.push(a) } })
 const auth = require('../cloudivr-web/auth'); auth.sendMail = async (to, subject) => { sent.mail.push({ to, subject }); return true }
 stub('cloudivr-web/email-domain.js', { senderOf: async () => ({ email: 'hello@shop.com', domain: 'shop.com' }) })
-let spam = false; stub('msg-watch.js', { gate: async () => ({ act: spam ? 'hold' : 'send', id: 'h1' }) })
+let spam = false; stub('msg-watch.js', { register: () => {}, gate: async () => ({ act: spam ? 'hold' : 'send', id: 'h1' }) })
 const mailer = require('../mailer'); mailer.sendViaBrevo = async (m) => { sent.mail.push({ to: m.to, subject: m.subject, from: m.from.email }); return { ok: true } }
 const ai = require('../ai-agent'); ai.store.addDnc = async (chatId, n) => { sent.dnc.push(n) }
 const vs = require('../voice-service')

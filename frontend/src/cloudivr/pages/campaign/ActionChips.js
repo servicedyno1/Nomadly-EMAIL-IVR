@@ -33,7 +33,7 @@ const detail = (o) => (o.action === 'forward' ? o.forwardTo : o.action === 'emai
 function KeyLine({ k, o, testid, depth = 0 }) {
   return (
     <>
-      <li className="flex flex-wrap gap-2 text-sm" style={{ paddingLeft: depth * 16 }} data-testid={testid}><span className="font-mono text-[#a5b4fc] w-14 shrink-0">{k}</span><span>{ROW_LABEL[o.action] || o.action}</span>{detail(o) && <span className="text-[#a1a1aa] truncate max-w-xs">{detail(o)}</span>}</li>
+      <li className="flex flex-wrap gap-2 text-sm" style={{ paddingLeft: depth * 16 }} data-testid={testid}><span className="font-mono text-[#a5b4fc] w-20 shrink-0">{k}</span><span>{ROW_LABEL[o.action] || o.action}</span>{detail(o) && <span className="text-[#a1a1aa] truncate max-w-xs">{detail(o)}</span>}</li>
       {o.action === 'submenu' && Object.entries(o.options || {}).map(([d, so]) => <KeyLine key={d} k={`${k}.${d}`} o={so} depth={depth + 1} testid={`${testid}-${d}`} />)}
     </>
   );
