@@ -1071,3 +1071,9 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Twilio campaigns: machineDetection DetectMessageEnd → voicemail message starts after the beep; lead saved as voicemail (message left).
 - Paid keypad payment link → receipt text to caller from owner's Texting Number, owner email + push, "Payment" on campaign lead.
 - Backlog: header wallet refresh after domain buy; confirm step before buying; sync multiple Email keys after a buy; web domain renewals.
+
+## 2026-12-03 — Buy confirmation, keypad payments page, call-engine voicemail
+- Domain buy: Choose → confirm panel (price, wallet balance, after-balance, Confirm & pay / Cancel; blocked when short). Header wallet refreshes; all Email keys update; success note shows 1 minute.
+- Wallet → Keypad payments page (/app/keypad-payments, GET /keypad-payments): status, receipt status, wallet credit, totals. Receipt status saved on webDeposits.receiptSms.
+- Live outbound path is our call engine (Asterisk + Bird; code name 'telnyx'). Voicemail "Play a message" row now waits for the beep, speaks, hangs up. Twilio code paths are dormant (TWILIO_ENABLED=false).
+- Backlog: notice when both voicemail clip and voicemail message row are set (clip wins); paging on keypad payments (300 rows).

@@ -1,0 +1,24 @@
+{
+  "summary": "Tested both backend and UI for: Buy Confirmation in the Email-key domain shop, the header balance and every Email key updating after a buy, the success message staying shown, the Keypad payments dashboard, and the call-engine voicemail 'Play a message' flow. Everything requested passed. UI on the preview as civr.uxtest: search gave 6 TLD results, each with a 'Choose' button. The .io pick ($244.00 vs a $174.63 wallet) showed the 'not enough' line (-domain-confirm-short) with confirm disabled, and Cancel closed the panel. The .com pick ($30.00) showed price, balance and 'After: $144.63', and nothing was charged before confirm. Confirm changed topbar-balance from $174.63 to $144.63 at once. The 'testcivunfkxepe.com is yours — $30.00 was paid' message was still visible after 8s, above the status line. Both Email keys (key-0 and key-1) switched to 'Emails go from hello@testcivunfkxepe.com'. Database after the buy: domainsOf, registeredDomains (dryRun:true, $30), obDomainOrders 'bought', obEmailDomains pending, 1 domain-purchase transaction. Keypad payments: the Wallet sub-nav link opens /cloudivr/app/keypad-payments. Totals were 3 / 2 / $70.50 / 1, and the rows matched the seeds (ivp_qa1 Paid · Receipt texted · +$27.10; ivp_qa2 Paid · Receipt not delivered · +$43.40; ivp_qa3 Waiting with no credit). API: 401 without a session, and Bob does not see uxtest's payments. Harness test_ob_actions_harness.js: 23/23 passed. Regression suites iter334 and iter335: 32/32 passed.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Quick call Email key domain shop", "issues": ["The success note is kept in a module-level variable (lastNote in EmailDomain.js), so 'X is yours — $30 was paid' still shows on every Email key after moving to another page and back, until a full reload. Wanted per the request, but it may look stale later."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_keypad_payments_iter336.py", "/app/backend/tests/test_email_domain_shop_iter335.py", "/app/backend/tests/test_ob_key_actions_iter334.py", "/app/js/tests/test_ob_actions_harness.js", "/app/test_reports/pytest/pytest_iter336.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "voice-service.js playVoicemailDrop: if a campaign has both a voicemail clip and an onVoicemail 'message' row, the clip wins and the message is ignored without any notice. Consider saying so in the UI.",
+    "EmailDomain.js: lastNote at module level is never cleared (see design note).",
+    "mollie.js /keypad-payments: limit(300) with no paging, and the totals only count those 300 rows. Fine for now."
+  ],
+  "updated_files": ["/app/backend/tests/test_keypad_payments_iter336.py"],
+  "success_rate": {"backend": "100% (35/35 pytest + 23/23 harness)", "frontend": "100%"},
+  "seed_data_creation": "None. Bought testcivunfkxepe.com (dry run) in the UI, then removed it by exact id: obDomainOrders, registeredDomains, the domainsOf key testcivunfkxepe@com, obEmailDomains _id 5000000000000077, and its domain-purchase transaction. Credited $30 back (walletOf usdOut -30). Wallet is back at $174.63. The seeded keypad payments ivp_qa1-3 were left in place.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Quick call UI path: /cloudivr/app/quick-call. Close 'Got it', click quick-mode-menu, click quick-menu-add twice, set quick-menu-key-0-action and key-1-action to email (the default recipient is Both). The .io price ($244) is above the uxtest wallet ($174.63), which makes it easy to test the 'not enough' state. Wallet lives in the walletOf collection (usdIn - usdOut). Login button is named 'Sign in' (not type=submit)."
+}

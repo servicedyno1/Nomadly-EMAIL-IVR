@@ -20,7 +20,8 @@ export function EmailDomain({ prefix }) {
     window.addEventListener(CHANGED, on);
     return () => window.removeEventListener(CHANGED, on);
   }, [reload]);
-  const changed = (msg) => { lastNote = msg || ''; window.dispatchEvent(new Event(CHANGED)); };
+  // The note shows on every Email key for a minute after the buy, then goes away.
+  const changed = (msg) => { lastNote = msg || ''; window.dispatchEvent(new Event(CHANGED)); if (msg) setTimeout(() => { if (lastNote === msg) { lastNote = ''; window.dispatchEvent(new Event(CHANGED)); } }, 60000); };
   const d = s.data || {};
   if (s.loading && !s.data) return null;
   if (d.sending) {
