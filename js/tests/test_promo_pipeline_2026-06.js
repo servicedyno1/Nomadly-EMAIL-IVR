@@ -2,6 +2,7 @@
 // per-user cadence, theme segmentation, blast planning, channel post, admin preview.
 // Runs against an isolated local MongoDB database — no Telegram sends.
 
+require('dotenv').config({ path: require('path').join(__dirname, '../../backend/.env') })
 const { MongoClient } = require('mongodb')
 process.env.TELEGRAM_ADMIN_CHAT_ID = process.env.TELEGRAM_ADMIN_CHAT_ID || '999999'
 process.env.CHAT_BOT_BRAND = process.env.CHAT_BOT_BRAND || 'Nomadly'

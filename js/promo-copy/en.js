@@ -145,9 +145,9 @@ module.exports = {
     hooks: ["Landline to Texting: text from the number your customers already know", "Nomads: your business number in a browser tab", "Founders: a full front desk at cloudivr.net", "Small business: keep your landline, add texting", "Remote teams: numbers, menus and calls in one place", "Sales teams: watch your call campaigns live"],
     cross: ['Prefer a big screen? Try CloudIVR on the web', 'Watch your call campaigns live in the browser'],
     lines: _p => [
-      'Landline to Texting — keep your office number and calls, send and receive texts on cloudivr.net',
-      'Virtual numbers, keypad menus and voicemail with transcripts',
-      'Bulk IVR campaigns with a live call view and CSV reports',
+      'Keep your office number, add texting',
+      'Virtual numbers, keypad menus, voicemail transcripts',
+      'Bulk IVR campaigns with a live call view',
       'Browser phone, SIP and AI voice agents',
     ],
     price: _p => 'cloudivr.net · free sign-up with your email · top up with crypto',

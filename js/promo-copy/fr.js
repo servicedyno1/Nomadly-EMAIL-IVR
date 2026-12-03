@@ -144,12 +144,12 @@ module.exports = {
     hooks: ["Fixe vers SMS : envoyez des SMS depuis le numéro que vos clients connaissent déjà", "Nomades : votre numéro pro dans un onglet", "Fondateurs : un accueil complet sur cloudivr.net", "Petites entreprises : gardez votre fixe, ajoutez les SMS", "Équipes à distance : numéros, menus et appels au même endroit", "Équipes de vente : suivez vos campagnes d’appels en direct"],
     cross: ['Vous préférez un grand écran ? Essayez CloudIVR sur le web', 'Suivez vos campagnes d\'appels en direct dans le navigateur'],
     lines: _p => [
-      'Fixe vers SMS — gardez votre numéro et vos appels, envoyez et recevez des SMS sur cloudivr.net',
-      'Numéros virtuels, menus à touches et messagerie avec transcription',
-      'Campagnes Bulk IVR avec suivi des appels en direct et rapports CSV',
-      'Téléphone navigateur, SIP et agents vocaux IA',
+      'Gardez votre numéro, ajoutez les SMS',
+      'Numéros virtuels, menus à touches, messagerie transcrite',
+      'Campagnes Bulk IVR suivies en direct',
+      'Téléphone web, SIP et agents vocaux IA',
     ],
-    price: _p => 'cloudivr.net · inscription gratuite par e-mail · recharge en crypto',
+    price: _p => 'cloudivr.net · inscription gratuite · recharge en crypto',
     button: 'Ouvrir cloudivr.net',
   },
 }
