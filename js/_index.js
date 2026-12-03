@@ -14428,7 +14428,7 @@ Enter new value:`), bc)
         // already re-attaches the main menu, and a bare "$X.XX" balance line
         // was redundant/confusing right after the credentials.)
         setTimeout(() => {
-          send(chatId, trans('t.vps_5d', isRDPplan), k.of([[user.bulkSmsNew], [user.cloudPhone], [user.domainNames], ['↩️ Back']]))
+          send(chatId, trans('t.vps_5d', isRDPplan), k.of([[user.businessEmail], [user.cloudPhone], [user.domainNames], ['↩️ Back']]))
         }, 2000)
         
       } catch (error) {

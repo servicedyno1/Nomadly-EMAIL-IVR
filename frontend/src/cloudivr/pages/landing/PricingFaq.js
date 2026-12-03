@@ -206,6 +206,8 @@ export function Footer({ catalog }) {
               {[['#how', 'How it works', 'how'], ['#try', 'Free test call', 'try'], ['#faq', 'FAQ', 'faq']].map(([h, l, id]) => <a key={id} href={`${base}${h}`} onClick={(e) => { if (document.querySelector('[data-testid="landing-page"]')) goTo(h, e); }} className={fLink} data-testid={`footer-link-${id}`}>{l}</a>)}
               <Link to={cp('/pricing')} className={fLink} data-testid="footer-link-pricing">Pricing</Link>
               <Link to={cp('/sip')} className={fLink} data-testid="footer-link-sip">SIP & softphones</Link>
+              <a href="/book/cloudivr-picture-book-en.pdf" download className={fLink} data-testid="footer-book-en">Picture-book guide (PDF)</a>
+              <a href="/book/cloudivr-picture-book-fr.pdf" download className={fLink} data-testid="footer-book-fr">Guide illustré (PDF, FR)</a>
             </FooterCol>
             <FooterCol title="Support & legal" testid="footer-col-support">
               {catalog?.supportLink && <a href={catalog.supportLink} target="_blank" rel="noopener noreferrer" className={`${fLink} flex items-center gap-2`} data-testid="footer-support-link"><MessageCircle className="w-4 h-4" />Support on Telegram</a>}

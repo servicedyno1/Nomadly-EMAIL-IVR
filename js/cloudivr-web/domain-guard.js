@@ -14,7 +14,7 @@ const parseDomain = (v) => String(v || '').trim().toLowerCase()
 
 const PASS_PREFIXES = ['/api/', '/cloudivr-web/', '/static/', '/assets/']
 const PASS_EXACT = new Set(['/api', '/cloudivr-web', '/health', '/favicon.ico', '/manifest.json', '/robots.txt'])
-const STATIC_EXT = /\.(js|css|map|png|jpe?g|gif|svg|ico|webp|json|txt|woff2?|ttf|mp3|wav|webmanifest)$/i
+const STATIC_EXT = /\.(js|css|map|png|jpe?g|gif|svg|ico|webp|json|txt|woff2?|ttf|mp3|wav|webmanifest|pdf|mp4)$/i
 
 // Path prefix of the web app for links built server-side (password-reset e-mails):
 // '' when `base` is the CloudIVR domain (app at the root), '/cloudivr' on shared hosts.
