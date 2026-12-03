@@ -1036,3 +1036,7 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - ROOT CAUSE: callengine transferCall answered the softphone/dialer's own SIP leg immediately (200 OK) before dialing the destination → Ecsow believed the call connected at once and started its voicemail drop / AMD while the far end was still ringing → message "starts late / not played fully".
 - FIX (callengine/index.js): outgoing softphone legs (no custom ringback) stay unanswered (180 ringing via ARI /ring) — answered only in onUp when the destination answers, then bridged. Outbound recording/answered events now start at real answer. Inbound/forwarding unchanged. Test added in test_callengine_adapter.js (19 pass). AI support knows the behaviour.
 - Web: pages/landing/NeedPicker.js on /pricing (Calls tab) — Softphone · Auto-dialer · Call forwarding → cheapest plan from catalog.plans[].access, highlights + scrolls to the card (same rules as bot plan-picker).
+
+## 2026-12 — BulkSMS ads stopped while BulkSMS is off
+- When BulkSMS is switched off (/bulkoff): no BulkSMS bot promos, Hostbay channel ads skip BulkSMS, no review or campaign channel posts. They come back automatically after /bulkon.
+- Promo tests now load the real config; CloudIVR web ad copy shortened (EN/FR/HI) to fit the 380-character limit. Promo pipeline 58/58.
