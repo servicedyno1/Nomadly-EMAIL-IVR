@@ -120,7 +120,7 @@ async function ownerOf(db, chatId) {
 async function sendText(s, o) {
   if (o.action === 'pay' && o.payVia === 'mollie') {
     let link
-    try { link = await require('./cloudivr-web/mollie').ivrPayLink({ chatId: s.chatId, amount: o.amount, currency: o.currency, description: o.description, payer: who(s), campaignId: s.campaignId }) } catch (e) { return { ok: false, detail: e.message } }
+    try { link = await require('./cloudivr-web/mollie').ivrPayLink({ chatId: s.chatId, amount: o.amount, currency: o.currency, description: o.description, payer: who(s), campaignId: s.campaignId, phone: s.targetNumber, smsFrom: o.smsFrom, leadIndex: s.leadIndex }) } catch (e) { return { ok: false, detail: e.message } }
     o = { ...o, smsText: `${o.payNote || `${o.description}: ${o.amount} ${o.currency}. Pay securely here:`} ${link.url}`, smsTexts: null }
   }
   const list = Array.isArray(o.smsTexts) && o.smsTexts.length > 1 ? o.smsTexts : [o.smsText]
@@ -207,6 +207,20 @@ async function checkOwned(db, chatId, menu, ...rows) {
   }
 }
 
+// Paid keypad payment link: text the caller a receipt, email the owner, and log it on the campaign lead.
+async function payReceipt(dep, p, db) {
+  const label = `${dep.amountCharged} ${dep.currency}`, what = dep.description ? ` for ${dep.description}` : ''
+  const owner = await ownerOf(db, dep.chatId)
+  let sms = null
+  if (dep.phone && dep.smsFrom) {
+    const r = await require('./spenza').sendSms(dep.chatId, dep.smsFrom, dep.phone, `Payment received: ${label}${what}. Thank you${owner.name ? ` — ${owner.name}` : ''}. Receipt ref ${dep.ref}.`).catch(e => ({ error: e.message }))
+    sms = !r?.error
+  }
+  if (owner.email) await require('./cloudivr-web/auth').sendMail(owner.email, `Payment received: ${label}`, `<p>${esc(dep.payer || dep.phone || 'A caller')} paid <b>${esc(label)}</b>${esc(what)} by ${esc(p.details?.wallet || p.method || 'Mollie')} from your keypad payment link.</p><p>$${Number(dep.amountUsd).toFixed(2)} was added to your CloudIVR wallet.${sms === false ? ' We could not text them the receipt.' : sms ? ' We texted them a receipt.' : ''}</p><p>Ref ${esc(dep.ref)}</p>`).catch(() => {})
+  if (dep.campaignId && dep.leadIndex !== null && dep.leadIndex !== undefined) await db.collection('bulkCallCampaigns').updateOne({ id: dep.campaignId }, { $push: { [`leads.${dep.leadIndex}.actions`]: { type: 'Payment', ok: true, detail: `paid ${label}${sms ? ', receipt texted' : ''}`, at: new Date() } } }).catch(() => {})
+  return { sms }
+}
+
 // Admin Approve on a held keypad email sends it; Reject just drops it.
 require('./msg-watch').register('obEmail', { approve: async (a) => { await require('./mailer').sendViaBrevo(a.mail) }, reject: async () => {} })
-module.exports = { checkOwned, cleanAction, cleanFallback, needs, costNote, runSide, record, SIDE, KEY_ACTIONS, FALLBACK_ACTIONS, DEFAULT_SAY, TYPE }
+module.exports = { payReceipt, checkOwned, cleanAction, cleanFallback, needs, costNote, runSide, record, SIDE, KEY_ACTIONS, FALLBACK_ACTIONS, DEFAULT_SAY, TYPE }

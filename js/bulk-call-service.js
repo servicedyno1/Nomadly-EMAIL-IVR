@@ -332,10 +332,13 @@ function registerRoutes(app) {
       const gatherActionUrl = `${selfUrl}/twilio/bulk-ivr-gather?campaignId=${encodeURIComponent(campaignId)}&leadIndex=${leadIndex}`
 
       // "If voicemail answers" row on this route: machine detection runs before this TwiML is fetched.
-      if (campaign.onVoicemail && /^(machine|fax)/.test(String(req.body?.AnsweredBy || ''))) {
+      // DetectMessageEnd means this runs after the beep, so the voicemail message is recorded from its first word.
+      if ((campaign.onVoicemail || campaign.voicemailAudioUrl) && /^(machine|fax)/.test(String(req.body?.AnsweredBy || ''))) {
+        const vm = campaign.onVoicemail || {}
         const obV = obSession(campaign, parseInt(leadIndex))
-        if (require('./ob-actions').SIDE.includes(campaign.onVoicemail.action)) require('./ob-actions').runSide(obV, campaign.onVoicemail, 'voicemail', null, _db).catch(() => {})
+        if (require('./ob-actions').SIDE.includes(vm.action)) require('./ob-actions').runSide(obV, vm, 'voicemail', null, _db).catch(() => {})
         if (/^https?:\/\//i.test(campaign.voicemailAudioUrl || '')) response.play(`${selfUrl}/twilio/audio-proxy?url=${encodeURIComponent(campaign.voicemailAudioUrl)}`)
+        else if (vm.message) response.say({ voice: 'Polly.Joanna' }, String(vm.message).slice(0, 500))
         response.hangup()
         return res.type('text/xml').send(response.toString())
       }
@@ -1310,7 +1313,7 @@ function dialTwilio(campaign, lead, selfUrl) {
       statusCallback: `${selfUrl}/twilio/bulk-status?${q}`,
       statusCallbackEvent: ['initiated', 'ringing', 'answered', 'completed'],
       timeout: 30, // ring for 30s
-      ...(campaign.onVoicemail ? { machineDetection: 'Enable' } : {}),
+      ...(campaign.onVoicemail || campaign.voicemailAudioUrl ? { machineDetection: 'DetectMessageEnd' } : {}),
     }
   )
 }
