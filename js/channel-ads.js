@@ -48,7 +48,7 @@ function nomadlyFacts() {
     'Bulletproof Domains: register and manage domains with full DNS control, privacy protection, and branded nameservers.',
     'VPS / RDP: deploy servers worldwide with SSD, choice of OS, cPanel optional. From $5/month.',
     'Phone Leads: buy targeted US phone leads by area code and niche.',
-    'BulkSMS: send SMS campaigns to US and Canada. Upload a list, write a message, send.',
+    ...(require('./bulk-esim/core').closedCached() ? [] : ['BulkSMS: send SMS campaigns to US and Canada. Upload a list, write a message, send.']),
     'USA eSIM: $50/month, data + calls + texts on T-Mobile, activate on your phone.',
     'Digital Products: Google Workspace, Google Cloud, Zoho Mail, IONOS SMTP accounts.',
     'URL Shortener: shorten links with custom domains and analytics.',
@@ -65,10 +65,10 @@ async function caption(pillar, topic, extra, brand) {
   const product = topic.product || 'cloudivr'
   const brief = { how: topic.run ? `an end-to-end "watch Emily set it up" post: ${topic.title}. The visual shows the whole flow — you ask Emily in plain words, she suggests the setup, the form is filled in, you press Save` : `"how it works" — the screen: "${topic.title}"`, feature: `a feature spotlight on "${topic.title}"`, usecase: `why a ${extra} would use ${brandName} (focus on: "${topic.title}")`, tip: `a quick tip about "${topic.title}"`, new: `"What's new": ${extra}` }[pillar]
   const productCtx = hb ? `All services run from one Telegram bot (@Nomadlybot). The post is about: ${topic.title}. Premium, confident tone.` : ''
-  const fallback = { headline: (pillar === 'new' ? extra : topic.title).slice(0, 70), line: hb ? `Everything your business needs — hosting, domains, numbers, SMS, VPS — in one bot. Start on @Nomadlybot.` : 'Business numbers, keypad menus and AI calling — set up in minutes by chatting with Emily. From $50/month.', scene: hb ? `a person confidently managing their online business from a phone, ${extra || topic.title}` : `a small business owner relaxed while calls are handled for them, ${extra || topic.title}` }
+  const fallback = { headline: (pillar === 'new' ? extra : topic.title).slice(0, 70), line: hb ? `Everything your business needs — hosting, domains, numbers, VPS — in one bot. Start on @Nomadlybot.` : 'Business numbers, keypad menus and AI calling — set up in minutes by chatting with Emily. From $50/month.', scene: hb ? `a person confidently managing their online business from a phone, ${extra || topic.title}` : `a small business owner relaxed while calls are handled for them, ${extra || topic.title}` }
   const keys = [...new Set([process.env.APP_OPEN_API_KEY, process.env.OPEN_API_KEY].filter(Boolean))]
   const systemPrompt = hb
-    ? `You write short premium ad posts for the Nomadly Telegram bot @Nomadlybot (an all-in-one bot for online businesses — anti-red hosting, bulletproof domains, VPS/RDP, phone leads, BulkSMS, digital products, USA eSIM, URL shortener). Every post is about one of these services. Never make the wallet, balance or deposits the subject — paying in crypto may be mentioned in passing at most. Do not mention CloudIVR. English. Return JSON {"headline","line","scene"}. headline: punchy hook, max 7 words, no emoji, no trailing period. line: 1–2 short sentences, max 150 characters total, concrete benefit, may end with a tiny call to action, at most 1 emoji. scene: one sentence describing an illustration for this post (people/objects/mood, no text, no screens). Never invent prices, numbers, customers or features beyond: ${nomadlyFacts()} ${productCtx} No hashtags, no links.`
+    ? `You write short premium ad posts for the Nomadly Telegram bot @Nomadlybot (an all-in-one bot for online businesses — anti-red hosting, bulletproof domains, VPS/RDP, phone leads, ${require('./bulk-esim/core').closedCached() ? '' : 'BulkSMS, '}digital products, USA eSIM, URL shortener). Every post is about one of these services.${require('./bulk-esim/core').closedCached() ? ' Never mention SMS, texting or BulkSMS — it is unavailable.' : ''} Never make the wallet, balance or deposits the subject — paying in crypto may be mentioned in passing at most. Do not mention CloudIVR. English. Return JSON {"headline","line","scene"}. headline: punchy hook, max 7 words, no emoji, no trailing period. line: 1–2 short sentences, max 150 characters total, concrete benefit, may end with a tiny call to action, at most 1 emoji. scene: one sentence describing an illustration for this post (people/objects/mood, no text, no screens). Never invent prices, numbers, customers or features beyond: ${nomadlyFacts()} ${productCtx} No hashtags, no links.`
     : `You write short ad posts for the CloudIVR Telegram channel (cloud phone system for businesses: virtual numbers, keypad menus, AI receptionist, AI conversation campaigns, softphones, texting, fax). English. Return JSON {"headline","line","scene"}. headline: punchy hook, max 7 words, no emoji, no trailing period. line: 1–2 short sentences, max 150 characters total, concrete benefit, may end with a tiny call to action, at most 1 emoji. scene: one sentence describing an illustration for this post (people/objects/mood, no text, no screens). Never invent prices, numbers, customers or features beyond: ${facts()} Mention Emily (the in-app setup assistant) only when it fits. No hashtags, no links.`
   for (const key of keys) {
     try {
@@ -114,9 +114,11 @@ async function plan(chat, brand = homeBrand(chat)) {
   const r = crypto.randomInt(100)
 
   // Screen pools: @Hostbay uses all screens (CloudIVR + Nomadly products); @CloudIVRNet uses CloudIVR only.
-  const allScreens = hb ? studio.NOMADLY_SCREENS : studio.SCREENS
-  const whatsNew = hb ? NOMADLY_WHATS_NEW : WHATS_NEW
-  const useCases = hb ? NOMADLY_USE_CASES : USE_CASES
+  const smsOff = await require('./bulk-esim/core').closed().catch(() => false)
+  const noSms = (x) => !smsOff || !/sms/i.test(Array.isArray(x) ? x[1] : x.id || x)
+  const allScreens = (hb ? studio.NOMADLY_SCREENS : studio.SCREENS).filter(noSms)
+  const whatsNew = (hb ? NOMADLY_WHATS_NEW : WHATS_NEW).filter(noSms)
+  const useCases = (hb ? NOMADLY_USE_CASES : USE_CASES).filter(u => !smsOff || !/sms/i.test(u))
 
  // Nomadlybot: mostly animated bot-chat videos, some AI artwork.
   const kind = hb

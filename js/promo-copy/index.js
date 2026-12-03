@@ -57,7 +57,7 @@ const MUTE_BUTTON = { en: '🔕 Mute promos', fr: '🔕 Couper les promos', zh: 
 
 function themeEnabled(theme, env = process.env) {
   if (theme === 'vps_rdp') return env.VPS_ENABLED === 'true'
-  if (theme === 'bulksms_esim') return env.BULK_ESIM_PROMO !== 'false'
+  if (theme === 'bulksms_esim') return env.BULK_ESIM_PROMO !== 'false' && !require('../bulk-esim/core').closedCached()
   if (theme === 'email_blast') return env.EMAIL_BLAST_ON === 'true'
   if (WEB_URL[theme]) return !!webUrlOf(theme, env)
   return true
