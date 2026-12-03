@@ -2408,6 +2408,7 @@ async function handleVoiceWebhook(req, res) {
         await handleRecordingSaved(payload)
         break
       case 'call.speak.ended':
+        if (await handleVoicemailDropEnded(payload)) break
         await handleSpeakEnded(payload)
         break
       case 'call.playback.ended':
@@ -2442,7 +2443,7 @@ async function handleVoiceWebhook(req, res) {
           // Bulk IVR: a voicemail can't press a key — leave the voicemail clip (if set) or hang up.
           if ((amdSession.campaignId || amdSession.onVoicemail) && amdSession.answeredBy === 'machine' && !amdSession.digitPressed && amdSession.phase === 'playing') {
             voicemailSide(amdCallControlId, amdSession)
-            if (amdSession.voicemailAudioUrl) {
+            if (amdSession.voicemailAudioUrl || vmSpoken(amdSession.onVoicemail)) {
               await startVoicemailWait(amdCallControlId, amdSession)
             } else {
               log(`[OutboundIVR] Bulk AMD machine → hanging up ${amdSession.targetNumber} (campaign ${amdSession.campaignId})`)
@@ -2491,6 +2492,9 @@ const CAP_EXEMPT_PHASES = ['transferring', 'bridged', 'voicemail_wait', 'voicema
 const capDelayMs = (maxCallMs) => (maxCallMs > VM_CAP_MARGIN_MS * 2 ? maxCallMs - VM_CAP_MARGIN_MS : maxCallMs)
 
 // "If voicemail answers" row: text / email / notify once, alongside the voicemail drop or hang-up.
+// "If voicemail answers → leave a message" row: spoken after the mailbox beep, like a voicemail clip.
+const vmSpoken = (o) => !!(o && o.action === 'message' && String(o.message || '').trim())
+
 function voicemailSide(callControlId, session) {
   if (!session.onVoicemail || session._vmSide || session.onVoicemail.action === 'hangup' || session.onVoicemail.action === 'message') return
   session._vmSide = true
@@ -2510,7 +2514,7 @@ async function playVoicemailDrop(callControlId, reason, { fromGreeting = false }
   const session = outboundIvrCalls[callControlId]
   if (!session || isCallEnded(callControlId)) return
   // Greeting ended but no machine-detection result arrived (or it was 'not_sure') → it is a mailbox: drop now.
-  if (fromGreeting && session.phase === 'playing' && session.campaignId && session.voicemailAudioUrl &&
+  if (fromGreeting && session.phase === 'playing' && (session.campaignId || session.onVoicemail) && (session.voicemailAudioUrl || vmSpoken(session.onVoicemail)) &&
       !session.digitPressed && session.answeredBy !== 'human') {
     session.answeredBy = 'machine'
     session.phase = 'voicemail_wait' // set BEFORE gather_stop so the stopped prompt's gather.ended is ignored
@@ -2526,7 +2530,8 @@ async function playVoicemailDrop(callControlId, reason, { fromGreeting = false }
   session.phase = 'voicemail_playing'
   session.voicemailDropped = true
   log(`[OutboundIVR] Leaving voicemail on ${session.targetNumber} (${reason})`)
-  const started = await _telnyxApi.playbackStart(callControlId, session.voicemailAudioUrl)
+  const started = session.voicemailAudioUrl ? await _telnyxApi.playbackStart(callControlId, session.voicemailAudioUrl)
+    : await _telnyxApi.speakOnCall(callControlId, String(session.onVoicemail.message).slice(0, 500)).then(() => true).catch(() => false)
   if (!started) {
     session.voicemailDropped = false
     log(`[OutboundIVR] Voicemail clip failed to play on ${session.targetNumber} — hanging up`)
@@ -2541,7 +2546,7 @@ async function handleVoicemailDropEnded(payload) {
   const callControlId = payload.call_control_id
   const session = outboundIvrCalls[callControlId]
   if (!session || session.phase !== 'voicemail_playing') return false
-  if (payload.media_url && payload.media_url !== session.voicemailAudioUrl) return true
+  if (session.voicemailAudioUrl && payload.media_url && payload.media_url !== session.voicemailAudioUrl) return true
   if (session._vmTimer) clearTimeout(session._vmTimer)
   log(`[OutboundIVR] Voicemail message finished on ${session.targetNumber} — hanging up`)
   await _telnyxApi.hangupCall(callControlId).catch(() => {})
@@ -6128,7 +6133,7 @@ async function initiateOutboundIvrCall(params) {
   const webhookUrl = `${_selfUrl}/telnyx/voice-webhook`
   // Voicemail drop needs the end of the mailbox greeting (call.machine.greeting.ended) so the message records cleanly.
   // CRM API connect-on-answer that skips voicemail: machine detection first, so only live people are connected.
-  const amdOpts = voicemailAudioUrl ? { answering_machine_detection: VM_AMD_MODE } : (connectOnAnswer && machinePolicy !== 'connect') || onVoicemail ? { answering_machine_detection: 'detect' } : {}
+  const amdOpts = voicemailAudioUrl || vmSpoken(onVoicemail) ? { answering_machine_detection: VM_AMD_MODE } : (connectOnAnswer && machinePolicy !== 'connect') || onVoicemail ? { answering_machine_detection: 'detect' } : {}
   // Provide LaML callback URLs for the SignalWire REST fallback in the wrapper
   amdOpts._campaign = !!campaignId
   amdOpts._swRestCallbackUrl = `${_selfUrl}/twilio/single-ivr?sessionId=${encodeURIComponent(swRestSessionId)}`

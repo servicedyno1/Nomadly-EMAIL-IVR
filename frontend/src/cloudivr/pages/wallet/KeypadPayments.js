@@ -1,0 +1,64 @@
+import React from 'react';
+import { CreditCard, CheckCircle2, Clock, XCircle, MessageSquare, Wallet } from 'lucide-react';
+import { useApi, money } from '../../api';
+import { PageHeader, SkeletonRows, ErrorNote, Empty } from '../../ui';
+
+const when = (d) => d ? new Date(d).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
+const STATUS = { paid: ['Paid', CheckCircle2, 'text-emerald-600'], open: ['Waiting', Clock, 'text-amber-600'], expired: ['Expired', XCircle, 'text-[var(--c-muted)]'], canceled: ['Cancelled', XCircle, 'text-[var(--c-muted)]'], failed: ['Failed', XCircle, 'text-red-600'] };
+const RECEIPT = { sent: ['Receipt texted', 'text-emerald-600'], failed: ['Receipt not delivered', 'text-red-600'], sending: ['Sending receipt…', 'text-amber-600'], none: ['No texting number', 'text-[var(--c-muted)]'] };
+
+function Total({ icon: Icon, label, value, testid }) {
+  return (
+    <div className="civr-card p-4 flex items-center gap-3" data-testid={testid}>
+      <Icon className="w-5 h-5 text-[var(--c-accent)]" />
+      <div><div className="text-xs text-[var(--c-muted)]">{label}</div><div className="text-lg font-semibold">{value}</div></div>
+    </div>
+  );
+}
+
+function Row({ p }) {
+  const [label, Icon, tone] = STATUS[p.status] || STATUS.open;
+  const rc = p.receipt && RECEIPT[p.receipt];
+  return (
+    <tr className="border-t border-[var(--c-line,#e4e4e7)]" data-testid={`keypad-payment-${p.ref}`}>
+      <td className="py-2.5 pr-3 whitespace-nowrap text-sm">{when(p.paidAt || p.createdAt)}</td>
+      <td className="py-2.5 pr-3 text-sm"><div className="font-medium">{p.payer || p.phone || 'Caller'}</div>{p.campaignName && <div className="text-xs text-[var(--c-muted)]">{p.campaignName}</div>}</td>
+      <td className="py-2.5 pr-3 text-sm">{p.description || '—'}</td>
+      <td className="py-2.5 pr-3 text-sm font-mono whitespace-nowrap">{p.amount} {p.currency}</td>
+      <td className="py-2.5 pr-3 text-sm"><span className={`inline-flex items-center gap-1 ${tone}`} data-testid={`keypad-payment-status-${p.ref}`}><Icon className="w-4 h-4" />{label}</span>{p.method && <div className="text-xs text-[var(--c-muted)]">{p.method}</div>}</td>
+      <td className="py-2.5 pr-3 text-sm" data-testid={`keypad-payment-receipt-${p.ref}`}>{rc ? <span className={rc[1]}>{rc[0]}</span> : '—'}</td>
+      <td className="py-2.5 text-sm font-mono text-right" data-testid={`keypad-payment-credit-${p.ref}`}>{p.creditUsd ? `+${money(p.creditUsd)}` : '—'}</td>
+    </tr>
+  );
+}
+
+export default function KeypadPayments() {
+  const { data, error, loading, reload } = useApi('/keypad-payments');
+  const t = data?.totals || {};
+  return (
+    <div data-testid="keypad-payments-page">
+      <PageHeader title="Keypad payments" sub="Payments made from the payment links your calls text to people. Paid amounts are added to your wallet." testid="keypad-payments-header" />
+      {error && <ErrorNote error={error} onRetry={reload} />}
+      {loading && !data ? <SkeletonRows /> : data && (
+        !data.items.length ? (
+          <Empty icon={CreditCard} title="No keypad payments yet" sub="Add a 'Text them a payment link' key to a Quick call or campaign. Every payment shows up here." testid="keypad-payments-empty" />
+        ) : (
+          <>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+              <Total icon={CreditCard} label="Links sent" value={t.links} testid="keypad-payments-total-links" />
+              <Total icon={CheckCircle2} label="Paid" value={t.paid} testid="keypad-payments-total-paid" />
+              <Total icon={Wallet} label="Added to wallet" value={money(t.creditUsd)} testid="keypad-payments-total-credit" />
+              <Total icon={MessageSquare} label="Receipts texted" value={t.receiptsSent} testid="keypad-payments-total-receipts" />
+            </div>
+            <div className="civr-card p-4 overflow-x-auto">
+              <table className="w-full text-left" data-testid="keypad-payments-table">
+                <thead><tr className="text-xs uppercase tracking-wider text-[var(--c-muted)]"><th className="pb-2 pr-3">When</th><th className="pb-2 pr-3">Who</th><th className="pb-2 pr-3">For</th><th className="pb-2 pr-3">Amount</th><th className="pb-2 pr-3">Status</th><th className="pb-2 pr-3">Receipt</th><th className="pb-2 text-right">Wallet</th></tr></thead>
+                <tbody>{data.items.map(p => <Row key={p.ref} p={p} />)}</tbody>
+              </table>
+            </div>
+          </>
+        )
+      )}
+    </div>
+  );
+}

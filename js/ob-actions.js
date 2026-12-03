@@ -216,6 +216,7 @@ async function payReceipt(dep, p, db) {
     const r = await require('./spenza').sendSms(dep.chatId, dep.smsFrom, dep.phone, `Payment received: ${label}${what}. Thank you${owner.name ? ` — ${owner.name}` : ''}. Receipt ref ${dep.ref}.`).catch(e => ({ error: e.message }))
     sms = !r?.error
   }
+  await db.collection('webDeposits').updateOne({ ref: dep.ref }, { $set: { receiptSms: sms } }).catch(() => {})
   if (owner.email) await require('./cloudivr-web/auth').sendMail(owner.email, `Payment received: ${label}`, `<p>${esc(dep.payer || dep.phone || 'A caller')} paid <b>${esc(label)}</b>${esc(what)} by ${esc(p.details?.wallet || p.method || 'Mollie')} from your keypad payment link.</p><p>$${Number(dep.amountUsd).toFixed(2)} was added to your CloudIVR wallet.${sms === false ? ' We could not text them the receipt.' : sms ? ' We texted them a receipt.' : ''}</p><p>Ref ${esc(dep.ref)}</p>`).catch(() => {})
   if (dep.campaignId && dep.leadIndex !== null && dep.leadIndex !== undefined) await db.collection('bulkCallCampaigns').updateOne({ id: dep.campaignId }, { $push: { [`leads.${dep.leadIndex}.actions`]: { type: 'Payment', ok: true, detail: `paid ${label}${sms ? ', receipt texted' : ''}`, at: new Date() } } }).catch(() => {})
   return { sms }

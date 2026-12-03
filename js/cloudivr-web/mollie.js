@@ -230,6 +230,21 @@ function createMollie(db, { log = console.log, push, notifyAdmin, getOffers, get
   }
 
   function routes(router, { h }) {
+    // Keypad payment links: each payment, whether the caller got a receipt, and what reached the wallet.
+    router.get('/keypad-payments', h(async (req, res) => {
+      const list = await deposits.find({ chatId: String(req.webChatId), kind: 'ivrpay' }).sort({ createdAt: -1 }).limit(300).toArray()
+      const camps = await db.collection('bulkCallCampaigns').find({ id: { $in: [...new Set(list.map(d => d.campaignId).filter(Boolean))] } }, { projection: { id: 1, name: 1 } }).toArray()
+      const cname = Object.fromEntries(camps.map(c => [c.id, c.name]))
+      const items = list.map(d => ({
+        ref: d.ref, createdAt: d.createdAt, paidAt: d.paidAt || null, payer: d.payer || null, phone: d.phone || null,
+        description: d.description || null, amount: d.amountCharged, currency: d.currency, method: d.mollieMethod || null,
+        status: d.molliePaid ? 'paid' : ['expired', 'canceled', 'failed'].includes(d.mollieStatus) ? d.mollieStatus : 'open',
+        creditUsd: d.molliePaid ? d.amountUsd : 0, receipt: d.molliePaid ? (d.receiptSms === true ? 'sent' : d.receiptSms === false ? 'failed' : d.phone && d.smsFrom ? 'sending' : 'none') : null,
+        campaignId: d.campaignId || null, campaignName: d.campaignId ? cname[d.campaignId] || null : null,
+      }))
+      const paid = items.filter(i => i.status === 'paid')
+      res.json({ items, totals: { links: items.length, paid: paid.length, creditUsd: round2(paid.reduce((a, i) => a + (Number(i.creditUsd) || 0), 0)), receiptsSent: paid.filter(i => i.receipt === 'sent').length } })
+    }))
     router.get('/wallet/mollie/options', h(async (req, res) => {
       if (!enabled() || !(await checkDomain(siteOf(req)))) return res.json({ enabled: false, currencies: [], comingSoon: true })
       res.json(await options(req.query.amountUsd, await via(siteOf(req))))

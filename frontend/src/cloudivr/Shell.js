@@ -40,6 +40,7 @@ import DoNotCall from './pages/DoNotCall';
 import Wallet from './pages/Wallet';
 import RenewalCalendar from './pages/RenewalCalendar';
 import { Usage } from './pages/wallet/Usage';
+import KeypadPayments from './pages/wallet/KeypadPayments';
 import Inbox from './pages/Inbox';
 import Messages from './pages/Messages';
 import Settings from './pages/Settings';
@@ -248,6 +249,7 @@ export default function Shell() {
               <Route path="do-not-call" element={<DoNotCall />} />
               <Route path="wallet" element={<Wallet />} />
               <Route path="usage" element={<Usage />} />
+              <Route path="keypad-payments" element={<KeypadPayments />} />
               <Route path="renewals" element={<RenewalCalendar />} />
               <Route path="inbox" element={<Inbox />} />
               <Route path="messages" element={<Messages />} />
