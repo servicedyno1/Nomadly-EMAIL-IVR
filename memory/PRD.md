@@ -1021,3 +1021,8 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - CloudIVR web validation uses RATE_LEAD_VALIDATOR → $40/1,000 with names included.
 - Pushed directly to GitHub main with GITHUB_PAT_CLASSIC (merged 2 remote ops/sip commits first; commit only own files, skip yarn.lock/.emergent noise). Auto Deploy app-main + Sync → WhiteLabel + whitelabel deploys all succeeded 02:22–02:24 UTC; verified live releases contain the fixes.
 - How to push next time: git fetch gh main → merge if diverged → git push https://x:$PAT@github.com/servicedyno1/Nomadly-EMAIL-IVR.git HEAD:main.
+
+## 2026-12-03 — AI support: Ecsow/auto-dialers; leads/validation UX copy
+- ai-support.js: new "Auto dialers — Ecsow ("Escow"), VICIdial…: SUPPORTED" section (any paid plan's SIP login, caller ID = plan number, concurrent-call limit, per-minute + connection fee, Ecsow Tools→Options→SIP Account steps with brand SIP_DOMAIN). Verified answers live (says yes + setup steps). Trigger: Voodoo user 7516113198 asked about "Escow dialer", got a vague answer.
+- phone-config.js: number-activated message (5 langs) adds "Auto-dialer: Ecsow, VICIdial or any SIP dialer — same SIP login, this number is your caller ID".
+- lang (5): buyLeadsSelectAmount shows price ($40/1,000 + examples), validatorSelectAmount shows price + names free, clearer file-format choice, validatorSuccess/validatorBulkNumbersStart rewritten (counts, ETA), ammountIncorrect gives example; ld_2 literal "\n" bug fixed (en/fa).

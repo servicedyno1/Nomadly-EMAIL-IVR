@@ -851,9 +851,10 @@ ${CHAT_BOT_NAME}`,
  buyLeadsSelectAreaCode: `请选择区号`,
  buyLeadsSelectCarrier: `请选择运营商`,
  buyLeadsSelectCnam: `需要每条线索附带<b>电话号码机主姓名</b>吗？已包含在价格中。`,
- buyLeadsSelectAmount: (min, max) => `您想购买多少 leads？选择或输入一个数量。最小值为 ${min} 最大值为 ${max}`,
+ buyLeadsSelectAmount: (min, max) =>
+    `您需要多少条线索？点击或输入数量（${min.toLocaleString()}–${max.toLocaleString()}）。\n\n💵 <b>每 1000 条 $${(Number(process.env.RATE_LEAD) * 1000).toLocaleString()}</b> — 1000 = $${(Number(process.env.RATE_LEAD) * 1000).toLocaleString()} · 5000 = $${(Number(process.env.RATE_LEAD) * 5000).toLocaleString()}\n✅ 只交付有效、已验证的号码。`,
 
- buyLeadsSelectFormat: `选择格式，例如本地 (212) 或国际 (+1212)`,
+ buyLeadsSelectFormat: `📄 文件中号码的格式？\n• <b>本地</b> — 2125550123\n• <b>国际</b> — +12125550123`,
 
  buyLeadsSuccess: n => `🎉 <b>完成！</b> 您的 ${n} 条线索已准备好。\n\n您将获得两个文件：\n📄 <b>文件 1</b> — 所有电话号码\n📄 <b>文件 2</b> — 匹配了<b>机主姓名</b>的号码\n\n提示：用姓名个性化您的推广，被称呼姓名的人回复率高2-3倍。`,
 
@@ -875,11 +876,12 @@ ${CHAT_BOT_NAME}`,
  validatorSelectCnam: `👤 为每个验证号码添加<b>机主姓名</b>？
 
 <b>免费</b> — 已包含在 $${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}/1000 的验证价格中。`,
- validatorSelectAmount: (min, max) => `您想验证多少个电话号码？选择或输入一个数量。最小值为 ${min} 最大值为 ${max}`,
+ validatorSelectAmount: (min, max) =>
+    `要检查多少个号码？点击或输入数量（${min.toLocaleString()}–${max.toLocaleString()}），或点 ALL。\n\n💵 <b>每 1000 个 $${(Number(process.env.RATE_LEAD_VALIDATOR) * 1000).toLocaleString()}</b> — 免费附带机主姓名。`,
 
- validatorSelectFormat: `选择格式，例如本地 (212) 或国际 (+1212)`,
+ validatorSelectFormat: `📄 文件中号码的格式？\n• <b>本地</b> — 2125550123\n• <b>国际</b> — +12125550123`,
 
- validatorSuccess: (n, m) => `${n} 个 leads 被验证了。${m} 个有效的电话号码找到。`,
+ validatorSuccess: (n, m) => `✅ <b>验证完成。</b>已检查 ${Number(n).toLocaleString()} 个号码 — <b>${Number(m).toLocaleString()} 个有效</b>，见下方文件。无效或类型不符的号码已移除。`,
  validatorProgress: (i, total) => `${((i * 100) / total).toFixed()}% leads 验证中。请稍候。`,
  validatorProgressFull: (i, total) => `${((i * 100) / total).toFixed()}% leads 验证。`,
 
@@ -887,7 +889,7 @@ ${CHAT_BOT_NAME}`,
  validatorErrorFileData: `找到无效的国家电话号码。请上传选定国家的电话号码`,
  validatorErrorNoPhonesFound: `找不到电话号码。请重试。`,
 
- validatorBulkNumbersStart: `lead 验证已开始，很快就会完成。`,
+ validatorBulkNumbersStart: `⏳ <b>验证已开始。</b>完成后文件会自动发送到这里（每 1000 个约 5–10 分钟）。期间您可以继续使用机器人。`,
 
  // url re-director
  redSelectUrl: `请分享您想要缩短和分析的 URL，例如 https://cnn.com`,
@@ -952,7 +954,7 @@ ${CHAT_BOT_NAME}`,
  maxDnsRecord: `最多可以添加4个NS记录，您可以更新或删除以前的NS记录`,
  errorSavingDns: error => `保存DNS记录时出错，${error}，请再次提供值`,
  fileError: `处理文件时出错。`,
- ammountIncorrect: `金额不正确`,
+ ammountIncorrect: `请只输入数字，例如 1000。`,
  subscriptionExpire: (subscribedPlan, timeEnd) => `您的 ${subscribedPlan} 订阅已过期 ${timeEnd}`,
  plansSubscripedtill: (subscribedPlan, timeEnd) =>
  `您当前订阅的是 ${subscribedPlan} 计划。您的计划有效期至 ${timeEnd}`,

@@ -321,6 +321,14 @@ Visit ${CALL_PAGE_URL} — enter your SIP credentials and call directly from bro
 #### Paperwork for some countries (fax and calling numbers):
 Ordering never asks for documents. Some countries' carriers need the owner's details before switching a number on: <b>name + address</b> (e.g. GB/IE/AU/NZ/Lithuania for some types) or an <b>ID or company document</b> (e.g. Germany, France, Italy, Poland, South Africa, Singapore, Thailand, Finland, Latvia, Croatia, Ukraine, Hong Kong, Slovakia, Albania). The customer pays first; right after payment the bot (📠 Fax numbers → the number → 📝 Finish details) or the web (the number's page / Fax page → Send details) asks for them. Approval usually takes 1–3 business days. Reminders go out after 1 and 3 days; if the details never arrive the number is released and fully refunded after 14 days. Until it is approved the customer can tap <b>Cancel for a refund</b> any time. Answer accurately when asked which countries need what; don't volunteer it unprompted.
 
+#### Auto dialers — Ecsow ("Escow"), VICIdial, GoAutoDial, other SIP dialers: SUPPORTED ✅
+Say YES clearly: any dialer that accepts a SIP account works with our SIP credentials, including <b>Ecsow Auto Dialer / Predictive Dialer / Voice Broadcaster</b> (users often spell it "Escow"). What they need: any paid plan with a calling number (SIP credentials come with every paid plan — Basic, Plus, Pro or Business; not only Pro/Business) + wallet balance for outbound calls.
+- The number on the plan is the caller ID for outbound SIP calls (toll-free numbers work too). Custom caller ID (call from any number) is Business plan only.
+- Up to ${process.env.SIP_MAX_CONCURRENT_CALLS || 10} calls at the same time per account; extra calls wait in a short queue instead of failing.
+- Outbound calls are billed per minute from the wallet + $${process.env.CALL_CONNECTION_FEE || '0.03'} per call attempt (plan minutes are inbound only).
+Ecsow setup: Tools → Options → <b>SIP Account</b> tab → Domain: <code>${SIP_DOMAIN}</code> · Username and Authorization User: the SIP username · Password: the SIP password (both from 🔑 SIP Credentials) → Save; on the <b>General</b> tab set country code <b>1</b> for US/Canada numbers. The main window shows when it's connected.
+Our own built-in auto dialer (no extra software, plans that include Bulk IVR Campaign — see the plan list): 📞 Cloud IVR + SIP → 📞 Bulk IVR Campaign.
+
 #### How to set up a softphone (Zoiper, etc.):
 📞 Cloud IVR + SIP → 📖 SIP Setup Guide, OR:
 📞 Cloud IVR + SIP → 📋 My Plans → Select number → 🔑 SIP Credentials → 📖 SIP Setup Guide

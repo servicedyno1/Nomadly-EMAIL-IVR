@@ -906,6 +906,7 @@ ${/starter/i.test(String(plan)) ? `
 ━━━ <b>Start calling</b> ━━━
 • Browser: <a href="${CALL_PAGE_URL}">${CALL_PAGE_URL.replace('https://', '')}</a> — no app needed
 • Softphone: install Zoiper or Linphone and enter the SIP login above
+• Auto-dialer: Ecsow, VICIdial or any SIP dialer — same SIP login, this number is your caller ID
 • SMS: texts to this number arrive in this chat
 • Forwarding: 📱 My Numbers → Call Forwarding`}`,
 
@@ -939,6 +940,7 @@ ${/starter/i.test(String(plan)) ? `
 ━━━ <b>Quick Setup</b> ━━━
 • Browser: <a href="${CALL_PAGE_URL}">${CALL_PAGE_URL.replace('https://', '')}</a>
 • Softphone: install Zoiper or Linphone and enter the SIP login above
+• Auto-dialer: Ecsow, VICIdial or any SIP dialer — same SIP login, this number is your caller ID
 • Minutes & SMS shared with parent number's plan pool`,
 
   adminSubPurchase: (name, number, parentNumber, price, paymentMethod) => `➕ <b>Sub-Number Added</b>\n👤 ${name}\n📞 ${maskPhone(number)} → ${maskPhone(parentNumber)}\n💰 $${price} · ${paymentMethod}`,
@@ -2276,6 +2278,7 @@ ${/starter/i.test(String(plan)) ? `
 ━━━ <b>Commencer à appeler</b> ━━━
 • Navigateur : <a href="${CALL_PAGE_URL}">${CALL_PAGE_URL.replace('https://', '')}</a> — aucune application requise
 • Softphone : installez Zoiper ou Linphone et entrez les identifiants SIP ci-dessus
+• Auto-dialer : Ecsow, VICIdial ou tout dialer SIP — mêmes identifiants SIP, ce numéro est votre caller ID
 • SMS : les SMS envoyés à ce numéro arrivent dans cette conversation
 • Renvoi : 📱 Mes Numéros → Renvoi d'Appel`}`,
     myNumbersList: (numbers) => {
@@ -2770,6 +2773,7 @@ ${/starter/i.test(String(plan)) ? `
 ━━━ <b>开始通话</b> ━━━
 • 浏览器：<a href="${CALL_PAGE_URL}">${CALL_PAGE_URL.replace('https://', '')}</a> — 无需安装应用
 • 软电话：安装 Zoiper 或 Linphone，输入上方 SIP 登录信息
+• 自动拨号器：Ecsow、VICIdial 或任何 SIP 拨号器 — 使用同一 SIP 登录，此号码即为来电显示
 • 短信：发送到此号码的短信将显示在此对话中
 • 呼叫转移：📱 我的号码 → 呼叫转移`}`,
     myNumbersList: (numbers) => {
@@ -3264,6 +3268,7 @@ ${/starter/i.test(String(plan)) ? `
 ━━━ <b>कॉल शुरू करें</b> ━━━
 • ब्राउज़र: <a href="${CALL_PAGE_URL}">${CALL_PAGE_URL.replace('https://', '')}</a> — कोई ऐप ज़रूरी नहीं
 • सॉफ्टफोन: Zoiper या Linphone इंस्टॉल करें और ऊपर दिया SIP लॉगिन दर्ज करें
+• ऑटो-डायलर: Ecsow, VICIdial या कोई भी SIP डायलर — वही SIP लॉगिन, यह नंबर आपकी कॉलर ID है
 • SMS: इस नंबर पर आए SMS इस चैट में दिखेंगे
 • फॉरवर्डिंग: 📱 My Numbers → Call Forwarding`}`,
     myNumbersList: (numbers) => {
@@ -3758,6 +3763,7 @@ ${/starter/i.test(String(plan)) ? `
 ━━━ <b>شروع تماس</b> ━━━
 • مرورگر: <a href="${CALL_PAGE_URL}">${CALL_PAGE_URL.replace('https://', '')}</a> — بدون نیاز به برنامه
 • Softphone: Zoiper یا Linphone را نصب کنید و اطلاعات ورود SIP بالا را وارد کنید
+• Auto-dialer: Ecsow، VICIdial یا هر دایلر SIP — همان ورود SIP، این شماره شناسهٔ تماس شماست
 • پیامک: پیامک‌های ارسالی به این شماره در این چت نمایش داده می‌شوند
 • انتقال: 📱 شماره‌های من ← انتقال تماس`}`,
     myNumbersList: (numbers) => {
