@@ -331,6 +331,20 @@ function registerRoutes(app) {
       const selfUrl = process.env.SELF_URL_PROD || process.env.SELF_URL || ''
       const gatherActionUrl = `${selfUrl}/twilio/bulk-ivr-gather?campaignId=${encodeURIComponent(campaignId)}&leadIndex=${leadIndex}`
 
+      // "If voicemail answers" row on this route: machine detection runs before this TwiML is fetched.
+      // DetectMessageEnd means this runs after the beep, so the voicemail message is recorded from its first word.
+      if ((campaign.onVoicemail || campaign.voicemailAudioUrl) && /^(machine|fax)/.test(String(req.body?.AnsweredBy || ''))) {
+        const vm = campaign.onVoicemail || {}
+        const obV = obSession(campaign, parseInt(leadIndex))
+        if (require('./ob-actions').SIDE.includes(vm.action)) require('./ob-actions').runSide(obV, vm, 'voicemail', null, _db).catch(() => {})
+        if (/^https?:\/\//i.test(campaign.voicemailAudioUrl || '')) response.play(`${selfUrl}/twilio/audio-proxy?url=${encodeURIComponent(campaign.voicemailAudioUrl)}`)
+        else if (vm.message) response.say({ voice: 'Polly.Joanna' }, String(vm.message).slice(0, 500))
+        const dropped = /^https?:\/\//i.test(campaign.voicemailAudioUrl || '') || !!vm.message
+        await updateLeadResult(campaignId, parseInt(leadIndex), { answeredBy: 'machine', twilioAnsweredBy: String(req.body.AnsweredBy), ...(dropped ? { voicemailDropped: true } : {}) }).catch(() => {})
+        response.hangup()
+        return res.type('text/xml').send(response.toString())
+      }
+
       // Use audio proxy to serve with correct Content-Type for Twilio
       // Guard: only build proxy URL if campaign has a valid http(s) audioUrl
       const rawAudioUrl = campaign.audioUrl
@@ -368,9 +382,9 @@ function registerRoutes(app) {
         gather2.say('Press 1 to continue or hang up.')
       }
 
-      // Still no input — hang up
-      response.say('No input received. Goodbye.')
-      response.hangup()
+      // Still no input — the campaign's "pressed nothing" row, or hang up
+      if (campaign.noPress) response.redirect({ method: 'POST' }, `${gatherActionUrl}&none=1`)
+      else { response.say('No input received. Goodbye.'); response.hangup() }
 
       log(`[BulkIVR] TwiML served for campaign=${campaignId} lead=${leadIndex}`)
       res.type('text/xml').send(response.toString())
@@ -403,6 +417,20 @@ function registerRoutes(app) {
       if (digits) {
         await onDigitReceived(campaignId, parseInt(leadIndex), digits)
       }
+      const obS = obSession(campaign, parseInt(leadIndex))
+      // "Pressed nothing" row / fax number typed after a fax key.
+      if (req.query.none && campaign.noPress) {
+        await twimlAction(response, obS, campaign.noPress, 'none')
+        return res.type('text/xml').send(response.toString())
+      }
+      if (req.query.faxKey && campaign.menu) {
+        const [a, b] = String(req.query.faxKey).split('.')
+        const fo = b ? campaign.menu[a]?.options?.[b] : campaign.menu[a]
+        if (fo?.action === 'fax') {
+          await twimlFax(response, obS, fo, String(req.query.faxKey), digits)
+          return res.type('text/xml').send(response.toString())
+        }
+      }
 
       // ── Multi-key menu routing (Phase 2 outbound parity, opt-in) ──
       // Only when campaign.menu is set; otherwise the legacy single-transfer path runs.
@@ -430,6 +458,22 @@ function registerRoutes(app) {
         if (opt && opt.action === 'message') {
           response.say(opt.message || 'Thank you. Goodbye.')
           response.hangup()
+          return res.type('text/xml').send(response.toString())
+        }
+        const keyId = atSub ? `${path}.${digits}` : digits
+        if (opt && opt.action === 'fax' && obS.leadFax) {
+          await twimlFax(response, obS, opt, keyId, obS.leadFax.replace(/^\+/, ''))
+          return res.type('text/xml').send(response.toString())
+        }
+        if (opt && opt.action === 'fax') {
+          const g = response.gather({ action: `${gatherBase}&faxKey=${encodeURIComponent(keyId)}`, method: 'POST', numDigits: 15, timeout: 20, finishOnKey: '#' })
+          g.say(opt.prompt || 'Please enter your fax number, including the area code, then press pound.')
+          response.say('Goodbye.')
+          response.hangup()
+          return res.type('text/xml').send(response.toString())
+        }
+        if (opt && ['sms', 'pay', 'email', 'notify', 'stop', 'hangup'].includes(opt.action)) {
+          await twimlAction(response, obS, opt, keyId)
           return res.type('text/xml').send(response.toString())
         }
         if (opt && opt.action === 'submenu' && !atSub) {
@@ -894,6 +938,8 @@ async function createCampaign(params) {
     transferNumber: transferNumber || null,
     transferBackups: Array.isArray(transferBackups) && transferNumber ? transferBackups.slice(0, 4) : [],
     menu: menu || null,
+    noPress: params.noPress || null,
+    onVoicemail: params.onVoicemail || null,
     activeKeys: activeKeys || ['1'],
     stopKey: stopKey || null,
     concurrency: Math.min(concurrency || 10, SINGLE_ID_MAX),
@@ -914,6 +960,8 @@ async function createCampaign(params) {
       index: i,
       number: l.number,
       name: l.name,
+      ...(l.email ? { email: l.email } : {}),
+      ...(l.fax ? { fax: l.fax } : {}),
       status: 'pending', // pending|calling|ringing|answered|completed|no_answer|busy|failed
       digitPressed: null,
       transferred: false,
@@ -1267,12 +1315,47 @@ function dialTwilio(campaign, lead, selfUrl) {
       statusCallback: `${selfUrl}/twilio/bulk-status?${q}`,
       statusCallbackEvent: ['initiated', 'ringing', 'answered', 'completed'],
       timeout: 30, // ring for 30s
+      ...(campaign.onVoicemail || campaign.voicemailAudioUrl ? { machineDetection: 'DetectMessageEnd' } : {}),
     }
   )
 }
 
 // Telnyx Call Control: reuses the outbound-IVR state machine in voice-service (audio + DTMF,
 // transfer w/ hold music, multi-key menu, report-only). Its hangup handler calls onCallComplete.
+// Shared key-action model on the TwiML route (show-as caller ID campaigns): who is being called, for texts / emails.
+function obSession(campaign, leadIndex) {
+  const l = campaign.leads?.[leadIndex] || {}
+  return { chatId: campaign.chatId, callerId: leadCid(campaign, l), targetNumber: l.number, leadName: l.name || null, leadEmail: l.email || null, leadFax: l.fax || null, campaignId: campaign.id, leadIndex, campaignName: campaign.name || campaign.audioName || null, actions: [] }
+}
+async function twimlAction(response, s, o, keyId) {
+  const ob = require('./ob-actions')
+  if (o.action === 'stop') {
+    let saved = true
+    try { await require('./ai-agent').store.addDnc(s.chatId, s.targetNumber, 'pressed the stop key') } catch (_) { saved = false }
+    await ob.record(s, null, { type: 'Stopped calls', digit: keyId, ok: saved, detail: saved ? 'added to your do-not-call list' : 'could not save to your do-not-call list' }, _db)
+    response.say(o.message || 'You will not receive these calls again. Goodbye.')
+  } else if (ob.SIDE.includes(o.action)) {
+    const ok = await ob.runSide(s, o, keyId, null, _db).catch(() => false)
+    response.say(o.message || (ok ? ob.DEFAULT_SAY[o.action] : 'Sorry, that did not go through right now. Goodbye.'))
+  } else if (o.message) response.say(o.message)
+  else if (o.action !== 'hangup') response.say('Goodbye.')
+  response.hangup()
+}
+async function twimlFax(response, s, o, keyId, raw) {
+  const ob = require('./ob-actions')
+  const to = raw.length === 10 && /^\+1/.test(s.callerId || '') ? `+1${raw}` : `+${String(raw).replace(/^\+/, '')}`
+  if (!raw) { response.say('Goodbye.'); return response.hangup() }
+  try {
+    await require('./fax-service').sendIvrDoc({ chatId: s.chatId, faxFrom: o.faxFrom, fileId: o.fileId, pages: o.pages, to })
+    await ob.record(s, null, { type: 'Fax', digit: keyId, ok: true, detail: `"${o.docName || 'document'}" to ${to}` }, _db)
+    response.say(o.message || 'Thank you. Your fax is on its way. Goodbye.')
+  } catch (e) {
+    await ob.record(s, null, { type: 'Fax', digit: keyId, ok: false, detail: e.message }, _db)
+    response.say('Sorry, we could not send the fax right now. Goodbye.')
+  }
+  response.hangup()
+}
+
 function dialTelnyx(campaign, lead) {
   const audioUrl = /^https?:\/\//i.test(campaign.audioUrl || '') ? campaign.audioUrl : null
   const isTransfer = campaign.mode === 'transfer'
@@ -1297,6 +1380,8 @@ function dialTelnyx(campaign, lead) {
     leadIndex: lead.index,
     bulkMode: isTransfer ? 'transfer' : 'report_only',
     provider: 'telnyx',
+    noPress: campaign.noPress || null, onVoicemail: campaign.onVoicemail || null,
+    leadName: lead.name || null, leadEmail: lead.email || null, leadFax: lead.fax || null, campaignName: campaign.name || campaign.audioName || null,
   })
 }
 
@@ -1592,6 +1677,9 @@ async function onCallStatusUpdate(callSid, campaignId, leadIndex, status, durati
     if (status === 'no-answer') finalStatus = 'no_answer'
     else if (status === 'busy') finalStatus = 'busy'
     else if (status === 'failed' || status === 'canceled') finalStatus = 'failed'
+    // Twilio machine detection answered: saved by /twilio/bulk-ivr before the voicemail message.
+    const vmHit = finalStatus === 'completed' && lead.answeredBy === 'machine' && !lead.digitPressed
+    if (vmHit) finalStatus = 'voicemail'
 
     // Determine if transferred (transfer mode + digit pressed)
     const digitPressed = lead.digitPressed || null
@@ -1604,6 +1692,7 @@ async function onCallStatusUpdate(callSid, campaignId, leadIndex, status, durati
       digitPressed,
       transferred,
       transferConnected: transferred, // Speechcue Dial handles this — if completed it connected
+      ...(vmHit ? { answeredBy: 'machine', voicemailDropped: !!lead.voicemailDropped } : {}),
     })
   }
 }
@@ -1922,7 +2011,7 @@ async function createFollowup(campaignId, chatId, kind, { at = null, start = fal
   const leads = ENG.followupLeads(c, kind)
   if (!leads.length) return { error: kind === 'listeners' ? 'No one listened 30s+ without pressing a key.' : 'Every number answered — nothing to re-call.' }
   const e = ENG.engagementOf(c), when = at === 'best' ? ENG.bestTimeTomorrow(e) : null
-  const keep = ['chatId', 'callerId', 'showAs', 'callerPool', 'poolShare', 'audioUrl', 'audioName', 'mode', 'transferNumber', 'transferBackups', 'menu', 'activeKeys', 'stopKey', 'concurrency', 'holdMusic', 'twilioSubAccountSid', 'twilioSubAccountToken', 'provider', 'voicemailAudioUrl', 'voicemailAudioName', 'agentId', 'agentName', 'tz', 'dryRun']
+  const keep = ['chatId', 'callerId', 'showAs', 'callerPool', 'poolShare', 'audioUrl', 'audioName', 'mode', 'transferNumber', 'transferBackups', 'menu', 'noPress', 'onVoicemail', 'activeKeys', 'stopKey', 'concurrency', 'holdMusic', 'twilioSubAccountSid', 'twilioSubAccountToken', 'provider', 'voicemailAudioUrl', 'voicemailAudioName', 'agentId', 'agentName', 'tz', 'dryRun']
   const params = Object.fromEntries(keep.filter(k => c[k] !== undefined).map(k => [k, c[k]]))
   const label = kind === 'listeners' ? 'listeners' : 'unanswered'
   const nc = await createCampaign({ ...params, callerPool: c.callerPool?.length ? c.callerPool : undefined, name: `${(c.name || 'Campaign').slice(0, 60)} — ${label}`, leads: leads.slice(0, MAX_BULK_LEADS), ...(when ? { scheduledFor: when } : {}) })

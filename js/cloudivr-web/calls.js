@@ -6,7 +6,8 @@ const callerIds = require('./caller-ids')
 const { normPhone, E164, parseBackups } = require('./numbers')
 const { dialIssue } = require('../dial-check')
 const { spokenNumber } = require('../voicemail-greeting')
-const { cleanMenu, firstForward } = require('./outbound')
+const { cleanMenu, firstForward, cleanRows } = require('./outbound')
+const obActions = require('../ob-actions')
 const { listLeads } = require('./contacts')
 const live = require('./campaign-live')
 const sched = require('../campaign-schedule')
@@ -18,7 +19,7 @@ const { notInService } = require('../bulk-call-service')
 const KEYS = /^[0-9*#]$/
 
 const publicCampaign = (c, withLeads = false) => ({
-  id: c.id, name: c.name || null, callerId: c.callerId, showAs: c.showAs || null, audioName: c.audioName, mode: c.menu ? 'menu' : c.mode, menu: c.menu || null, stopKey: c.stopKey || null, transferNumber: c.transferNumber, transferBackups: c.transferBackups || [], activeKeys: c.activeKeys,
+  id: c.id, name: c.name || null, callerId: c.callerId, showAs: c.showAs || null, audioName: c.audioName, mode: c.menu ? 'menu' : c.mode, menu: c.menu || null, noPress: c.noPress || null, onVoicemail: c.onVoicemail || null, stopKey: c.stopKey || null, transferNumber: c.transferNumber, transferBackups: c.transferBackups || [], activeKeys: c.activeKeys,
   concurrency: c.concurrency, callerPool: c.callerPool || null, status: c.status, stats: c.stats, scheduledFor: c.scheduledFor, startedAt: c.startedAt, completedAt: c.completedAt,
   createdAt: c.createdAt, cancelledReason: c.cancelledReason || null, pausedReason: c.pausedReason || null, dryRun: !!c.dryRun,
   agentId: c.agentId || null, agentName: c.agentName || null, waitingForHours: !!c.waitingForHours,
@@ -28,7 +29,7 @@ const publicCampaign = (c, withLeads = false) => ({
   dailyLimit: c.dailyLimit || null, callsToday: c.dailyLimit ? sched.callsToday(c) : null, waitingForDailyLimit: !!c.waitingForDailyLimit,
   voicemailAudioName: c.voicemailAudioUrl ? (c.voicemailAudioName || 'Voicemail message') : null,
   notInService: notInService(c).length, badNumbersCleanedAt: c.badNumbersCleanedAt || null, badNumbersRemoved: c.badNumbersRemoved ?? null,
-  ...(withLeads ? { leads: (c.leads || []).slice(0, 500).map(l => ({ number: l.number, name: l.name, status: l.status, digitPressed: l.digitPressed, transferred: !!l.transferred, duration: l.duration || 0, hangupCause: l.hangupCause || null, waitingForLine: !!l.waitingForLine, voicemailDropped: !!l.voicemailDropped, ai: l.ai || null })) } : {}),
+  ...(withLeads ? { leads: (c.leads || []).slice(0, 500).map(l => ({ number: l.number, name: l.name, status: l.status, digitPressed: l.digitPressed, transferred: !!l.transferred, duration: l.duration || 0, hangupCause: l.hangupCause || null, waitingForLine: !!l.waitingForLine, voicemailDropped: !!l.voicemailDropped, ai: l.ai || null, email: l.email || null, actions: (l.actions || []).slice(-10) })) } : {}),
 })
 
 function routes(router, { db, h, numbersApi, audioLibraryService, voiceService, bulkCallService, log = console.log }) {
@@ -133,7 +134,9 @@ function routes(router, { db, h, numbersApi, audioLibraryService, voiceService, 
 
   router.post('/campaigns/estimate', h(async (req, res) => {
     const { leads, errors, badCount } = await leadsOf(req.webChatId, req.body)
-    res.json({ count: leads.length, errors: errors.slice(0, 20), badCount: badCount ?? errors.length, fromList: !!req.body.listId, max: bulkCallService.MAX_BULK_LEADS, maxSplit: bulkCallService.MAX_SERIES_LEADS, maxUpload: bulkCallService.MAX_UPLOAD_LEADS, minWallet: bulkCallService.BULK_CALL_MIN_WALLET, estimate: bulkCallService.estimateLeadsCost(leads) })
+    const b = req.body, need = obActions.needs(b.menu, b.noPress, b.onVoicemail)
+    const actions = { ...obActions.costNote(b.menu, b.noPress, b.onVoicemail), needsEmail: need.recipientEmail, withEmail: leads.filter(l => l.email).length }
+    res.json({ actions, count: leads.length, errors: errors.slice(0, 20), badCount: badCount ?? errors.length, fromList: !!req.body.listId, max: bulkCallService.MAX_BULK_LEADS, maxSplit: bulkCallService.MAX_SERIES_LEADS, maxUpload: bulkCallService.MAX_UPLOAD_LEADS, minWallet: bulkCallService.BULK_CALL_MIN_WALLET, estimate: bulkCallService.estimateLeadsCost(leads) })
   }))
 
   router.get('/campaigns', h(async (req, res) => {
@@ -176,13 +179,15 @@ function routes(router, { db, h, numbersApi, audioLibraryService, voiceService, 
     if (bk.error) return bad(res, 400, 'invalid_backup', bk.error)
     const stopKey = /^[0-9]$/.test(String(b.stopKey ?? '')) && !menu ? String(b.stopKey) : null
     if (stopKey && activeKeys.includes(stopKey)) return bad(res, 400, 'invalid_stop_key', `Key ${stopKey} is already used for something else — pick a different stop key.`)
+    let rows
+    try { rows = cleanRows(b); await obActions.checkOwned(db, chatId, menu, rows.noPress, rows.onVoicemail) } catch (e) { return bad(res, 400, 'invalid_menu', e.message) }
     const plan = runPlan(b)
     if (plan.err) return bad(res, ...plan.err)
     if (b.validateOnly) return res.json({ ok: true })
     const params = {
       chatId, callerId: c.n.phoneNumber, showAs, callerPool: rot.pool, audioUrl: audio.audioUrl, audioName: audio.name, name: b.name, mode, transferNumber, transferBackups: bk.list, menu,
       activeKeys, stopKey, concurrency: Math.max(1, parseInt(b.concurrency, 10) || 20), poolShare: true, holdMusic: !!b.holdMusic,
-      leads, scheduledFor: plan.scheduledFor, repeat: plan.repeat, dailyLimit: plan.dailyLimit, tz: plan.tz, provider: showAs ? 'multitel' : 'telnyx', voicemailAudioUrl: vm?.audioUrl || null, voicemailAudioName: vm?.name || null,
+      leads, noPress: rows.noPress, onVoicemail: rows.onVoicemail, scheduledFor: plan.scheduledFor, repeat: plan.repeat, dailyLimit: plan.dailyLimit, tz: plan.tz, provider: showAs ? 'multitel' : 'telnyx', voicemailAudioUrl: vm?.audioUrl || null, voicemailAudioName: vm?.name || null,
     }
     // Over 500 numbers → parts of 500 run one after another (no repeat for split lists).
     const splitMode = ['auto', 'ask', 'part', 'first'].includes(b.splitMode) ? b.splitMode : (b.autoNext === false ? 'ask' : 'auto')
@@ -194,6 +199,38 @@ function routes(router, { db, h, numbersApi, audioLibraryService, voiceService, 
     if (dryRun() || showAs) await db.collection('bulkCallCampaigns').updateMany(split ? { splitId: campaign.splitId } : { id: campaign.id }, { $set: { ...(dryRun() ? { dryRun: true } : {}), ...(showAs ? { showAs } : {}) } })
     callerIds.rememberLast(chatId, c.n.phoneNumber, showAs)
     res.status(201).json({ campaign: publicCampaign({ ...campaign, showAs, dryRun: dryRun() }), skipped: badCount ?? errors.length, doNotCall: await dncCount(chatId, leads) })
+  }))
+
+  // Test call: one call to the owner's own phone with the campaign's message, keys and rows — nothing is saved.
+  router.post('/campaigns/test-call', h(async (req, res) => {
+    const chatId = req.webChatId, b = req.body
+    const c = await caller(chatId, b.callerId, 'bulkCall', 'Bulk IVR campaigns')
+    if (c.err) return bad(res, ...c.err)
+    const to = normPhone(b.to)
+    if (!E164.test(to)) return bad(res, 400, 'invalid_number', 'Enter your phone with country code, e.g. +14155550100.')
+    if (dialIssue(to)) return bad(res, 400, 'invalid_number', dialIssue(to))
+    if (to === c.n.phoneNumber) return bad(res, 400, 'same_number', 'Use a phone other than the caller ID.')
+    const audio = await ownAudio(chatId, b.audioId)
+    if (!audio) return bad(res, 400, 'invalid_audio', 'Pick the message first (or press “Make AI voice” on your script).')
+    let menu = null, rows
+    try { menu = b.mode === 'menu' ? cleanMenu(b.menu, c.n.phoneNumber) : null; rows = cleanRows(b); await obActions.checkOwned(db, chatId, menu, rows.noPress, rows.onVoicemail) } catch (e) { return bad(res, 400, 'invalid_menu', e.message) }
+    if (b.mode === 'menu' && !Object.keys(menu || {}).length) return bad(res, 400, 'invalid_menu', 'Add at least one key to the menu.')
+    let transferNumber = null
+    if (b.mode === 'transfer') { const t = transferTo({ transferTo: b.transferNumber }, c.n.phoneNumber); if (t.err) return bad(res, 400, 'invalid_transfer', t.err); transferNumber = t.to }
+    const rate = voiceService.getIvrCallRate(to)
+    const bal = await w.balance(chatId)
+    if (bal < Math.max(QUICK_MIN_WALLET, rate)) return bad(res, 402, 'insufficient_balance', `A test call bills about $${rate.toFixed(2)}/min and needs at least $${Math.max(QUICK_MIN_WALLET, rate).toFixed(2)} in your wallet.`)
+    if (dryRun()) return res.status(202).json({ dryRun: true, rate, message: `Preview mode: we would call ${to} with “${audio.name}”${menu ? ` and keys ${Object.keys(menu).join(', ')}` : ''}. Nothing was dialed.` })
+    const testEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(b.testEmail || '').trim()) ? String(b.testEmail).trim() : null
+    const r = await voiceService.initiateOutboundIvrCall({
+      chatId, callerId: c.n.phoneNumber, targetNumber: to, ivrNumber: menu ? firstForward(menu) : transferNumber, menu, audioUrl: audio.audioUrl,
+      activeKeys: menu ? Object.keys(menu) : keysOf(b), stopKey: !menu && /^[0-9]$/.test(String(b.stopKey ?? '')) ? String(b.stopKey) : null,
+      templateName: `Test: ${audio.name}`, holdMusic: !!b.holdMusic, provider: 'telnyx', ivrMode: 'transfer', noPress: rows.noPress, onVoicemail: rows.onVoicemail,
+      leadName: 'Test', leadEmail: testEmail, campaignName: b.name || 'Test call',
+    }).catch(e => ({ error: e.message }))
+    if (r?.error) return bad(res, 424, 'call_failed', String(r.error).replace(/<[^>]+>/g, '').slice(0, 200))
+    log(`[CloudIVR-Web] campaign test call ${c.n.phoneNumber} → ${to} by ${chatId}`)
+    res.status(201).json({ started: true, rate, callId: r.callControlId || null })
   }))
 
   // AI agent campaign: the agent talks to every lead (8am–9pm lead's local time, do-not-call list skipped).

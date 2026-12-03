@@ -634,7 +634,7 @@ async function sendSms(chatId, id, to, text) {
   const dest = String(to || '').replace(/[^\d+]/g, ''), body = require('./cloudivr-web/sms-limit').gsmText(String(text || '').trim())
   const long = require('./cloudivr-web/sms-limit').smsTooLong(body)
   if (long) return { error: long }
-  if (!/^\+1[2-9]\d{2}[2-9]\d{6}$/.test(dest)) return { error: 'Texts can go to USA numbers: enter +1 and the 10-digit number.' }
+  if (!/^\+1[2-9]\d{2}[2-9]\d{6}$/.test(dest)) return { error: 'Texts go to USA and Canada numbers only: +1 and the 10-digit number.' }
   if (!body) return { error: 'Type a message.' }
   // USA Texting Numbers: unlimited texts, no per-text charge (2026-11).
   const parts = require('./cloudivr-web/sms-limit').smsParts(body), cost = round2(MOBILE_TEXT_PRICE * parts)

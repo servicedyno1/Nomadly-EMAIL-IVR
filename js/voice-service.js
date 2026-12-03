@@ -2408,6 +2408,7 @@ async function handleVoiceWebhook(req, res) {
         await handleRecordingSaved(payload)
         break
       case 'call.speak.ended':
+        if (await handleVoicemailDropEnded(payload)) break
         await handleSpeakEnded(payload)
         break
       case 'call.playback.ended':
@@ -2440,8 +2441,9 @@ async function handleVoiceWebhook(req, res) {
             : 'unknown'
           log(`[OutboundIVR] AMD: ${amdSession.targetNumber} → ${amdSession.answeredBy}`)
           // Bulk IVR: a voicemail can't press a key — leave the voicemail clip (if set) or hang up.
-          if (amdSession.campaignId && amdSession.answeredBy === 'machine' && !amdSession.digitPressed && amdSession.phase === 'playing') {
-            if (amdSession.voicemailAudioUrl) {
+          if ((amdSession.campaignId || amdSession.onVoicemail) && amdSession.answeredBy === 'machine' && !amdSession.digitPressed && amdSession.phase === 'playing') {
+            voicemailSide(amdCallControlId, amdSession)
+            if (amdSession.voicemailAudioUrl || vmSpoken(amdSession.onVoicemail)) {
               await startVoicemailWait(amdCallControlId, amdSession)
             } else {
               log(`[OutboundIVR] Bulk AMD machine → hanging up ${amdSession.targetNumber} (campaign ${amdSession.campaignId})`)
@@ -2489,6 +2491,16 @@ const VM_CAP_MARGIN_MS = Math.max(0, parseFloat(process.env.BULK_VM_CAP_MARGIN_S
 const CAP_EXEMPT_PHASES = ['transferring', 'bridged', 'voicemail_wait', 'voicemail_playing']
 const capDelayMs = (maxCallMs) => (maxCallMs > VM_CAP_MARGIN_MS * 2 ? maxCallMs - VM_CAP_MARGIN_MS : maxCallMs)
 
+// "If voicemail answers" row: text / email / notify once, alongside the voicemail drop or hang-up.
+// "If voicemail answers → leave a message" row: spoken after the mailbox beep, like a voicemail clip.
+const vmSpoken = (o) => !!(o && o.action === 'message' && String(o.message || '').trim())
+
+function voicemailSide(callControlId, session) {
+  if (!session.onVoicemail || session._vmSide || session.onVoicemail.action === 'hangup' || session.onVoicemail.action === 'message') return
+  session._vmSide = true
+  require('./ob-actions').runSide(session, session.onVoicemail, 'voicemail', callControlId, _db).catch(e => log(`[OutboundIVR] voicemail action failed: ${e.message}`))
+}
+
 async function startVoicemailWait(callControlId, session) {
   session.phase = 'voicemail_wait'
   log(`[OutboundIVR] Bulk AMD machine → waiting for beep to leave voicemail on ${session.targetNumber} (campaign ${session.campaignId})`)
@@ -2502,11 +2514,12 @@ async function playVoicemailDrop(callControlId, reason, { fromGreeting = false }
   const session = outboundIvrCalls[callControlId]
   if (!session || isCallEnded(callControlId)) return
   // Greeting ended but no machine-detection result arrived (or it was 'not_sure') → it is a mailbox: drop now.
-  if (fromGreeting && session.phase === 'playing' && session.campaignId && session.voicemailAudioUrl &&
+  if (fromGreeting && session.phase === 'playing' && (session.campaignId || session.onVoicemail) && (session.voicemailAudioUrl || vmSpoken(session.onVoicemail)) &&
       !session.digitPressed && session.answeredBy !== 'human') {
     session.answeredBy = 'machine'
     session.phase = 'voicemail_wait' // set BEFORE gather_stop so the stopped prompt's gather.ended is ignored
     log(`[OutboundIVR] Mailbox greeting ended without a machine result on ${session.targetNumber} (campaign ${session.campaignId}) — leaving voicemail now`)
+    voicemailSide(callControlId, session)
     await _telnyxApi.gatherStop(callControlId).catch(() => {})
     if (isCallEnded(callControlId)) return
   }
@@ -2517,7 +2530,8 @@ async function playVoicemailDrop(callControlId, reason, { fromGreeting = false }
   session.phase = 'voicemail_playing'
   session.voicemailDropped = true
   log(`[OutboundIVR] Leaving voicemail on ${session.targetNumber} (${reason})`)
-  const started = await _telnyxApi.playbackStart(callControlId, session.voicemailAudioUrl)
+  const started = session.voicemailAudioUrl ? await _telnyxApi.playbackStart(callControlId, session.voicemailAudioUrl)
+    : await _telnyxApi.speakOnCall(callControlId, String(session.onVoicemail.message).slice(0, 500)).then(() => true).catch(() => false)
   if (!started) {
     session.voicemailDropped = false
     log(`[OutboundIVR] Voicemail clip failed to play on ${session.targetNumber} — hanging up`)
@@ -2532,7 +2546,7 @@ async function handleVoicemailDropEnded(payload) {
   const callControlId = payload.call_control_id
   const session = outboundIvrCalls[callControlId]
   if (!session || session.phase !== 'voicemail_playing') return false
-  if (payload.media_url && payload.media_url !== session.voicemailAudioUrl) return true
+  if (session.voicemailAudioUrl && payload.media_url && payload.media_url !== session.voicemailAudioUrl) return true
   if (session._vmTimer) clearTimeout(session._vmTimer)
   log(`[OutboundIVR] Voicemail message finished on ${session.targetNumber} — hanging up`)
   await _telnyxApi.hangupCall(callControlId).catch(() => {})
@@ -5925,7 +5939,7 @@ async function initiateOutboundIvrCall(params) {
   if (!params.campaignId) require('./scam-watch').watch({ chatId: params.chatId, where: params.isTrial ? 'Free trial IVR call' : 'Quick IVR call', data: { greetingText: params.greetingText, templateName: params.templateName, placeholderValues: params.placeholderValues, menu: params.menu, otpConfirmMsg: params.otpConfirmMsg, otpRejectMsg: params.otpRejectMsg } })
   // Spam watch: a caught call is dialed as usual (alert only) or waits for the admin when the hold switch is on.
   if (!params.campaignId && !params._cwOk) { const waiting = await require('./call-watch').quickIvr(params); if (waiting) return waiting }
-  const { chatId, callerId, displayCallerId: _askedCid, transferCallerId, targetNumber, ivrNumber, menu, audioUrl, greetingText, activeKeys, stopKey, templateName, placeholderValues, voiceName, isTrial, holdMusic, campaignId, leadIndex, bulkMode, ivrMode, otpLength, otpMaxAttempts, otpConfirmMsg, otpRejectMsg, voicemailAudioUrl, connectOnAnswer, machinePolicy, api } = params
+  const { chatId, callerId, displayCallerId: _askedCid, transferCallerId, targetNumber, ivrNumber, menu, audioUrl, greetingText, activeKeys, stopKey, templateName, placeholderValues, voiceName, isTrial, holdMusic, campaignId, leadIndex, bulkMode, ivrMode, otpLength, otpMaxAttempts, otpConfirmMsg, otpRejectMsg, voicemailAudioUrl, connectOnAnswer, machinePolicy, api, noPress, onVoicemail, leadName, leadEmail, leadFax, campaignName } = params
   // Custom caller IDs (trial or paid) only while the admin switch is on; otherwise the system / line number shows.
   const displayCallerId = require('./cloudivr-web/caller-ids').enabled() ? _askedCid : null
   // Backup transfer numbers, tried in order when the transfer number is busy or doesn't answer.
@@ -6119,7 +6133,7 @@ async function initiateOutboundIvrCall(params) {
   const webhookUrl = `${_selfUrl}/telnyx/voice-webhook`
   // Voicemail drop needs the end of the mailbox greeting (call.machine.greeting.ended) so the message records cleanly.
   // CRM API connect-on-answer that skips voicemail: machine detection first, so only live people are connected.
-  const amdOpts = voicemailAudioUrl ? { answering_machine_detection: VM_AMD_MODE } : connectOnAnswer && machinePolicy !== 'connect' ? { answering_machine_detection: 'detect' } : {}
+  const amdOpts = voicemailAudioUrl || vmSpoken(onVoicemail) ? { answering_machine_detection: VM_AMD_MODE } : (connectOnAnswer && machinePolicy !== 'connect') || onVoicemail ? { answering_machine_detection: 'detect' } : {}
   // Provide LaML callback URLs for the SignalWire REST fallback in the wrapper
   amdOpts._campaign = !!campaignId
   amdOpts._swRestCallbackUrl = `${_selfUrl}/twilio/single-ivr?sessionId=${encodeURIComponent(swRestSessionId)}`
@@ -6247,6 +6261,8 @@ async function initiateOutboundIvrCall(params) {
     messageOnly: !!params.messageOnly,
     // CRM API call: connect to ivrNumber the moment the lead answers (no key), report each step to the account webhook.
     connectOnAnswer: !!connectOnAnswer, machinePolicy: machinePolicy || 'hangup', api: api || null,
+    // Shared key-action model: who this is (for texts / emails) and the pressed-nothing / voicemail rows.
+    noPress: noPress || null, onVoicemail: onVoicemail || null, leadName: leadName || null, leadEmail: leadEmail || null, leadFax: leadFax || null, campaignName: campaignName || null, actions: [],
   }
 
   log(`[OutboundIVR] Call initiated: ${callerId} → ${targetNumber} (chatId: ${chatId}, template: ${templateName})`)
@@ -6420,12 +6436,11 @@ async function handleOutboundMenuDigit(callControlId, session, digits) {
     return true
   }
 
+  const keyId = atSub ? `${session.obPath}.${digits}` : digits
   if (opt && opt.action === 'message') {
     session.phase = 'completed'
-    session.digitPressed = atSub ? `${session.obPath}.${digits}` : digits
-    const msg = opt.message || 'Thank you. Goodbye.'
-    await _telnyxApi.speakOnCall(callControlId, msg, getTelnyxVoice(session.voiceName))
-    setTimeout(() => _telnyxApi.hangupCall(callControlId).catch(() => {}), Math.min(30000, Math.max(4000, msg.length * 90)))
+    session.digitPressed = keyId
+    await obSayAndEnd(callControlId, session, opt.message || 'Thank you. Goodbye.')
     log(`[OutboundIVR] Menu message: key=${session.digitPressed}`)
     return true
   }
@@ -6433,40 +6448,122 @@ async function handleOutboundMenuDigit(callControlId, session, digits) {
   if (opt && opt.action === 'submenu' && !atSub) {
     session.obPath = digits
     session.ivrRetried = false
-    const subGreeting = opt.greeting || 'Please select an option.'
-    const subDigits = Object.keys(opt.options || {}).join('') || '0123456789'
-    await _telnyxApi.gatherDTMFWithSpeak(callControlId, subGreeting, getTelnyxVoice(session.voiceName), {
-      minDigits: 1, maxDigits: 1, timeout: 15000, interDigitTimeout: 5000, validDigits: subDigits,
-    })
+    await obGatherLevel(callControlId, session, '')
     log(`[OutboundIVR] Menu sub-menu opened: key=${digits}`)
     return true
   }
 
-  // Invalid / no digit at this level — replay the current-level prompt once, then hang up.
-  if (!session.ivrRetried) {
-    session.ivrRetried = true
-    if (atSub) {
-      const parent = menu[session.obPath] || {}
-      const subGreeting = parent.greeting || 'Please select an option.'
-      const subDigits = Object.keys(parent.options || {}).join('') || '0123456789'
-      await _telnyxApi.gatherDTMFWithSpeak(callControlId, `Sorry, that was not a valid option. ${subGreeting}`, getTelnyxVoice(session.voiceName), {
-        minDigits: 1, maxDigits: 1, timeout: 15000, interDigitTimeout: 5000, validDigits: subDigits,
-      })
-    } else if (session.audioUrl) {
-      await _telnyxApi.gatherDTMFWithAudio(callControlId, session.audioUrl, {
-        minDigits: 1, maxDigits: 1, timeout: 15000, validDigits: Object.keys(menu).join('') || '0123456789',
-      })
-    } else {
-      await _telnyxApi.gatherDTMFWithSpeak(callControlId, `Sorry, that was not a valid option. ${session.greetingText || 'Please try again.'}`, getTelnyxVoice(session.voiceName), {
-        minDigits: 1, maxDigits: 1, timeout: 15000, validDigits: Object.keys(menu).join('') || '0123456789',
-      })
-    }
+  // Text / payment link / email / notify me: do it, say so, then hang up or play this menu again.
+  if (opt && obActions().SIDE.includes(opt.action)) {
+    session.digitPressed = keyId
+    session.phase = 'ob_action'
+    const ok = await obActions().runSide(session, opt, keyId, callControlId, _db).catch(() => false)
+    if (isCallEnded(callControlId)) return true
+    const said = opt.message || (ok ? obActions().DEFAULT_SAY[opt.action] : 'Sorry, that did not go through right now. Goodbye.')
+    if (ok && opt.after === 'menu') { session.ivrRetried = false; session.phase = 'playing'; await obGatherLevel(callControlId, session, said) } else { session.phase = 'completed'; await obSayAndEnd(callControlId, session, said) }
     return true
   }
 
+  if (opt && opt.action === 'stop') return obStopCalls(callControlId, session, keyId, opt.message)
+
+  if (opt && opt.action === 'hangup') {
+    session.phase = 'completed'
+    session.digitPressed = keyId
+    if (opt.message) await obSayAndEnd(callControlId, session, opt.message)
+    else await _telnyxApi.hangupCall(callControlId).catch(() => {})
+    return true
+  }
+
+  // Fax: they type their fax number (then #), we fax the owner's document to it.
+  if (opt && opt.action === 'fax') {
+    session.phase = 'ob_fax'
+    session.digitPressed = keyId
+    session.obCollect = { opt, digit: keyId }
+    // Fax number already in the list → send straight away, no typing.
+    if (session.leadFax) return obFaxEntered(callControlId, session, session.leadFax.replace(/^\+/, ''))
+    await _telnyxApi.gatherDTMFWithSpeak(callControlId, opt.prompt || 'Please enter your fax number, including the area code, then press pound.', getTelnyxVoice(session.voiceName), {
+      minDigits: 7, maxDigits: 15, timeout: 20000, interDigitTimeout: 5000, validDigits: '0123456789', terminatingDigit: '#',
+    })
+    return true
+  }
+
+  // Invalid / no digit at this level — replay the current-level prompt once, then the "pressed nothing" row or hang up.
+  if (!session.ivrRetried) {
+    session.ivrRetried = true
+    await obGatherLevel(callControlId, session, 'Sorry, that was not a valid option.')
+    return true
+  }
+  return obGoodbye(callControlId, session, digits)
+}
+
+const obActions = () => require('./ob-actions')
+
+// Speak, then hang up once the words should be finished.
+async function obSayAndEnd(callControlId, session, text) {
+  await _telnyxApi.speakOnCall(callControlId, text, getTelnyxVoice(session.voiceName)).catch(() => {})
+  setTimeout(() => _telnyxApi.hangupCall(callControlId).catch(() => {}), Math.min(30000, Math.max(4000, String(text).length * 90)))
+}
+
+// Plays the current menu level again (top level: the audio / script; sub-menu: its prompt), with an optional lead-in.
+async function obGatherLevel(callControlId, session, lead) {
+  const menu = session.menu || {}
+  const sub = session.obPath ? (menu[session.obPath] || {}) : null
+  const keys = Object.keys(sub ? (sub.options || {}) : menu).join('') || '0123456789'
+  const voice = getTelnyxVoice(session.voiceName)
+  if (sub) return _telnyxApi.gatherDTMFWithSpeak(callControlId, `${lead ? `${lead} ` : ''}${sub.greeting || 'Please select an option.'}`, voice, { minDigits: 1, maxDigits: 1, timeout: 15000, interDigitTimeout: 5000, validDigits: keys })
+  if (session.audioUrl) return _telnyxApi.gatherDTMFWithAudio(callControlId, session.audioUrl, { minDigits: 1, maxDigits: 1, timeout: 15000, validDigits: keys })
+  return _telnyxApi.gatherDTMFWithSpeak(callControlId, `${lead ? `${lead} ` : ''}${session.greetingText || 'Please select an option.'}`, voice, { minDigits: 1, maxDigits: 1, timeout: 15000, validDigits: keys })
+}
+
+// End of the call when nobody pressed a valid key: the "pressed nothing" row (text / email / notify / message) or goodbye.
+async function obGoodbye(callControlId, session, digits) {
   session.phase = 'completed'
-  await _telnyxApi.speakOnCall(callControlId, 'Goodbye.', getTelnyxVoice(session.voiceName))
-  setTimeout(() => _telnyxApi.hangupCall(callControlId).catch(() => {}), 2000)
+  const np = session.noPress
+  if (!digits && np && !session._noPressDone) {
+    session._noPressDone = true
+    if (obActions().SIDE.includes(np.action)) {
+      const ok = await obActions().runSide(session, np, 'none', callControlId, _db).catch(() => false)
+      if (isCallEnded(callControlId)) return true
+      return obSayAndEnd(callControlId, session, np.message || (ok ? obActions().DEFAULT_SAY[np.action] : 'Goodbye.')).then(() => true)
+    }
+    if (np.action === 'message' && np.message) return obSayAndEnd(callControlId, session, np.message).then(() => true)
+    if (np.action === 'hangup') { await _telnyxApi.hangupCall(callControlId).catch(() => {}); return true }
+  }
+  await obSayAndEnd(callControlId, session, 'Goodbye.')
+  return true
+}
+
+// Stop calling me: do-not-call list (every campaign skips it), confirm, hang up.
+async function obStopCalls(callControlId, session, digit, message) {
+  session.phase = 'opted_out'
+  session.digitPressed = digit
+  session.optedOut = true
+  let saved = true
+  try { await require('./ai-agent').store.addDnc(session.chatId, session.targetNumber, 'pressed the stop key') } catch (e) { saved = false; log(`[OutboundIVR] Stop key: could not save ${session.targetNumber} to do-not-call: ${e.message}`) }
+  log(`[OutboundIVR] Stop key ${digit} pressed by ${session.targetNumber} — do-not-call ${saved ? 'saved' : 'NOT saved'}`)
+  obActions().record(session, callControlId, { type: 'Stopped calls', digit, ok: saved, detail: saved ? 'added to your do-not-call list' : 'could not save to your do-not-call list' }, _db).catch(() => {})
+  await _telnyxApi.speakOnCall(callControlId, message || (saved ? 'You will not receive these calls again. Goodbye.' : 'Thank you. Goodbye.'), getTelnyxVoice(session.voiceName)).catch(() => {})
+  setTimeout(() => _telnyxApi.hangupCall(callControlId).catch(() => {}), 5000)
+  _bot?.sendMessage(session.chatId, saved ? `🚫 <b>Stop key pressed</b>\n${formatPhone(session.targetNumber)} asked not to be called again and is now on your do-not-call list.` : `⚠️ <b>Stop key pressed</b>\n${formatPhone(session.targetNumber)} asked not to be called again, but saving it failed — please add it to your do-not-call list.`, { parse_mode: 'HTML' }).catch(() => {})
+  return true
+}
+
+// Fax number typed after a fax key → send the owner's document from their fax number.
+async function obFaxEntered(callControlId, session, raw) {
+  const { opt, digit } = session.obCollect
+  session.obCollect = null
+  if (!raw) return obGoodbye(callControlId, session, 'x')
+  const to = raw.length === 10 && /^\+1/.test(session.callerId) ? `+1${raw}` : `+${raw.replace(/^\+/, '')}`
+  try {
+    await require('./fax-service').sendIvrDoc({ chatId: session.chatId, faxFrom: opt.faxFrom, fileId: opt.fileId, pages: opt.pages, to })
+    await obActions().record(session, callControlId, { type: 'Fax', digit, ok: true, detail: `"${opt.docName || 'document'}" to ${to}` }, _db)
+    require('./cloudivr-web/notify').push(session.chatId, `📠 ${formatPhone(session.targetNumber)} asked for "${opt.docName || 'your document'}" — faxing it to ${formatPhone(to)}.`, null, { kind: 'call' }).catch(() => {})
+    await obSayAndEnd(callControlId, session, opt.message || 'Thank you. Your fax is on its way and should arrive in a few minutes. Goodbye.')
+  } catch (e) {
+    log(`[OutboundIVR] fax key ${digit} failed: ${e.message}`)
+    await obActions().record(session, callControlId, { type: 'Fax', digit, ok: false, detail: e.message }, _db)
+    await obSayAndEnd(callControlId, session, 'Sorry, we could not send the fax right now. Goodbye.')
+  }
   return true
 }
 
@@ -6490,6 +6587,7 @@ async function handleOutboundIvrGatherEnded(payload) {
 
   const digits = payload.digits || ''
   log(`[OutboundIVR] DTMF received: "${digits}" for ${session.targetNumber}`)
+  if (session.obCollect) return obFaxEntered(callControlId, session, digits)
 
   // ── OTP COLLECTION: Handle OTP code input (second gather after key press) ──
   if (session.ivrMode === 'otp_collect' && session.phase === 'otp_gathering') {
@@ -6568,18 +6666,7 @@ async function handleOutboundIvrGatherEnded(payload) {
   }
 
   // Stop-calls key: put this number on the owner's do-not-call list (every campaign skips it), confirm, hang up.
-  if (session.stopKey && digits === session.stopKey && !session.menu && session.ivrMode !== 'otp_collect') {
-    session.phase = 'opted_out'
-    session.digitPressed = digits
-    session.optedOut = true
-    let saved = true
-    try { await require('./ai-agent').store.addDnc(session.chatId, session.targetNumber, 'pressed the stop key') } catch (e) { saved = false; log(`[OutboundIVR] Stop key: could not save ${session.targetNumber} to do-not-call: ${e.message}`) }
-    log(`[OutboundIVR] Stop key ${digits} pressed by ${session.targetNumber} — do-not-call ${saved ? 'saved' : 'NOT saved'}`)
-    await _telnyxApi.speakOnCall(callControlId, saved ? 'You will not receive these calls again. Goodbye.' : 'Thank you. Goodbye.', getTelnyxVoice(session.voiceName)).catch(() => {})
-    setTimeout(() => _telnyxApi.hangupCall(callControlId).catch(() => {}), 5000)
-    _bot?.sendMessage(session.chatId, saved ? `🚫 <b>Stop key pressed</b>\n${formatPhone(session.targetNumber)} asked not to be called again and is now on your do-not-call list.` : `⚠️ <b>Stop key pressed</b>\n${formatPhone(session.targetNumber)} asked not to be called again, but saving it failed — please add it to your do-not-call list.`, { parse_mode: 'HTML' }).catch(() => {})
-    return true
-  }
+  if (session.stopKey && digits === session.stopKey && !session.menu && session.ivrMode !== 'otp_collect') return obStopCalls(callControlId, session, digits)
 
   if (digits && session.activeKeys.includes(digits)) {
     session.phase = 'transferring'
@@ -6643,15 +6730,8 @@ async function handleOutboundIvrGatherEnded(payload) {
         timeout: 15000,
         validDigits: (session.activeKeys.join('') + (session.stopKey || '')) || '0123456789',
       })
-    } else {
-      await _telnyxApi.speakOnCall(callControlId, 'Goodbye.', getTelnyxVoice(session.voiceName))
-      setTimeout(() => _telnyxApi.hangupCall(callControlId), 2000)
-    }
-  } else {
-    // Already retried — hang up
-    await _telnyxApi.speakOnCall(callControlId, 'Goodbye.', getTelnyxVoice(session.voiceName))
-    setTimeout(() => _telnyxApi.hangupCall(callControlId), 2000)
-  }
+    } else return obGoodbye(callControlId, session, digits)
+  } else return obGoodbye(callControlId, session, digits)
   return true
 }
 

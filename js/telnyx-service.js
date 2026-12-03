@@ -917,6 +917,7 @@ async function gatherDTMFWithSpeak(callControlId, text, voice, options = {}) {
       inter_digit_timeout_millis: options.interDigitTimeout || 5000,
     }
     if (options.validDigits) body.valid_digits = options.validDigits
+    if (options.terminatingDigit) body.terminating_digit = options.terminatingDigit
     const res = await axios.post(`${BASE}/calls/${callControlId}/actions/gather_using_speak`, body, { headers: headers() })
     return res.data?.data || null
   } catch (e) {

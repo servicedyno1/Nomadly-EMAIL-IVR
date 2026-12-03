@@ -346,6 +346,8 @@ async function syncInventory(onlyAccount) {
 async function syncAccount(sims, account, c0) {
   for (const s of sims) {
     const msisdn = P.norm(s.phoneNumber || s.msisdn), iccid = s.iccid
+    // A customer's own eSIM / Texting Number is never taken into the BulkSMS pool.
+    if (iccid && await C('esimLines').findOne({ iccid }, { projection: { _id: 1 } })) { console.log(`[BulkSMS] ${iccid} is a customer line — not added to the pool`); continue }
     let e = await C('bsEsims').findOne({ iccid, status: { $ne: 'replaced' } })
     // Lines bought with a trackable order get their own SIM from provisionCheck; only untracked ones take the next new SIM.
     if (!e) e = await C('bsEsims').findOne({ status: 'provisioning', iccid: null, account, providerRef: { $not: /^v3_/ } })
