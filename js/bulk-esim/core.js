@@ -804,7 +804,8 @@ async function spanSlots(date) {
   const next = new Date(new Date(`${date}T00:00:00Z`).getTime() + DAY).toISOString().slice(0, 10), a = await availability(date), b = await availability(next)
   return { slots: [...a.slots, ...b.slots.map(s => ({ ...s, hour: s.hour + 24 }))], dayFree: a.dayFree + b.dayFree }
 }
-const VAL_RATE = () => Number(process.env.RATE_LEAD_VALIDATOR)
+// BulkSMS recipient check has its own rate (lead validation is priced separately)
+const VAL_RATE = () => Number(process.env.BULK_ESIM_VALIDATE_RATE)
 // After the one checkout: keep only numbers that passed validation, re-price the booking and say how much goes back
 // to the wallet. `valid` = E.164 numbers. Returns { refund, removed, saved, n } or an error (too few → full refund).
 async function applyValidation(bid, valid, paid) {

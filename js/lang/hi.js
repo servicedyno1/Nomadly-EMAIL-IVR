@@ -866,9 +866,17 @@ ${CHAT_BOT_NAME}`,
  validatorSelectCountry: `कृपया देश का चयन करें`,
  validatorPhoneNumber: `कृपया अपने नंबर पेस्ट करें या फाइल अपलोड करें जिसमें देश का कोड शामिल हो।`,
  validatorSelectSmsVoice: n =>
- `${n} फ़ोन नंबर पाए गए हैं। कृपया एसएमएस या वॉयस कॉल लीड्स की मान्यता के लिए विकल्प चुनें।`,
+    `✅ <b>${n.toLocaleString()} नंबर मिले।</b>
+
+आप उनसे कैसे संपर्क करेंगे?
+• <b>SMS</b> — केवल सक्रिय मोबाइल रखता है
+• <b>वॉयस</b> — सक्रिय मोबाइल और लैंडलाइन रखता है
+
+दोनों की कीमत समान: <b>$${Number(process.env.RATE_LEAD_VALIDATOR) * 1000} प्रति 1,000</b>। मालिक के नाम <b>मुफ़्त</b> (USA)।`,
  validatorSelectCarrier: `कृपया ऑपरेटर का चयन करें`,
- validatorSelectCnam: `क्या आप अपनी मान्य लीड्स के साथ <b>फोन मालिक का नाम</b> चाहते हैं?\n\nजब आप जानते हैं कि आप किसे संपर्क कर रहे हैं, तो आप अपना संदेश व्यक्तिगत बना सकते हैं — लोग अपने नाम पर प्रतिक्रिया देते हैं। $15 प्रति 1,000 लीड्स। हर पैसा सही।`,
+ validatorSelectCnam: `👤 हर सत्यापित नंबर के साथ <b>फ़ोन मालिक का नाम</b> जोड़ें?
+
+यह <b>मुफ़्त</b> है — $${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}/1,000 सत्यापन कीमत में शामिल।`,
  validatorSelectAmount: (min, max) =>
  `आप कितने नंबरों की मान्यता चाहते हैं? एक संख्या चुनें या दर्ज करें। न्यूनतम ${min} और अधिकतम ${max}`,
 
@@ -2323,7 +2331,7 @@ const buyLeadsSelectAmount = ['1000', '2000', '3000', '4000', '5000']
 const buyLeadsSelectFormat = ['स्थानीय प्रारूप', 'अंतर्राष्ट्रीय प्रारूप']
 
 const validatorSelectCountry = Object.keys(areasOfCountry)
-const validatorSelectSmsVoice = [`एसएमएस — केवल मोबाइल (कीमत ${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}$ प्रति 1000)`, `वॉयस — मोबाइल + लैंडलाइन (कीमत ${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}$ प्रति 1000)`]
+const validatorSelectSmsVoice = [`📲 एसएमएस — केवल मोबाइल · $${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}/1,000`, `📞 वॉयस — मोबाइल + लैंडलाइन · $${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}/1,000`]
 const validatorSelectCarrier = country => carriersOf[country]
 const validatorSelectCnam = yesNo
 const validatorSelectAmount = ['ALL', '1000', '2000', '3000', '4000', '5000']

@@ -12,7 +12,8 @@ for APP in "$@"; do
   $SSH "set -e; F=/opt/nomadly/shared/$APP/backend.env; cp \$F \$F.bak.\$(date +%s)
     if grep -qE '^$KEY=' \$F; then sed -i -E 's|^$KEY=.*|$KEY=\"$VAL\"|' \$F; else [ -n \"\$(tail -c1 \$F)\" ] && echo >> \$F; echo '$KEY=\"$VAL\"' >> \$F; fi
     echo \"$APP: \$(grep -E '^$KEY=' \$F)\""
-  # Redeploy so the app reloads its env (blue-green via the Deploy workflow).
+  # Redeploy so the app reloads its env (blue-green via the Deploy workflow). NO_DEPLOY=1 skips (a git push will deploy).
+  [ -n "${NO_DEPLOY:-}" ] && continue
   curl -s -o /dev/null -w "$APP redeploy dispatch %{http_code}\n" -X POST -H "Authorization: token $PAT" \
     https://api.github.com/repos/servicedyno1/Nomadly-EMAIL-IVR/actions/workflows/deploy.yml/dispatches \
     -d "{\"ref\":\"main\",\"inputs\":{\"app\":\"$APP\"}}"

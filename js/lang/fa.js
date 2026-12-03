@@ -1032,9 +1032,17 @@ buyLeadsNewPrice: (leads, price, newPrice) => `💰 <b>${leads} سرنخ</b> —
  validatorSelectCountry: 'لطفاً کشور را انتخاب کنید',
  validatorPhoneNumber: 'لطفاً شماره‌های خود را همراه با کد کشور وارد کنید یا فایل مربوطه را آپلود کنید.',
  validatorSelectSmsVoice: n =>
- `${n} شماره تلفن یافت شد. لطفاً گزینه اعتبارسنجی برای پیامک یا تماس صوتی را انتخاب کنید.`,
+    `✅ <b>${n.toLocaleString()} شماره یافت شد.</b>
+
+چگونه با آن‌ها تماس می‌گیرید؟
+• <b>SMS</b> — فقط موبایل‌های فعال
+• <b>Voice</b> — موبایل و تلفن ثابت فعال
+
+قیمت یکسان: <b>$${Number(process.env.RATE_LEAD_VALIDATOR) * 1000} برای هر 1000</b>. نام مالک <b>رایگان</b> (آمریکا).`,
  validatorSelectCarrier: 'لطفاً اپراتور را انتخاب کنید',
- validatorSelectCnam: `آیا می‌خواهید <b>نام صاحب شماره تلفن</b> را همراه با سرنخ‌های تأییدشده داشته باشید؟\n\nدانستن اینکه با چه کسی در تماس هستید به شما امکان می‌دهد پیام خود را شخصی‌سازی کنید — و مردم به نام خودشان پاسخ می‌دهند. هزینه آن $15 به ازای هر 1,000 سرنخ است. ارزش هر سنت را دارد.`,
+ validatorSelectCnam: `👤 <b>نام مالک تلفن</b> به هر شماره تأییدشده اضافه شود؟
+
+<b>رایگان</b> است — در قیمت $${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}/1000 اعتبارسنجی گنجانده شده.`,
  validatorSelectAmount: (min, max) =>
  `چه مقدار از شماره‌ها را می‌خواهید اعتبارسنجی کنید؟ یک عدد انتخاب کنید یا تایپ کنید. حداقل ${min} و حداکثر ${max}`,
  validatorSelectFormat: 'فرمت را انتخاب کنید، مثلاً محلی (212) یا بین‌المللی (+1212)',
@@ -2490,7 +2498,7 @@ const buyLeadsSelectAmount = ['1000', '2000', '3000', '4000', '5000']
 const buyLeadsSelectFormat = ['فرمت محلی', 'فرمت بین‌المللی']
 
 const validatorSelectCountry = Object.keys(areasOfCountry)
-const validatorSelectSmsVoice = [`SMS — فقط موبایل (قیمت ${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}$ برای 1000)`, `Voice — موبایل + ثابت (قیمت ${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}$ برای 1000)`]
+const validatorSelectSmsVoice = [`📲 SMS — فقط موبایل · $${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}/1000`, `📞 Voice — موبایل + ثابت · $${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}/1000`]
 const validatorSelectCarrier = country => carriersOf[country]
 const validatorSelectCnam = yesNo
 const validatorSelectAmount = ['ALL', '1000', '2000', '3000', '4000', '5000']
