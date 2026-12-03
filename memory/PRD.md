@@ -1014,3 +1014,10 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Voice validation enabled (no more "Coming Soon"): validatorSelectSmsVoice labels show real price from RATE_LEAD_VALIDATOR in all 5 languages ("SMS — mobiles only", "Voice — mobiles + landlines"); state.validateVoice → validatePhoneBulkFile(..., { voice }) → Alcazar keeps LANDLINE/VOIP too.
 - Bug fixed: validatePhoneBulkFile had a process-wide duplicate map — any number validated once was skipped in every later job until restart. Now per-job Set.
 - Tests: js/tests/test_validator_voice_option.js (6) + live SMS vs Voice comparison.
+
+## 2026-12-03 — Validation $40/1,000 (SMS or Voice), owner names free; direct GitHub push
+- Prod env (all 4 apps): RATE_LEAD_VALIDATOR=0.04, RATE_CNAM_VALIDATOR=0, BULK_ESIM_VALIDATE_RATE=0.015 (BulkSMS recipient check decoupled from lead validation price).
+- Bot validator UX (5 langs): "N numbers found — SMS keeps mobiles / Voice keeps mobiles+landlines, same $40/1,000, names free (USA)"; buttons "📲 SMS — mobiles only · $40/1,000" / "📞 Voice — mobiles + landlines · $40/1,000"; USA asks "Add owner name? FREE" (Yes/No, was forced on). Wallet/free/partial paths respect info.cnam.
+- CloudIVR web validation uses RATE_LEAD_VALIDATOR → $40/1,000 with names included.
+- Pushed directly to GitHub main with GITHUB_PAT_CLASSIC (merged 2 remote ops/sip commits first; commit only own files, skip yarn.lock/.emergent noise). Auto Deploy app-main + Sync → WhiteLabel + whitelabel deploys all succeeded 02:22–02:24 UTC; verified live releases contain the fixes.
+- How to push next time: git fetch gh main → merge if diverged → git push https://x:$PAT@github.com/servicedyno1/Nomadly-EMAIL-IVR.git HEAD:main.
