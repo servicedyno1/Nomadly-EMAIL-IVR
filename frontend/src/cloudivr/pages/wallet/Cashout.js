@@ -25,7 +25,7 @@ export function CashoutNote({ hold }) {
 function Item({ c }) {
   const [label, Icon, tone] = ST[c.status] || ST.pending;
   return (
-    <li className="flex flex-wrap items-start justify-between gap-2 py-2.5 border-t border-[var(--c-line,#e4e4e7)] text-sm" data-testid={`cashout-item-${c.id}`}>
+    <li className="flex flex-wrap items-start justify-between gap-2 py-2.5 border-t border-[var(--c-border)] text-sm" data-testid={`cashout-item-${c.id}`}>
       <div className="min-w-0">
         <div className="font-mono">{money(c.amountUsd)} <span className="text-xs text-[var(--c-muted)]">→ {money(c.netUsd)} in {c.coin}</span></div>
         <div className="text-xs text-[var(--c-muted)] break-all">{c.address}</div>
@@ -66,7 +66,7 @@ export function Cashout() {
       </div>
       <p className="text-xs text-[var(--c-muted)]">Only money paid to you through keypad payment links and gift card credit can be cashed out, in crypto. Minimum {money(data.minUsd)}, {data.feePct}% fee. The amount is set aside right away and taken from your wallet once we send it (usually within 1–2 business days).</p>
       {open ? (
-        <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm flex flex-wrap items-center justify-between gap-2" data-testid="cashout-open">
+        <div className="rounded-md border border-[#fbbf24]/40 bg-[#fbbf24]/5 p-3 text-sm flex flex-wrap items-center justify-between gap-2" data-testid="cashout-open">
           <span>{money(open.amountUsd)} in {open.coin} is waiting for review.</span>
           <button type="button" className="civr-btn civr-btn-ghost civr-btn-sm" onClick={() => cancel(open.id)} data-testid="cashout-cancel">Cancel request</button>
         </div>
@@ -86,7 +86,7 @@ export function Cashout() {
           {amt > 0 && !err && <p className="text-sm" data-testid="cashout-breakdown">You get <b>{money(amt - fee)}</b> in {pickedCoin} · fee {money(fee)} · {money(amt)} taken from your wallet</p>}
           {!confirm
             ? <button type="button" className="civr-btn civr-btn-primary w-full sm:w-auto" disabled={!ready} onClick={() => setConfirm(true)} data-testid="cashout-continue">Continue</button>
-            : <div className="rounded-md border border-[var(--c-line,#e4e4e7)] p-3 space-y-2 text-sm" data-testid="cashout-confirm">
+            : <div className="rounded-md border border-[var(--c-border)] p-3 space-y-2 text-sm" data-testid="cashout-confirm">
                 <p>Send <b>{money(amt - fee)}</b> in <b>{pickedCoin}</b> to <span className="font-mono break-all">{address.trim()}</span>? Check the address — crypto sent to a wrong address can't be recovered.</p>
                 <div className="flex flex-col sm:flex-row gap-2">
                   <button type="button" className="civr-btn civr-btn-primary" disabled={busy} onClick={send} data-testid="cashout-submit">{busy ? 'Sending…' : 'Request cash-out'}</button>

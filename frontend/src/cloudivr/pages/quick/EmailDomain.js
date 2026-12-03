@@ -28,7 +28,7 @@ export function EmailDomain({ prefix }) {
     const ok = d.sending.status === 'verified';
     return (
       <div className="text-xs space-y-0.5">
-        {note && <p className="font-medium text-emerald-700" data-testid={`${prefix}-domain-msg`}>{note}</p>}
+        {note && <p className="font-medium text-emerald-500" data-testid={`${prefix}-domain-msg`}>{note}</p>}
         <p className="flex items-center gap-1.5" data-testid={`${prefix}-email-domain-status`}>
           {ok ? <CheckCircle2 size={13} className="text-emerald-600" /> : <Clock size={13} className="text-amber-600" />}
           Emails go from <b>{d.sending.from}</b>{ok ? '' : ' — checking the domain, this can take up to an hour.'}
@@ -61,7 +61,7 @@ function ConfirmBuy({ r, prefix, busy, onConfirm, onCancel }) {
   const bal = w.data?.balance;
   const short = typeof bal === 'number' && bal < r.price;
   return (
-    <div className="rounded-md border border-[var(--c-line,#e4e4e7)] bg-white p-2 space-y-1.5" data-testid={`${prefix}-domain-confirm`}>
+    <div className="rounded-md border border-[var(--c-border)] bg-[var(--c-card)] p-2 space-y-1.5" data-testid={`${prefix}-domain-confirm`}>
       <p>Buy <b>{r.domain}</b> for 1 year?</p>
       <div className="flex flex-wrap gap-x-4 gap-y-0.5">
         <span>Price: <b data-testid={`${prefix}-domain-confirm-price`}>{money(r.price)}</b></span>
@@ -100,7 +100,7 @@ function DomainShop({ prefix, onDone }) {
     setBusy('');
   };
   return (
-    <div className="text-xs rounded-md border border-amber-300 bg-amber-50 p-2 space-y-2" data-testid={`${prefix}-email-domain-none`}>
+    <div className="text-xs rounded-md border border-[#fbbf24]/40 bg-[#fbbf24]/5 p-2 space-y-2" data-testid={`${prefix}-email-domain-none`}>
       <p>To email people, emails must come from your own domain. Get one here, paid from your wallet, and we set it up for email for you.</p>
       <div className="flex gap-1.5">
         <input className="civr-input !py-1" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); find(); } }} placeholder="mybusiness" aria-label="Domain name" data-testid={`${prefix}-domain-search-input`} />

@@ -21,7 +21,7 @@ function Row({ p }) {
   const [label, Icon, tone] = STATUS[p.status] || STATUS.open;
   const rc = p.receipt && RECEIPT[p.receipt];
   return (
-    <tr className="border-t border-[var(--c-line,#e4e4e7)]" data-testid={`keypad-payment-${p.ref}`}>
+    <tr className="border-t border-[var(--c-border)]" data-testid={`keypad-payment-${p.ref}`}>
       <td className="py-2.5 pr-3 whitespace-nowrap text-sm">{when(p.paidAt || p.createdAt)}</td>
       <td className="py-2.5 pr-3 text-sm"><div className="font-medium">{p.payer || p.phone || 'Caller'}</div>{p.campaignName && <div className="text-xs text-[var(--c-muted)]">{p.campaignName}</div>}</td>
       <td className="py-2.5 pr-3 text-sm">{p.description || '—'}</td>

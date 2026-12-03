@@ -16,6 +16,7 @@ import { Coin, CoinIcon, CoinSelect, PayWindow } from '../Pickers';
 import { MollieForm, MollieWaiting, useMollie, useMollieStatus, fmtCur, mollieMethodNames } from '../MolliePay';
 import { HeldNote } from '../compliance/CardCheck';
 import { CashoutNote } from './wallet/Cashout';
+import { GiftCardPromo } from './wallet/GiftCard';
 
 const copy = (v) => navigator.clipboard?.writeText(v).then(() => toast.success('Copied'));
 const PRESETS = [25, 50, 100, 250];
@@ -218,6 +219,7 @@ export default function Wallet() {
         <div className="lg:col-span-2"><TopUp coins={data.coins} min={data.minTopup} initial={need ? Math.max(data.minTopup, Math.ceil(need)) : Number(params.get('amount')) || 50} onCreated={(d) => { setDep(d); reload(); }} /></div>
       </div>
       {dep && <div className="mt-4" ref={(el) => el && el.dataset.seen !== String(dep.address || dep.id) && (el.dataset.seen = String(dep.address || dep.id)) && el.scrollIntoView({ behavior: 'smooth', block: 'center' })}><DepositCard dep={dep} /></div>}
+      <div className="mt-6"><GiftCardPromo /></div>
       <div id="renewals"><Renewals /></div>
       <div id="invoices"><Invoices /></div>
       <Tables data={data} />

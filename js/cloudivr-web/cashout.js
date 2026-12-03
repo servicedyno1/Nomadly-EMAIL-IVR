@@ -7,7 +7,7 @@ const { walletOps, round2 } = require('./wallet')
 const { logTransaction } = require('../transaction-id.js')
 
 const MIN_USD = 50
-const FEE_PCT = 15
+const FEE_PCT = 20
 const net = (usd) => round2(usd * (1 - FEE_PCT / 100))
 // Address shape per coin, so a payout can't go to an address of another chain.
 const ADDR = [

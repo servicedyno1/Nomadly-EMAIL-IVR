@@ -4,7 +4,7 @@ import { cp } from './paths';
 // Six areas. Group → [id, label, items]; item → [path, label, Icon, testid, subtitle?].
 // Paths are unchanged so every bookmark and emailed link still works. '#phone' opens the browser phone.
 export const NAV = [
-  ['home', '', [['', 'Home', Home, 'nav-dashboard'], ['messages', 'Messages', MessagesSquare, 'nav-messages']]],
+  ['home', '', [['', 'Home', Home, 'nav-dashboard'], ['messages', 'Messages', MessagesSquare, 'nav-messages'], ['gift-card', 'Gift card to wallet', Gift, 'nav-gift-card']]],
   ['numbers', 'Numbers', [['numbers', 'My numbers', Hash, 'nav-numbers'], ['buy', 'Get a number', PlusCircle, 'nav-buy'], ['esim', 'eSIM', Smartphone, 'nav-esim'], ['fax', 'Fax', Printer, 'nav-fax']]],
   ['calls', 'Calls & campaigns', [['quick-call', 'Make a call', PhoneOutgoing, 'nav-calls'], ['campaigns', 'Campaigns', Megaphone, 'nav-campaigns'], ['bulk-sms', 'Bulk SMS', MessageSquareText, 'nav-bulk-sms'], ['contacts', 'Contacts & audio', Contact, 'nav-contacts'], ['#phone', 'Browser phone', Headphones, 'nav-browser-phone']]],
   ['ai', 'AI', [['receptionist', 'AI receptionist', BotMessageSquare, 'nav-ai']]],
