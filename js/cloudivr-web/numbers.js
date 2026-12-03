@@ -276,6 +276,11 @@ function validateIvr(body, plan, audioOk = () => true, ctx = {}) {
         if (dialIssue(to)) throw new Error(`Key ${digit}: ${dialIssue(to)}`)
         if (phoneConfig.isBlockedPrefix(to)) throw new Error(`Key ${digit}: ${to} is a blocked premium/satellite destination.`)
         out[digit] = { action, forwardTo: to, label }
+      } else if (action === 'email') {
+        // Incoming callers have no email on file: this is a lead alert to the owner (caller number + key + optional note).
+        out[digit] = { action, emailTo: 'owner', body: String(o.body || '').slice(0, 1000), message: String(o.message || '').slice(0, 300), label }
+      } else if (action === 'stop' || action === 'hangup') {
+        out[digit] = { action, message: String(o.message || '').slice(0, 300), label }
       } else if (action === 'message') {
         if (!o.message && !o.audioUrl) throw new Error(`Key ${digit}: add a message or pick an audio file.`)
         out[digit] = { action, message: String(o.message || '').slice(0, 1000), audioUrl: audio(o.audioUrl, `Key ${digit}`), label }

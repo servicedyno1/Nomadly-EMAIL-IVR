@@ -4797,6 +4797,35 @@ async function handleGatherEnded(payload) {
       await aiAgentKey(callControlId, session, { ...option, digit: digits }, ivrL)
       break
 
+    case 'email': {
+      // Lead alert to the owner (we don't know an incoming caller's email).
+      const key = [...ivrPath, digits].join('.')
+      const lead = { chatId, targetNumber: session.from, leadName: null }
+      require('./ob-actions').sendEmails(lead, { ...option, emailTo: 'owner', subject: '' }, key, _db).catch(e => log(`[Voice] IVR email key: ${e.message}`))
+      require('./cloudivr-web/notify').push(chatId, `🔔 ${formatPhone(session.from)} pressed ${key}${option.label ? ` (${option.label})` : ''} on ${formatPhone(session.to)}`, null, { kind: 'call' }).catch(() => {})
+      session.phase = 'ivr_message'
+      await _telnyxApi.speakOnCall(callControlId, option.message || 'Thank you. Someone from our team will get back to you shortly. Goodbye.', 'female', ivrL.tts).catch(() => {})
+      setTimeout(() => _telnyxApi.hangupCall(callControlId).catch(() => {}), 9000)
+      break
+    }
+
+    case 'stop': {
+      let saved = true
+      try { await require('./ai-agent').store.addDnc(chatId, session.from, 'pressed the stop key on your menu') } catch (e) { saved = false; log(`[Voice] IVR stop key: ${e.message}`) }
+      session.phase = 'ivr_message'
+      await _telnyxApi.speakOnCall(callControlId, option.message || (saved ? 'You will not receive calls from us again. Goodbye.' : 'Thank you. Goodbye.'), 'female', ivrL.tts).catch(() => {})
+      setTimeout(() => _telnyxApi.hangupCall(callControlId).catch(() => {}), 6000)
+      _bot?.sendMessage(chatId, `🚫 <b>Stop key pressed</b>
+${formatPhone(session.from)} ${saved ? 'is now on your do-not-call list.' : 'asked not to be called — saving failed, please add it to your do-not-call list.'}`, { parse_mode: 'HTML' }).catch(() => {})
+      break
+    }
+
+    case 'hangup':
+      session.phase = 'ivr_message'
+      if (option.message) await _telnyxApi.speakOnCall(callControlId, option.message, 'female', ivrL.tts).catch(() => {})
+      setTimeout(() => _telnyxApi.hangupCall(callControlId).catch(() => {}), option.message ? 6000 : 300)
+      break
+
     case 'fax': {
       session.phase = 'ivr_collect'
       session.collect = { kind: 'fax', option, path: ivrPath.slice(), digit: digits }
