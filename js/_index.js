@@ -12796,7 +12796,7 @@ Enter new value:`), bc)
       send(chatId, t.validatorBulkNumbersStart, trans('o'))
       const phones = info?.phones?.slice(0, info?.amount)
       const leadsAmount = info?.amount
-      const res = await validatePhoneBulkFile(info?.carrier, phones, cc, cnam, bot, chatId)
+      const res = await validatePhoneBulkFile(info?.carrier, phones, cc, cnam, bot, chatId, { voice: !!info?.validateVoice })
       offerBulkSms(chatId, res, cc)
       if (!res) return send(chatId, t.validatorError)
 
@@ -15309,7 +15309,7 @@ All verified numbers generated during sourcing.`))
       walletNote(chatId, -priceUsd, 'lead_check_charge', 'Lead validation (charged before validation)')
       log(`[Validator] Wallet pre-charged $${priceUsd} for ${chatId} before validation`)
 
-      const res = await validatePhoneBulkFile(info?.carrier, phones, cc, cnam, bot, chatId)
+      const res = await validatePhoneBulkFile(info?.carrier, phones, cc, cnam, bot, chatId, { voice: !!info?.validateVoice })
       offerBulkSms(chatId, res, cc)
       if (!res) {
         console.log(`[LeadValidation] FAILED - ChatId: ${chatId}, Amount: ${leadsAmount}, Country: ${country}, Carrier: ${info?.carrier}, Refunding: $${priceUsd}`)
@@ -36819,9 +36819,10 @@ Select a category:`), k.of(catBtns))
   if (action === a.validatorSelectSmsVoice) {
     if (isBackPress(message)) return goto.validatorPhoneNumber()
     const validatorSelectSmsVoice = trans('validatorSelectSmsVoice')
-    if (validatorSelectSmsVoice[1] === message) return send(chatId, t.comingSoon)
     if (!validatorSelectSmsVoice.includes(message)) return send(chatId, t.what)
     saveInfo('smsVoice', message)
+    // Voice validation keeps landlines too (SMS keeps mobiles only)
+    await saveInfo('validateVoice', validatorSelectSmsVoice[1] === message)
     return goto.validatorSelectCarrier() //////
   }
 
@@ -41637,7 +41638,7 @@ const bankApis = {
       if (isValidator) {
         sendMessage(chatId, translation('t.validatorBulkNumbersStart', lang))
         const phones = info?.phones?.slice(0, ld.amount)
-        const result = await validatePhoneBulkFile(ld.carrier, phones, cc, cnam, bot, chatId)
+        const result = await validatePhoneBulkFile(ld.carrier, phones, cc, cnam, bot, chatId, { voice: !!info?.validateVoice })
         offerBulkSms(chatId, result, cc)
         if (!result) return sendMessage(chatId, translation('t.validatorError', lang)) || res.send(html())
         sendMessage(chatId, translation('t.validatorSuccess', lang, ld.amount, result.length))
@@ -42690,7 +42691,7 @@ app.get('/crypto-pay-leads', auth, async (req, res) => {
     if (isValidator) {
       sendMessage(chatId, translation('t.validatorBulkNumbersStart', lang))
       const phones = info?.phones?.slice(0, ld.amount)
-      const result = await validatePhoneBulkFile(ld.carrier, phones, cc, cnam, bot, chatId)
+      const result = await validatePhoneBulkFile(ld.carrier, phones, cc, cnam, bot, chatId, { voice: !!info?.validateVoice })
       offerBulkSms(chatId, result, cc)
       if (!result) return sendMessage(chatId, translation('t.validatorError', lang)) || res.send(html())
       sendMessage(chatId, translation('t.validatorSuccess', lang, ld.amount, result.length))
@@ -48062,7 +48063,7 @@ app.post('/dynopay/crypto-pay-leads', authDyno, async (req, res) => {
     if (isValidator) {
       sendMessage(chatId, translation('t.validatorBulkNumbersStart', lang))
       const phones = info?.phones?.slice(0, ld.amount)
-      const result = await validatePhoneBulkFile(ld.carrier, phones, cc, cnam, bot, chatId)
+      const result = await validatePhoneBulkFile(ld.carrier, phones, cc, cnam, bot, chatId, { voice: !!info?.validateVoice })
       offerBulkSms(chatId, result, cc)
       if (!result) return sendMessage(chatId, translation('t.validatorError', lang)) || res.send(html())
       sendMessage(chatId, translation('t.validatorSuccess', lang, ld.amount, result.length))

@@ -2323,7 +2323,7 @@ const buyLeadsSelectAmount = ['1000', '2000', '3000', '4000', '5000']
 const buyLeadsSelectFormat = ['स्थानीय प्रारूप', 'अंतर्राष्ट्रीय प्रारूप']
 
 const validatorSelectCountry = Object.keys(areasOfCountry)
-const validatorSelectSmsVoice = ['एसएमएस (कीमत 20$ प्रति 1000)', 'वॉयस (कीमत 0$ प्रति 1000)']
+const validatorSelectSmsVoice = [`एसएमएस — केवल मोबाइल (कीमत ${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}$ प्रति 1000)`, `वॉयस — मोबाइल + लैंडलाइन (कीमत ${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}$ प्रति 1000)`]
 const validatorSelectCarrier = country => carriersOf[country]
 const validatorSelectCnam = yesNo
 const validatorSelectAmount = ['ALL', '1000', '2000', '3000', '4000', '5000']

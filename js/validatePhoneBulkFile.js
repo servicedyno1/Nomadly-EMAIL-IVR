@@ -17,11 +17,11 @@ const phoneGenTimeout = 10 * 60 * 60 * 1000 // 2 hour // 1 hr = 2000 hits almost
 const phoneGenStopAtNoXHits = 250 // 250 Hits with 0 phone number found then break the loop
 
 // core
-const duplicate = {}
 const areaCodeCount = {}
 let first = 0
 
-const validateNumberFile = async (phone, carrier, countryCode, cnam) => {
+// seen: per-job duplicate filter (was process-wide, so re-validated numbers were silently dropped)
+const validateNumberFile = async (phone, carrier, countryCode, cnam, voice, seen) => {
   const validatePhone = countryCode === '1' ? validatePhoneAlcazar : validatePhoneNpl
 
   if (first < parallelApiCalls) {
@@ -29,8 +29,8 @@ const validateNumberFile = async (phone, carrier, countryCode, cnam) => {
     first++
   }
 
-  if (duplicate[phone]) return log(`Duplicate ${phone}`)
-  duplicate[phone] = true
+  if (seen.has(phone)) return log(`Duplicate ${phone}`)
+  seen.add(phone)
 
   // neutrino for countries not US
   if (countryCode !== '1') {
@@ -38,7 +38,7 @@ const validateNumberFile = async (phone, carrier, countryCode, cnam) => {
     if (!res0) return res0
   }
 
-  const res1 = await validatePhone(carrier, phone)
+  const res1 = await validatePhone(carrier, phone, { voice })
 
   const areaCode = phone.slice(countryCode.length, countryCode.length + areaCodeLength[countryCode])
   const fullAc = '+' + countryCode + areaCode + ' ' + carrier
@@ -67,7 +67,8 @@ const areaCodeLength = {
   61: 1,
 }
 
-const validatePhoneBulkFile = async (carrier, phones, countryCode, cnam, bot, chatId) => {
+const validatePhoneBulkFile = async (carrier, phones, countryCode, cnam, bot, chatId, { voice = false } = {}) => {
+  const seen = new Set()
   log({ phones: phones.length, countryCode, cnam }, '\n')
 
   let i = 0
@@ -79,7 +80,7 @@ const validatePhoneBulkFile = async (carrier, phones, countryCode, cnam, bot, ch
   let promiseArr = [sleep(waitAfterParallelApiCalls)]
 
   for (i = 0; i < phones.length; i++) {
-    promiseArr.push(validateNumberFile(phones[i], carrier, countryCode, cnam))
+    promiseArr.push(validateNumberFile(phones[i], carrier, countryCode, cnam, voice, seen))
 
     if ((i !== 0 && i % parallelApiCalls === 0) || i === phones.length - 1) {
       const r = (await Promise.all(promiseArr)).filter(r => r)

@@ -2315,7 +2315,7 @@ const buyLeadsSelectAmount = ['1000', '2000', '3000', '4000', '5000']
 const buyLeadsSelectFormat = ['本地格式', '国际格式']
 
 const validatorSelectCountry = Object.keys(areasOfCountry)
-const validatorSelectSmsVoice = ['短信 (价格为 20$/1000)', '语音 (价格为 0$/1000)']
+const validatorSelectSmsVoice = [`短信 — 仅手机 (价格为 ${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}$/1000)`, `语音 — 手机 + 座机 (价格为 ${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}$/1000)`]
 const validatorSelectCarrier = country => carriersOf[country]
 const validatorSelectCnam = yesNo
 const validatorSelectAmount = ['ALL', '1000', '2000', '3000', '4000', '5000']
