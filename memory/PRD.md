@@ -1040,3 +1040,8 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 ## 2026-12 — BulkSMS ads stopped while BulkSMS is off
 - When BulkSMS is switched off (/bulkoff): no BulkSMS bot promos, Hostbay channel ads skip BulkSMS, no review or campaign channel posts. They come back automatically after /bulkon.
 - Promo tests now load the real config; CloudIVR web ad copy shortened (EN/FR/HI) to fit the 380-character limit. Promo pipeline 58/58.
+
+## 2026-12-03 — Voicemail beep + delivery fix (Infobip numbers)
+- Beep played during the custom greeting: the stopped ringback sent a late PLAY_FINISHED that was read as the greeting ending. infobip/index.js now counts plays, so only the newest clip ending counts.
+- Voicemails and call recordings failed to reach Telegram ("failed to get HTTP URL content", WAV link): they are now downloaded and uploaded (sendRecordingAudio in voice-service.js).
+- Live on all 4 bots (3014cc9 / WL 5c62571). Not yet confirmed on a real call.
