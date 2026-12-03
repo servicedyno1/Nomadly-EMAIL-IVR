@@ -1019,8 +1019,8 @@ Service delivered.`,
  buyLeadsSelectCarrier: 'Please select carrier',
  buyLeadsSelectCnam: `Want the <b>phone owner's name</b> with each lead? It's included in the price.`,
  buyLeadsSelectAmount: (min, max) =>
- `How many leads do you want? Select or type a number.\nMinimum: ${min} | Maximum: ${max}\n\n💡 Bigger batches = better coverage. Go big.`,
- buyLeadsSelectFormat: 'Choose format i.e Local (212) or International (+1212)',
+    `How many leads do you want? Tap or type a number (${min.toLocaleString()}–${max.toLocaleString()}).\n\n💵 <b>$${(Number(process.env.RATE_LEAD) * 1000).toLocaleString()} per 1,000</b> — 1,000 = $${(Number(process.env.RATE_LEAD) * 1000).toLocaleString()} · 5,000 = $${(Number(process.env.RATE_LEAD) * 5000).toLocaleString()}\n✅ Only active, verified numbers are delivered.`,
+ buyLeadsSelectFormat: `📄 How should numbers look in your file?\n• <b>Local</b> — 2125550123\n• <b>International</b> — +12125550123`,
  buyLeadsSuccess: n => `🎉 <b>Done!</b> Your ${n} leads are ready.\n\nYou're getting two files:\n📄 <b>File 1</b> — All phone numbers\n📄 <b>File 2</b> — Numbers matched with the <b>phone owner's name</b>\n\nPro tip: Use names to personalize your outreach. People are 2-3x more likely to respond when addressed by name.`,
 
  buyLeadsNewPrice: (leads, price, newPrice) => `💰 <b>${leads} leads</b> — now just <b>$${view(newPrice)}</b> <s>($${price})</s>\nIncludes phone owner names. Don't miss this deal.`,
@@ -1044,10 +1044,10 @@ Same price either way: <b>$${Number(process.env.RATE_LEAD_VALIDATOR) * 1000} per
 
 It's <b>FREE</b> — included in your $${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}/1,000 validation price. Names help you personalize messages and calls.`,
  validatorSelectAmount: (min, max) =>
- `How much from the numbers you want to validate? Select or type a number. Minimum is ${min} and Maximum is ${max}`,
- validatorSelectFormat: 'Choose format i.e Local (212) or International (+1212)',
+    `How many of your numbers should we check? Tap or type a number (${min.toLocaleString()}–${max.toLocaleString()}), or tap ALL.\n\n💵 <b>$${(Number(process.env.RATE_LEAD_VALIDATOR) * 1000).toLocaleString()} per 1,000</b> — names included free.`,
+ validatorSelectFormat: `📄 How should numbers look in your file?\n• <b>Local</b> — 2125550123\n• <b>International</b> — +12125550123`,
 
- validatorSuccess: (n, m) => `${n} leads are validated. ${m} valid phone numbers found.`,
+ validatorSuccess: (n, m) => `✅ <b>Validation done.</b> Checked ${Number(n).toLocaleString()} numbers — <b>${Number(m).toLocaleString()} are active</b> and in your file below. Inactive or wrong-type numbers were removed.`,
  validatorProgress: (i, total) => `${((i * 100) / total).toFixed()}% leads validate. Please wait.`,
  validatorProgressFull: (i, total) => `${((i * 100) / total).toFixed()}% leads validate.`,
 
@@ -1055,7 +1055,7 @@ It's <b>FREE</b> — included in your $${Number(process.env.RATE_LEAD_VALIDATOR)
  validatorErrorFileData: `Invalid country phone # found. Please upload phone number for selected country`,
  validatorErrorNoPhonesFound: `No phone numbers found. Try again.`,
 
- validatorBulkNumbersStart: 'Leads validation has started and will complete soon.',
+ validatorBulkNumbersStart: `⏳ <b>Validation started.</b> Your file arrives here automatically when it's done (about 5–10 minutes per 1,000 numbers). You can keep using the bot meanwhile.`,
 
  // url re-director
  redSelectUrl: 'Kindly share the URL that you would like shortened and analyzed. e.g https://cnn.com',
@@ -1120,7 +1120,7 @@ It's <b>FREE</b> — included in your $${Number(process.env.RATE_LEAD_VALIDATOR)
  maxDnsRecord: 'Maximum 4 NS records reached. Please update or delete an existing record.',
  errorSavingDns: error => `Error: ${error}. Please try again.`,
  fileError: 'Error occurred while processing the file.',
- ammountIncorrect: 'Amount incorrect',
+ ammountIncorrect: `Please type a number only, e.g. 1000.`,
  subscriptionExpire: (subscribedPlan, timeEnd) => `Your ${subscribedPlan} subscription is expired on ${timeEnd}`,
  plansSubscripedtill: (subscribedPlan, timeEnd) =>
  `You are currently subscribed to the ${subscribedPlan} plan. Your plan is valid till ${timeEnd}`,
@@ -2269,7 +2269,7 @@ host_4: (safeHtml) => `${safeHtml}`,
 
  // === Leads ===
  ld_1: (toFixed) => `💵 $${toFixed} — `,
- ld_2: '🎯 Select your target institution.\\nReal, verified leads with phone owner names — matched by carrier from high-value metro areas:',
+ ld_2: '🎯 Select your target institution.\nReal, verified leads with phone owner names — matched by carrier from high-value metro areas:',
  ld_3: '📝 <b>Request Custom Leads</b>\\n\\nTell us the institution or company you want targeted leads for.\\nWe source real, verified numbers with the phone owner\\\'s name — from any metro area you need:',
 
  // === DNS ===

@@ -861,9 +861,9 @@ ${CHAT_BOT_NAME}`,
  buyLeadsSelectCarrier: `Veuillez sélectionner un opérateur`,
  buyLeadsSelectCnam: `Voulez-vous le <b>nom du propriétaire du téléphone</b> avec chaque lead ? C'est inclus dans le prix.`,
  buyLeadsSelectAmount: (min, max) =>
- `Combien de leads souhaitez-vous acheter ? Sélectionnez ou saisissez un nombre. Le minimum est de ${min} et le maximum est de ${max}`,
+    `Combien de leads voulez-vous ? Touchez ou tapez un nombre (${min.toLocaleString()}–${max.toLocaleString()}).\n\n💵 <b>$${(Number(process.env.RATE_LEAD) * 1000).toLocaleString()} pour 1 000</b> — 1 000 = $${(Number(process.env.RATE_LEAD) * 1000).toLocaleString()} · 5 000 = $${(Number(process.env.RATE_LEAD) * 5000).toLocaleString()}\n✅ Seuls des numéros actifs et vérifiés sont livrés.`,
 
- buyLeadsSelectFormat: `Choisissez le format, par exemple Local (212) ou International (+1212)`,
+ buyLeadsSelectFormat: `📄 Format des numéros dans votre fichier ?\n• <b>Local</b> — 2125550123\n• <b>International</b> — +12125550123`,
 
  buyLeadsSuccess: n => `🎉 <b>Terminé !</b> Vos ${n} leads sont prêts.\n\nVous recevez deux fichiers :\n📄 <b>Fichier 1</b> — Tous les numéros de téléphone\n📄 <b>Fichier 2</b> — Numéros avec le <b>nom du propriétaire</b>\n\nAstuce : Utilisez les noms pour personnaliser votre approche. Les gens répondent 2 à 3 fois plus quand on les appelle par leur nom.`,
 
@@ -888,11 +888,11 @@ Même prix : <b>$${Number(process.env.RATE_LEAD_VALIDATOR) * 1000} pour 1 000</b
 
 C'est <b>GRATUIT</b> — inclus dans le prix de validation de $${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}/1 000.`,
  validatorSelectAmount: (min, max) =>
- `Combien de numéros souhaitez-vous valider ? Sélectionnez ou saisissez un nombre. Le minimum est de ${min} et le maximum est de ${max}`,
+    `Combien de vos numéros vérifier ? Touchez ou tapez un nombre (${min.toLocaleString()}–${max.toLocaleString()}), ou ALL.\n\n💵 <b>$${(Number(process.env.RATE_LEAD_VALIDATOR) * 1000).toLocaleString()} pour 1 000</b> — noms inclus gratuitement.`,
 
- validatorSelectFormat: `Choisissez le format, par exemple Local (212) ou International (+1212)`,
+ validatorSelectFormat: `📄 Format des numéros dans votre fichier ?\n• <b>Local</b> — 2125550123\n• <b>International</b> — +12125550123`,
 
- validatorSuccess: (n, m) => `${n} leads sont validés. ${m} numéros de téléphone valides trouvés.`,
+ validatorSuccess: (n, m) => `✅ <b>Validation terminée.</b> ${Number(n).toLocaleString()} numéros vérifiés — <b>${Number(m).toLocaleString()} actifs</b> dans votre fichier ci-dessous. Les numéros inactifs ou du mauvais type ont été retirés.`,
  validatorProgress: (i, total) => `${((i * 100) / total).toFixed()}% de leads validés. Veuillez patienter.`,
  validatorProgressFull: (i, total) => `${((i * 100) / total).toFixed()}% de leads validés.`,
 
@@ -900,7 +900,7 @@ C'est <b>GRATUIT</b> — inclus dans le prix de validation de $${Number(process.
  validatorErrorFileData: `Numéro de téléphone de pays invalide trouvé. Veuillez télécharger le numéro de téléphone pour le pays sélectionné`,
  validatorErrorNoPhonesFound: `Aucun numéro de téléphone trouvé. Réessayez.`,
 
- validatorBulkNumbersStart: `La validation des leads a commencé et sera bientôt terminée.`,
+ validatorBulkNumbersStart: `⏳ <b>Validation lancée.</b> Votre fichier arrivera ici automatiquement (environ 5–10 minutes pour 1 000 numéros). Vous pouvez continuer à utiliser le bot.`,
 
  // url re-director
  redSelectUrl: `Veuillez partager l'URL que vous souhaitez raccourcir et analyser. ex : https://cnn.com`,
@@ -968,7 +968,7 @@ C'est <b>GRATUIT</b> — inclus dans le prix de validation de $${Number(process.
  errorSavingDns: error =>
  `Erreur lors de la sauvegarde de l'enregistrement DNS, ${error}, Veuillez fournir à nouveau la valeur`,
  fileError: `Erreur lors du traitement du fichier.`,
- ammountIncorrect: `Montant incorrect`,
+ ammountIncorrect: `Veuillez taper uniquement un nombre, ex. 1000.`,
  subscriptionExpire: (subscribedPlan, timeEnd) => `Votre abonnement ${subscribedPlan} est expiré le ${timeEnd}`,
  plansSubscripedtill: (subscribedPlan, timeEnd) =>
  `Vous êtes actuellement abonné au plan ${subscribedPlan}. Votre plan est valide jusqu'au ${timeEnd}`,

@@ -852,9 +852,9 @@ ${CHAT_BOT_NAME}`,
  buyLeadsSelectCarrier: `कृपया ऑपरेटर का चयन करें`,
  buyLeadsSelectCnam: `क्या आप हर लीड के साथ <b>फोन मालिक का नाम</b> चाहते हैं? यह कीमत में शामिल है।`,
  buyLeadsSelectAmount: (min, max) =>
- `आप कितनी लीड्स खरीदना चाहते हैं? एक संख्या चुनें या दर्ज करें। न्यूनतम ${min} और अधिकतम ${max}।`,
+    `आपको कितनी लीड्स चाहिए? टैप करें या संख्या लिखें (${min.toLocaleString()}–${max.toLocaleString()})।\n\n💵 <b>$${(Number(process.env.RATE_LEAD) * 1000).toLocaleString()} प्रति 1,000</b> — 1,000 = $${(Number(process.env.RATE_LEAD) * 1000).toLocaleString()} · 5,000 = $${(Number(process.env.RATE_LEAD) * 5000).toLocaleString()}\n✅ केवल सक्रिय, सत्यापित नंबर दिए जाते हैं।`,
 
- buyLeadsSelectFormat: `फॉर्मेट चुनें, जैसे लोकल (212) या इंटरनेशनल (+1212)`,
+ buyLeadsSelectFormat: `📄 फ़ाइल में नंबर कैसे दिखें?\n• <b>लोकल</b> — 2125550123\n• <b>इंटरनेशनल</b> — +12125550123`,
 
  buyLeadsSuccess: n => `🎉 <b>हो गया!</b> आपकी ${n} लीड्स तैयार हैं।\n\nआपको दो फाइलें मिलेंगी:\n📄 <b>फाइल 1</b> — सभी फोन नंबर\n📄 <b>फाइल 2</b> — <b>फोन मालिक के नाम</b> के साथ मैच किए गए नंबर\n\nसुझाव: नामों का उपयोग करके अपनी पहुंच को व्यक्तिगत बनाएं। नाम से संबोधित होने पर लोग 2-3 गुना अधिक जवाब देते हैं।`,
 
@@ -878,11 +878,11 @@ ${CHAT_BOT_NAME}`,
 
 यह <b>मुफ़्त</b> है — $${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}/1,000 सत्यापन कीमत में शामिल।`,
  validatorSelectAmount: (min, max) =>
- `आप कितने नंबरों की मान्यता चाहते हैं? एक संख्या चुनें या दर्ज करें। न्यूनतम ${min} और अधिकतम ${max}`,
+    `आपके कितने नंबर जाँचें? टैप करें या संख्या लिखें (${min.toLocaleString()}–${max.toLocaleString()}), या ALL।\n\n💵 <b>$${(Number(process.env.RATE_LEAD_VALIDATOR) * 1000).toLocaleString()} प्रति 1,000</b> — नाम मुफ़्त शामिल।`,
 
- validatorSelectFormat: `फॉर्मेट चुनें, जैसे लोकल (212) या इंटरनेशनल (+1212)`,
+ validatorSelectFormat: `📄 फ़ाइल में नंबर कैसे दिखें?\n• <b>लोकल</b> — 2125550123\n• <b>इंटरनेशनल</b> — +12125550123`,
 
- validatorSuccess: (n, m) => `${n} लीड्स की मान्यता हुई। ${m} मान्य फ़ोन नंबर पाए गए हैं।`,
+ validatorSuccess: (n, m) => `✅ <b>सत्यापन पूरा।</b> ${Number(n).toLocaleString()} नंबर जाँचे — <b>${Number(m).toLocaleString()} सक्रिय</b> हैं, नीचे फ़ाइल में। निष्क्रिय या गलत प्रकार के नंबर हटा दिए गए।`,
  validatorProgress: (i, total) =>
  `${((i * 100) / total).toFixed()}% लीड्स मान्य किए जा रहे हैं। कृपया प्रतीक्षा करें.`,
  validatorProgressFull: (i, total) => `${((i * 100) / total).toFixed()}% लीड्स मान्य किए जा रहे हैं।`,
@@ -891,7 +891,7 @@ ${CHAT_BOT_NAME}`,
  validatorErrorFileData: `अवैध देश फ़ोन नंबर पाया गया। कृपया चयनित देश के लिए फ़ोन नंबर अपलोड करें।`,
  validatorErrorNoPhonesFound: `कोई फ़ोन नंबर नहीं मिला। पुनः प्रयास करें।`,
 
- validatorBulkNumbersStart: `लीड्स मान्यता की शुरुआत हो गई है और जल्द ही समाप्त होगी।`,
+ validatorBulkNumbersStart: `⏳ <b>सत्यापन शुरू।</b> पूरा होने पर फ़ाइल यहीं अपने आप आएगी (हर 1,000 नंबर पर लगभग 5–10 मिनट)। तब तक आप बॉट इस्तेमाल कर सकते हैं।`,
 
  // url re-director
  redSelectUrl: `कृपया वह यूआरएल साझा करें जिसे आप संक्षिप्त और विश्लेषित करना चाहते हैं। उदाहरण के लिए https://cnn.com`,
@@ -952,7 +952,7 @@ ${CHAT_BOT_NAME}`,
  maxDnsRecord: `अधिकतम 4 NS रिकॉर्ड जोड़े जा सकते हैं, आप पहले के NS रिकॉर्ड को अपडेट या हटा सकते हैं`,
  errorSavingDns: error => `डीएनएस रिकॉर्ड को बचाने में त्रुटि, ${error}, कृपया फिर से मूल्य प्रदान करें`,
  fileError: `फाइल प्रोसेसिंग के दौरान त्रुटि हुई।`,
- ammountIncorrect: `राशि गलत है`,
+ ammountIncorrect: `कृपया केवल संख्या लिखें, जैसे 1000।`,
  subscriptionExpire: (subscribedPlan, timeEnd) => `आपका ${subscribedPlan} योजना समाप्त हो गया है ${timeEnd}`,
  plansSubscripedtill: (subscribedPlan, timeEnd) =>
  `आप ${subscribedPlan} योजना में सदस्यता ले चुके हैं। आपका प्लान ${timeEnd} तक वैध है`,
