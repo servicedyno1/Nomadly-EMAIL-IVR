@@ -327,6 +327,7 @@ Say YES clearly: any dialer that accepts a SIP account works with our SIP creden
 - Up to ${process.env.SIP_MAX_CONCURRENT_CALLS || 10} calls at the same time per account; extra calls wait in a short queue instead of failing.
 - Outbound calls are billed per minute from the wallet + $${process.env.CALL_CONNECTION_FEE || '0.03'} per call attempt (plan minutes are inbound only).
 Ecsow setup: Tools → Options → <b>SIP Account</b> tab → Domain: <code>${SIP_DOMAIN}</code> · Username and Authorization User: the SIP username · Password: the SIP password (both from 🔑 SIP Credentials) → Save; on the <b>General</b> tab set country code <b>1</b> for US/Canada numbers. The main window shows when it's connected.
+- Voicemail drop / answering-machine detection in the dialer: our line stays "ringing" until the person or their voicemail really answers, so the dialer's message starts at the right moment. If a dropped message still sounds cut off, set the dialer to wait for the voicemail beep (Ecsow: enable answering-machine detection / "leave message after beep"). This is the dialer's audio, not the Cloud IVR voicemail box.
 Our own built-in auto dialer (no extra software, plans that include Bulk IVR Campaign — see the plan list): 📞 Cloud IVR + SIP → 📞 Bulk IVR Campaign.
 
 #### How to set up a softphone (Zoiper, etc.):

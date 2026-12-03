@@ -181,6 +181,7 @@ async function onUp(l) {
     call('delete', `/channels/${raw(a.id)}/ring`)
     const rb = a.playback && playbacks.get(a.playback)
     if (rb?.kind === 'ringback') { rb.stopped = true; call('delete', `/playbacks/${a.playback}`) }
+    if (a.answerOnPeer && !a.answered) await answerCall(a.id)
     const br = await call('post', '/bridges', { type: 'mixing' })
     if (br) { await call('post', `/bridges/${br.id}/addChannel`, { channel: `${raw(a.id)},${raw(l.id)}` }); emit('call.bridged', a); emit('call.bridged', l) }
   }
@@ -339,7 +340,10 @@ async function originate(meta, from, to, timeout = 30, trunk = null) {
 async function transferCall(id, toNumber, fromNumber, options = {}) {
   const a = live(id); if (!a) return null
   a.dialing = (a.dialing || 0) + 1
-  if (!a.answered) await answerCall(id)
+  // A softphone / auto-dialer's own call stays unanswered (ringing) until the far end really answers — answering it up front
+  // made dialers think the call connected at once, so voicemail drops / AMD started while the line was still ringing.
+  a.answerOnPeer = a.direction === 'outgoing' && !options.audioUrl && !a.answered
+  if (!a.answered && !a.answerOnPeer) await answerCall(id)
   try {
     if (!options.audioUrl) call('post', `/channels/${raw(a.id)}/ring`)
     else play(a, conv(options.audioUrl), 'ringback')

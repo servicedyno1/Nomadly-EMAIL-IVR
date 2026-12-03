@@ -1,3 +1,4 @@
+import { NeedPicker } from './NeedPicker';
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ChevronDown, PhoneCall, Smartphone, MessageSquareText, Printer } from 'lucide-react';
@@ -53,7 +54,7 @@ export function AllPlans({ catalog, tab, setTab, esimPrice, offer, fax, full }) 
         <div key={tab} className="civr-tab-panel mt-8" data-testid={`plans-panel-${tab}`}>
           {tab === 'ivr' && (
             <>
-              <div className="max-w-3xl mb-6"><PlanSuggest onPick={setHotId} testid="pricing-plan-suggest" /></div>
+              <div className="max-w-3xl mb-6"><NeedPicker plans={plans} onPlan={(id) => { setHotId(id); setTimeout(() => document.querySelector(`[data-testid="civr-plan-card-${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 120); }} /><PlanSuggest onPick={setHotId} testid="pricing-plan-suggest" /></div>
               <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">{plans.map((p, i) => <PlanCard key={p.id} p={p} plans={plans} hot={isHot(p, i)} start={start} delay={i * 80} />)}</div>
               {r && <p className="text-sm text-slate-600 mt-6 max-w-3xl" data-testid="pricing-extra-usage">Outgoing calls and forwarding are paid from your wallet. Business shows your verified caller ID on every call.{!full && <> <Link to={cp('/pricing#rates')} className="font-semibold text-[#1d6fd8] underline underline-offset-2" data-testid="pricing-all-rates-link">See all usage rates</Link></>}</p>}
               <details className="mt-6 group max-w-3xl" data-testid="pricing-more">
