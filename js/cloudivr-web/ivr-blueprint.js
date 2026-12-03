@@ -310,6 +310,7 @@ function outbound(kind, c = {}, ctx = {}) {
     const chk = (opts, where) => { for (const o of opts) {
       const w = `${where}Key ${o.digit}`
       if (!OB.includes(o.action)) err(w, 'Pick what this key does.')
+      if (o.action === 'sms' && !hasText(o.smsText) && !(o.smsTexts || []).some(hasText)) err(w, 'Write the text to send.')
       if (o.action === 'pay' && !/^https:\/\//i.test(String(o.payUrl || ''))) err(w, 'Add your payment link (https://…).')
       if (o.action === 'email' && !hasText(o.body)) err(w, 'Write the email.')
       if (o.action === 'fax' && !o.fileId) err(w, 'Upload the document to fax.')

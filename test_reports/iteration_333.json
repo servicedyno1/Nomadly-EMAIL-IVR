@@ -1,0 +1,44 @@
+{
+  "summary": "Tested the outbound key-action builder end to end (preview, dry-run). Backend: new pytest suite /app/backend/tests/test_ob_key_actions.py, 19/19 pass. It covers Quick call menus with email/notify/hangup/stop/message/sub-menu plus noPress, onVoicemail and emails; validation errors (pay link with http://, sms with no Texting Number, sms with no text, email with no body, notify URL with http://, fax with no file, sub-menu inside a sub-menu, fallback action not allowed); campaign estimate actions {lines, needsEmail, withEmail, maxPerPerson}; campaign create in menu mode, read back with GET, and noPress/onVoicemail/lead email checked in Mongo; report_only and transfer regressions; test-call 400 invalid_number, 400 invalid_audio and 202 dry-run. Node harness: 19/19 pass. Frontend (Playwright, 1920x1080, civr.uxtest): on Quick call, Route each key, all 4 recipes, the 10 actions in Talk/Send/End/Menu groups, the right fields for each action, a sub-menu without the sub-menu option, the no-press and voicemail rows, and per-number email inputs (shown for Them/Both, hidden for Me) all work. The submit body has menu, noPress, onVoicemail and emails, and returns 202 'Validated (preview)'. The backend errors show in quick-call-error. The flow card shows Notify me / Email / Payment link / Text them / Stop these calls with no outbound-menu errors, and a stop key on 9 clears the stop-key warning. On New campaign: menu mode, recipes, the rows visible in every mode, campaign-email-hint, the estimate actions and emails lines ('1 of 1 numbers have an email…'), the test-call preview toast, saving after the permission dialog, and the detail page loading all work. Regressions pass: Quick call Connect-on-key and OTP return 202, and a leads CSV with an email column fills the textarea as '+1…,Jane,jane@x.com'. Found 1 real backend bug in fax document cleanup, plus minor issues.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "fax-service.js sweepIvrDocs/sweepAllIvrDocs + outbound 'fax' key (Quick call / Bulk campaign menus)", "issue": "Outbound fax-key documents are uploaded through /fax/ivr-doc as metadata.kind='ivr'. The cleanup only keeps documents used by inbound number IVR menus (ivrDocIds reads phoneNumbersOf features.ivr). It deletes any 'ivr' document older than 6 hours that is not in that list, both in the hourly sweep and whenever an inbound IVR menu is saved. So a campaign that is scheduled, repeating or long-running, or a Quick call preset with a Fax key, loses its document after 6 hours, and sendIvrDoc/readFile then fails for every person who presses the key. Fix: add fileIds from bulkCallCampaigns (status not done), scheduled webQuickCalls and ivrPresets to the keep set, or upload outbound documents under their own kind.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "ob-actions.cleanAction (sms/pay/fax)", "issue": "Nothing checks at save time that smsFrom (Texting Number) and faxFrom/fileId belong to the account. Ownership is only checked at call time (spenza.sendSms mine(), fax findMine), so a campaign can be saved with a number the user does not own, and every key press then fails. readFile(fileId) is also not scoped to chatId."},
+      {"endpoint": "POST /api/cloudivr-web/campaigns/test-call", "issue": "The frontend sends a stale activeKeys:['1'] and does a pointless `b.menu || menuToApi(b.menu)`. This is harmless because the backend uses the menu keys."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Quick call / Campaign flow card (quick-flow)", "issue": "A 'Text them' key with an empty text shows 'Ready to place / No problems found', but the backend rejects it with 'Key 1: write the text to send.' The flow check does catch a missing https payment link, so the SMS check is missing.", "selector": "[data-testid=quick-flow]", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "MenuBuilder action switch", "issue": "Switching a key's action keeps the old fields in the request (e.g. a notify key sent with smsFrom:'qa-mobile-1'). The backend strips them, so this is only cosmetic. Consider resetting fields on action change.", "affected_selectors": ["quick-menu-key-N-action"]}
+    ],
+    "design_issues": [
+      {"screen": "Campaign detail", "issues": ["Does not show what each key does, the 'If they press nothing' / 'If voicemail answers' choices, or the lead email column. It only shows 'MENU · KEYS 1 2 9'. ActionChips only appear after calls run."]},
+      {"screen": "Quick call / campaign schedule", "issues": ["The schedule time input uses the browser's native time picker (--:-- --). This was already there before this change."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_ob_key_actions.py", "/app/test_reports/pytest/ob_key_actions.xml", "/app/js/tests/test_ob_actions_harness.js"],
+  "action_items": [
+    "HIGH: Protect outbound fax-key documents from the 6-hour IVR doc sweep: include fileIds used by active/scheduled campaigns, scheduled quick calls and presets in the keep set, or store them under a separate kind.",
+    "Optional: check at save time that smsFrom/faxFrom/fileId belong to the account, in ob-actions cleanAction (or in cleanMenu with async lookups).",
+    "Optional: the flow card should flag an SMS key with empty text.",
+    "Optional: show the key actions and the noPress/onVoicemail summary on the campaign detail page."
+  ],
+  "critical_code_review_comments": [
+    "fax-service.js:1021-1041: the sweep only knows about inbound IVR menus, so outbound fax docs are deleted (see the critical issue above).",
+    "ob-actions.js cleanAction: Texting Number, fax number and file ownership are not checked when the campaign is saved.",
+    "calls.js campaigns create: mode 'menu' is saved as 'transfer' with transferNumber = first forward key. A menu with no Connect key gets transferNumber null; this looks handled by the engine (harness passes).",
+    "Campaigns.js is 452 lines and outbound.js 486 lines; both are under the limit but growing."
+  ],
+  "updated_files": ["/app/backend/tests/test_ob_key_actions.py"],
+  "success_rate": {"backend": "100% (19/19 pytest, 19/19 node harness)", "frontend": "~95% (all requested flows work; 1 low-priority flow-check gap)"},
+  "seed_data_creation": "Created TEST_keyactions, TEST_report, TEST_transfer (pytest) and TEST_ui_keyactions (UI) campaigns; all deleted by id. Dry-run Quick call history rows (webQuickCalls) for +14155550100 were left because there is no delete endpoint. They are preview records only.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Login via page.request.post('/api/cloudivr-web/auth/login') then goto /cloudivr/app/quick-call; click quick-assist-mode-manual (campaign: campaign-assist-mode-manual, then campaign-fold-toggle if fields are hidden). Saving a campaign opens a 'Permission to call this list' dialog: tick the checkbox, then 'Confirm and continue'. The flow card is debounced by about 1-2 s. uxtest owns Texting Numbers qa-mobile-1 / qa-mobile-line-1 / qa-linked-1, so the sms-from select is prefilled. Campaign DB is 'test' (bulkCallCampaigns); there is no campaign delete endpoint, so clean up by id in mongosh.",
+  "rca of the issue": "Fax doc sweep: IVR_DOC_GRACE_MS=6h. sweepAllIvrDocs builds the keep list from phoneNumbersOf.val.numbers.features.ivr only. The outbound MenuBuilder FaxPick uses the same FaxFields upload (/fax/ivr-doc → storeIvrDoc kind 'ivr'), so those docs are never in the keep list. Reproduce: add a fax key to a campaign scheduled more than 6 hours ahead, wait for the hourly sweep, and the document is gone from faxFiles.files. Fix: extend the keep list or use a separate kind."
+}

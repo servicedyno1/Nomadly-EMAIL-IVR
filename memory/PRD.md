@@ -1045,3 +1045,15 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Beep played during the custom greeting: the stopped ringback sent a late PLAY_FINISHED that was read as the greeting ending. infobip/index.js now counts plays, so only the newest clip ending counts.
 - Voicemails and call recordings failed to reach Telegram ("failed to get HTTP URL content", WAV link): they are now downloaded and uploaded (sendRecordingAudio in voice-service.js).
 - Live on all 4 bots (3014cc9 / WL 5c62571). Not yet confirmed on a real call.
+
+## 2026-12-03 — Outbound key actions (Quick call + Bulk campaigns)
+- Shared key-action model `js/ob-actions.js`: Connect, Play message, Text them, Payment link (text), Email (Them / Me lead alert / Both), Notify me (+ optional https webhook), Fax a document, Stop calling (DNC), Hang up, one sub-menu level (all actions inside).
+- Rows: "If they press nothing" (hangup/message/sms/email/notify) and "If voicemail answers" (sms/email/notify, alongside the voicemail drop; enables AMD on Quick calls).
+- Engine: voice-service handleOutboundMenuDigit + obGatherLevel/obGoodbye/obStopCalls/obFaxEntered/voicemailSide; TwiML (show-as caller ID) campaign route supports the same actions (no voicemail row there).
+- Lead emails: Email column kept from uploads/lists (leads[].email); Quick call per-number emails (`emails` map).
+- Per-action results saved on campaign leads (`leads.N.actions`) / Quick call results; shown as chips + campaign summary.
+- Estimate returns action cost notes + email coverage; POST /campaigns/test-call rings the owner with the campaign setup.
+- UI: unified MenuBuilder (grouped actions), recipes, fallback rows, test call box; flow checker understands new actions.
+- Fax sweep keeps documents used by outbound campaigns / quick calls / presets.
+- Tests: js/tests/test_ob_actions_harness.js (19), backend/tests/test_ob_key_actions.py (19), iteration_333.
+- Open: save-time ownership check of Texting Number / fax number / file; campaign detail summary of key setup; reset fields on action change; real-call validation in production.

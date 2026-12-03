@@ -1023,8 +1023,19 @@ async function sendIvrDoc({ chatId, faxFrom, fileId, pages, to }) {
 const IVR_DOC_GRACE_MS = 6 * 3600000
 const everyKey = (opts) => Object.values(opts || {}).flatMap(o => [o, ...everyKey(o?.subMenu?.options)])
 const ivrDocIds = (numbers) => (numbers || []).flatMap(n => [...everyKey(n.features?.ivr?.options), ...everyKey(n.features?.ivr?.afterHours?.options)]).filter(k => k?.action === 'fax' && k.fileId).map(k => String(k.fileId))
+// Fax keys of outbound calls (campaigns not finished, scheduled / recent Quick calls, saved presets) keep their documents too.
+async function outboundDocIds(chatId) {
+  const ids = [String(chatId), ...(/^\d+$/.test(String(chatId)) ? [Number(chatId)] : [])]
+  const [camps, quick, sched, prefs] = await Promise.all([
+    col('bulkCallCampaigns').find({ chatId: { $in: ids }, status: { $nin: ['completed', 'cancelled'] } }, { projection: { menu: 1 } }).limit(500).toArray(),
+    col('webQuickCalls').find({ chatId: { $in: ids }, at: { $gt: new Date(Date.now() - 30 * 864e5) } }, { projection: { 'cfg.menu': 1 } }).limit(500).toArray(),
+    col('scheduledCalls').find({ chatId: { $in: ids } }, { projection: { body: 1, cfg: 1 } }).limit(500).toArray(),
+    col('webPrefs').findOne({ _id: { $in: ids } }, { projection: { ivrPresets: 1 } }),
+  ]).catch(() => [[], [], [], null])
+  return [...JSON.stringify([camps, quick, sched, prefs]).matchAll(/"fileId":"([0-9a-f]{24})"/g)].map(m => m[1])
+}
 async function sweepIvrDocs(chatId, usedIds, droppedIds = []) {
-  const keep = new Set((usedIds || []).map(String))
+  const keep = new Set([...(usedIds || []).map(String), ...(await outboundDocIds(chatId))])
   const gone = [...new Set((droppedIds || []).map(String))].filter(id => !keep.has(id) && /^[0-9a-f]{24}$/.test(id)).map(id => new ObjectId(id))
   const now = gone.length ? await col('faxFiles.files').find({ _id: { $in: gone }, 'metadata.chatId': chatId, 'metadata.kind': 'ivr' }, { projection: { _id: 1 } }).toArray() : []
   const old = await col('faxFiles.files').find({ 'metadata.chatId': chatId, 'metadata.kind': 'ivr', uploadDate: { $lt: new Date(Date.now() - IVR_DOC_GRACE_MS) } }, { projection: { _id: 1 } }).limit(200).toArray()
