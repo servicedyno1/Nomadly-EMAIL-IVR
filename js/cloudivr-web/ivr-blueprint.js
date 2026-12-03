@@ -6,7 +6,7 @@
 // sub-menu level only (depth capped at 2); wrong/no key → "invalid option" once,
 // then goodbye.
 
-const LEAF = ['forward', 'message', 'sms', 'voicemail', 'webhook', 'collect', 'pin', 'pay', 'queue', 'devices', 'ringgroup', 'ai', 'fax', 'callback']
+const LEAF = ['forward', 'message', 'sms', 'voicemail', 'webhook', 'collect', 'pin', 'pay', 'queue', 'devices', 'ringgroup', 'ai', 'fax', 'callback', 'email', 'stop', 'hangup']
 const ACTIONS = [...LEAF, 'submenu']
 const MAX_SUB_DEPTH = 3 // sub-menus may nest up to 3 levels (paths like 1.2.3); the executor walks session.ivrPath as an array.
 const isPhone = (v) => /^\+\d{8,15}$/.test(String(v || '').replace(/[^\d+]/g, ''))
@@ -45,6 +45,9 @@ function actionOutcome(o, ctx) {
     case 'devices': return ctx?.sipLogin === false ? null : `rings your browser phone and phone apps for ${Number(o.ringSecs) || 25}s; if nobody answers, ${o.noAnswer === 'menu' ? 'goes back to the menu' : o.noAnswer === 'message' ? 'plays a sorry message' : 'takes a voicemail'}`
     case 'ringgroup': return ctx?.ringGroupMembers === 0 ? null : 'rings your team group (its phones ring together; its own no-answer choice applies)'
     case 'ai': return o.agentId ? `hands the call to your AI agent${o.agentName ? ` "${o.agentName}"` : ''}` : null
+    case 'email': return 'emails you a lead alert with their number, then says goodbye'
+    case 'stop': return 'puts their number on your do-not-call list, then hangs up'
+    case 'hangup': return 'says goodbye and hangs up'
     case 'fax': return o.faxFrom && o.fileId ? `asks for their fax number and faxes them "${o.docName || 'your document'}"` : null
     case 'callback': return o.auto ? (isPhone(o.callbackTo) ? `takes a call-back request, then rings ${fmt(o.callbackTo)} — press 1 to call them back` : null) : 'takes a call-back request (you get their number and call them back)'
     case 'submenu': return subList(o).length ? `opens the "${o.label || 'sub-menu'}" sub-menu${(o.subMenu || o).language ? ` in ${LANG_NAMES[(o.subMenu || o).language] || (o.subMenu || o).language}` : ''}` : null

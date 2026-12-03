@@ -224,4 +224,4 @@ async function payReceipt(dep, p, db) {
 
 // Admin Approve on a held keypad email sends it; Reject just drops it.
 require('./msg-watch').register('obEmail', { approve: async (a) => { await require('./mailer').sendViaBrevo(a.mail) }, reject: async () => {} })
-module.exports = { payReceipt, checkOwned, cleanAction, cleanFallback, needs, costNote, runSide, record, SIDE, KEY_ACTIONS, FALLBACK_ACTIONS, DEFAULT_SAY, TYPE }
+module.exports = { sendEmails, payReceipt, checkOwned, cleanAction, cleanFallback, needs, costNote, runSide, record, SIDE, KEY_ACTIONS, FALLBACK_ACTIONS, DEFAULT_SAY, TYPE }

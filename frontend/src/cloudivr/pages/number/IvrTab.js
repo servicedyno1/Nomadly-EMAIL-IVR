@@ -29,7 +29,7 @@ const DEFAULTS = {
 const defOf = (lang) => DEFAULTS[lang] || DEFAULTS.en;
 const isDef = (text, keys) => !String(text || '').trim() || Object.values(DEFAULTS).some(d => keys.some(k => d[k] === String(text).trim()));
 
-const ACTIONS = [['forward', 'Forward to a phone'], ['message', 'Play a message'], ['sms', 'Send the caller a text'], ['voicemail', 'Take a voicemail'], ['webhook', 'Live answer from your system or database'], ['collect', 'Collect digits (then route)'], ['pin', 'Ask for a PIN'], ['pay', 'Text a payment link'], ['queue', 'Call queue (team)'], ['devices', 'Ring my browser phone / desk phones'], ['ringgroup', 'Ring my team group'], ['ai', 'Talk to my AI assistant'], ['fax', 'Fax me a document'], ['callback', 'Call me back later'], ['submenu', 'Open a sub-menu / language choice']];
+const ACTIONS = [['forward', 'Forward to a phone'], ['message', 'Play a message'], ['sms', 'Send the caller a text'], ['voicemail', 'Take a voicemail'], ['webhook', 'Live answer from your system or database'], ['collect', 'Collect digits (then route)'], ['pin', 'Ask for a PIN'], ['pay', 'Text a payment link'], ['queue', 'Call queue (team)'], ['devices', 'Ring my browser phone / desk phones'], ['ringgroup', 'Ring my team group'], ['ai', 'Talk to my AI assistant'], ['fax', 'Fax me a document'], ['callback', 'Call me back later'], ['email', 'Email me (lead alert)'], ['stop', 'Stop calling them (do-not-call)'], ['hangup', 'Hang up'], ['submenu', 'Open a sub-menu / language choice']];
 const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
 const toList = (opts) => Object.entries(opts || {}).map(([digit, o]) => ({ digit, ...o, subMenu: o.subMenu ? { ...o.subMenu, options: toList(o.subMenu.options) } : undefined }));
 const toObj = (list) => Object.fromEntries(list.map(({ digit, subMenu, ...o }) => [digit, { ...o, ...(o.action === 'submenu' ? { subMenu: { ...(subMenu || {}), options: toObj(subMenu?.options || []) } } : {}) }]));
@@ -67,6 +67,19 @@ function ActionFields({ o, set, audios, prefix, onAudio }) {
   if (o.action === 'ai') return <AiFields o={o} set={set} prefix={prefix} agents={x.agents} />;
   if (o.action === 'fax') return <FaxFields o={o} set={set} prefix={prefix} faxNumbers={x.faxNumbers} />;
   if (o.action === 'callback') return <CallbackFields o={o} set={set} prefix={prefix} />;
+  if (o.action === 'email') return (
+    <div className="space-y-2">
+      <input className="civr-input" value={o.message || ''} onChange={e => set({ message: e.target.value })} placeholder="They hear (default: Thank you. Someone from our team will get back to you shortly. Goodbye.)" data-testid={`${prefix}-say`} />
+      <textarea className="civr-input min-h-[70px]" value={o.body || ''} onChange={e => set({ body: e.target.value })} placeholder="Note in the email to you (optional), e.g. Wants a quote" data-testid={`${prefix}-email-body`} />
+      <p className="text-xs text-[var(--c-muted)]">You get an email with the caller's number and the key they pressed, plus an app alert.</p>
+    </div>
+  );
+  if (o.action === 'stop' || o.action === 'hangup') return (
+    <div className="space-y-1">
+      <input className="civr-input" value={o.message || ''} onChange={e => set({ message: e.target.value })} placeholder={o.action === 'stop' ? 'They hear (default: You will not receive calls from us again. Goodbye.)' : 'They hear before the hang-up (optional)'} data-testid={`${prefix}-say`} />
+      {o.action === 'stop' && <p className="text-xs text-[var(--c-muted)]">Their number goes on your do-not-call list, so your campaigns and Quick calls skip it.</p>}
+    </div>
+  );
   if (o.action === 'sms') return <IvrSms o={o} set={set} prefix={prefix} />;
   if (o.action === 'message' && onAudio) return <div className="space-y-2"><div className="grid md:grid-cols-2 gap-2"><input className="civr-input" value={o.message || ''} onChange={e => set({ message: e.target.value })} placeholder="Text to read out" data-testid={`${prefix}-message-input`} /><AudioSelect value={o.audioUrl} onChange={v => set({ audioUrl: v || null })} audios={audios} placeholder="…or pick audio" onAdded={onAudio} compact testid={`${prefix}-message-audio-select`} /></div>{o.message && !o.audioUrl && <VoiceMaker text={o.message} name={o.label || `Key ${o.digit}`} onMade={(a) => { onAudio(); set({ audioUrl: a.audioUrl }); }} testid={`${prefix}-message-voice`} />}</div>;
   if (o.action === 'forward') return <input className="civr-input font-mono" value={o.forwardTo || ''} onChange={e => set({ forwardTo: e.target.value })} placeholder="+14155550100" data-testid={`${prefix}-forward-input`} />;
@@ -98,6 +111,7 @@ function OptionList({ list, setList, prefix, render }) {
     <div className="space-y-3">
       {list.map((o, i) => render(o, i, used, (n) => setList(list.map((x, j) => (j === i ? n : x))), () => setList(list.filter((_, j) => j !== i))))}
       {free && <button type="button" className="civr-btn civr-btn-ghost civr-btn-sm" onClick={() => setList([...list, { digit: free, action: 'forward', label: '' }])} data-testid={`${prefix}-add-option-button`}><Plus className="w-4 h-4" />Add key {free}</button>}
+      {prefix === 'ivr' && <p className="text-xs text-[var(--c-muted)]" data-testid="ivr-outgoing-hint">This menu is for people who call you. For calls you make (text, email, fax or payment link when they press a key), use <Link to={cp('/app/quick-call')} className="underline" data-testid="ivr-hint-quick-call">Quick call</Link> or <Link to={cp('/app/campaigns/new')} className="underline" data-testid="ivr-hint-campaigns">Campaigns</Link>.</p>}
     </div>
   );
 }

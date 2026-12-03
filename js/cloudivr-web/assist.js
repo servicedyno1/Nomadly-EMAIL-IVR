@@ -50,7 +50,7 @@ const keyList = (v) => [...new Set((Array.isArray(v) ? v : String(v ?? '').split
 const time = (v) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v)) ? String(v) : undefined)
 const zone = (v) => { try { Intl.DateTimeFormat('en-US', { timeZone: String(v) }); return String(v) } catch (_) { return undefined } }
 
-const IVR_ACTS = ['forward', 'message', 'sms', 'voicemail', 'webhook', 'collect', 'pin', 'pay', 'queue', 'devices', 'ringgroup', 'ai', 'fax', 'callback', 'submenu']
+const IVR_ACTS = ['forward', 'message', 'sms', 'voicemail', 'webhook', 'collect', 'pin', 'pay', 'queue', 'devices', 'ringgroup', 'ai', 'fax', 'callback', 'email', 'stop', 'hangup', 'submenu']
 const extList = (v) => { const seen = new Set(); return (Array.isArray(v) ? v : []).map(e => ({ code: String(e?.code || '').replace(/\D/g, '').slice(0, 5), name: str(e?.name, 40), action: e?.action === 'devices' ? 'devices' : 'forward', forwardTo: phone(e?.forwardTo) })).filter(e => e.code.length >= 2 && !seen.has(e.code) && seen.add(e.code)).slice(0, 30) }
 const afterHoursOf = (v) => (v && typeof v === 'object' ? { enabled: v.enabled !== false, greeting: str(v.greeting, 600), options: menu(IVR_ACTS, true, 3)(v.options) } : undefined)
 // One menu level → rows; `acts` allowed actions, `sub` key holding the sub-menu (rows nested one level).
