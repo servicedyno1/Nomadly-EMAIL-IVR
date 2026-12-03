@@ -30,7 +30,7 @@ async function handleUser({ chatId, message, action, setAction, label }) {
     const mine = await boxes().find({ chatId: cid, kind: 'customer', status: { $nin: ['stopped', 'expired', 'failed'] } }).toArray()
     await setAction('bizMail:menu')
     if (mine.length) await say(`📧 <b>Your business email</b>\n\n${mine.map(b => `• <b>${b.local}@${b._id}</b> — ${stateOf(b)}`).join('\n')}`, { parse_mode: 'HTML', ...openBtn() })
-    await say(`${mine.length ? 'Add another address' : '📧 <b>Business email</b> — your own address like hello@yourbrand.com, with a full inbox inside Telegram.'}\n\n💵 Domain at its normal price + <b>${usd(MONTHLY)}/month</b> for email (from your wallet).`, kb([NEW, OWN, CANCEL]))
+    await say(`${mine.length ? 'Add another address' : '📧 <b>Business email</b> — your own address like hello@yourbrand.com, with a full inbox inside Telegram.'}\n\n📥 <b>Catch-all inbox:</b> every address at your domain works — hello@, sales@, john@, anything@ — with no setup. All of it lands in one inbox here in Telegram.\n📤 <b>Send as any name:</b> reply from hello@, support@ or any other name at your domain.\n📬 Read, reply, forward and attach files from the 📬 Inbox button.\n\n💵 Domain at its normal price + <b>${usd(MONTHLY)}/month</b> for email (from your wallet).`, kb([NEW, OWN, CANCEL]))
     return true
   }
   if (!String(action || '').startsWith('bizMail:')) return false
@@ -83,7 +83,7 @@ async function handleUser({ chatId, message, action, setAction, label }) {
     const pick = (d.options || []).find(o => message.startsWith(`🌐 ${o.domain} `))
     if (!pick) { await say('Tap one of the domains below.'); return true }
     await save({ pick }); await setAction('bizMail:confirm')
-    await say(`<b>${pick.domain}</b>\n• Domain: ${usd(pick.price)} for the first year (no auto-renew)\n• Email: ${usd(MONTHLY)}/month from your wallet\n• Address: <b>${esc(d.local)}@${pick.domain}</b> (any address @${pick.domain} works)\n\n<b>Pay ${usd(pick.price + MONTHLY)} now</b>?`, kb([payLabel(pick.price + MONTHLY), CANCEL]))
+    await say(`<b>${pick.domain}</b>\n• Domain: ${usd(pick.price)} for the first year (no auto-renew)\n• Email: ${usd(MONTHLY)}/month from your wallet\n• Address: <b>${esc(d.local)}@${pick.domain}</b> \n• <b>Catch-all:</b> mail to <i>any</i> name @${pick.domain} (sales@, info@, you@…) arrives in the same inbox, and you can send as any name\n\n<b>Pay ${usd(pick.price + MONTHLY)} now</b>?`, kb([payLabel(pick.price + MONTHLY), CANCEL]))
     return true
   }
   if (action === 'bizMail:confirm') {
@@ -112,7 +112,7 @@ async function showNew(chatId, d, word, tld, exact, setAction, say, save) {
 
 async function confirmOwn(chatId, d, setAction, say) {
   await setAction('bizMail:confirm')
-  await say(`<b>${esc(d.local)}@${d.domain}</b>\n• Email: ${usd(MONTHLY)}/month from your wallet\n• Any address @${d.domain} will arrive in your inbox\n⚠️ If ${d.domain} already receives email somewhere else, that stops — its mail records are replaced.\n\n<b>Pay ${usd(MONTHLY)} now</b>?`, kb([payLabel(MONTHLY), CANCEL]))
+  await say(`<b>${esc(d.local)}@${d.domain}</b>\n• Email: ${usd(MONTHLY)}/month from your wallet\n• <b>Catch-all:</b> mail to <i>any</i> name @${d.domain} (sales@, info@, you@…) arrives in the same inbox, and you can send as any name\n⚠️ If ${d.domain} already receives email somewhere else, that stops — its mail records are replaced.\n\n<b>Pay ${usd(MONTHLY)} now</b>?`, kb([payLabel(MONTHLY), CANCEL]))
   return true
 }
 
