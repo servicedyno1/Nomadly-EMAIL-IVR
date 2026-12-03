@@ -768,7 +768,8 @@ function initAutoPromo(bot, db, nameOf, stateCol, lifecycleDiet = null) {
       const utcTime = localToUtc(localTime.hour, localTime.minute, offset)
       const cronExpr = `${utcTime.minute} ${utcTime.hour} * * *`
       const slotType = slotIndex === 0 ? 'morning' : 'evening'
-      schedule.scheduleJob(cronExpr, () => {
+      schedule.scheduleJob(cronExpr, async () => {
+        await require('./bulk-esim/core').closed().catch(() => {})
         const todayThemes = getTodayThemes()
         const themeIndex = todayThemes[slotIndex]
         if (themeIndex === undefined) {

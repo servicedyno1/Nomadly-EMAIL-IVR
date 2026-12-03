@@ -49,7 +49,7 @@ async function write(r, recent) {
 const html = (r, body) => `${'⭐'.repeat(Math.min(5, Number(r.stars)))}\n${esc(body)}\n\nStart sending today 👉 @${BOT()}`
 
 async function post(bot, db, r) {
-  if (!positive(r)) return null
+  if (!positive(r) || await require('./core').closed().catch(() => false)) return null
   const col = db.collection('reviewPosts')
   if (await col.findOne({ reviewId: String(r._id) })) return null
   const recent = (await col.find({}, { projection: { body: 1 } }).sort({ at: -1 }).limit(15).toArray()).map(p => p.body)
@@ -73,7 +73,7 @@ function campaignText(s) {
     'From <b>$0.10 a text</b>, 500 minimum, and the first test text is free.'].join('\n')
 }
 async function postCampaign(bot, db, s) {
-  if (!s?.id || !(s.sent > 0) || !(s.total > 0)) return null
+  if (!s?.id || !(s.sent > 0) || !(s.total > 0) || await require('./core').closed().catch(() => false)) return null
   const col = db.collection('reviewPosts')
   if (await col.findOne({ campaignId: String(s.id) })) return null
   const text = campaignText(s)
