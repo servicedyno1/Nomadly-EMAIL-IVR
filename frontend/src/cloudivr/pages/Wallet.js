@@ -15,6 +15,7 @@ import { Invoices } from './wallet/Invoices';
 import { Coin, CoinIcon, CoinSelect, PayWindow } from '../Pickers';
 import { MollieForm, MollieWaiting, useMollie, useMollieStatus, fmtCur, mollieMethodNames } from '../MolliePay';
 import { HeldNote } from '../compliance/CardCheck';
+import { CashoutNote } from './wallet/Cashout';
 
 const copy = (v) => navigator.clipboard?.writeText(v).then(() => toast.success('Copied'));
 const PRESETS = [25, 50, 100, 250];
@@ -211,6 +212,7 @@ export default function Wallet() {
           <div className="flex items-center gap-1.5 text-[13px] text-[var(--c-muted)]"><WalletIcon className="w-3.5 h-3.5" />Balance</div>
           <div className="font-mono text-4xl xl:text-5xl whitespace-nowrap mt-2" data-testid="wallet-balance">{money(data.balance)}</div>
           <HeldNote held={data.held} />
+          <CashoutNote hold={data.cashoutHold} />
           <div className="text-[13px] text-[var(--c-muted)] mt-2">USD · top-ups appear once the payment is confirmed</div>
         </div>
         <div className="lg:col-span-2"><TopUp coins={data.coins} min={data.minTopup} initial={need ? Math.max(data.minTopup, Math.ceil(need)) : Number(params.get('amount')) || 50} onCreated={(d) => { setDep(d); reload(); }} /></div>

@@ -157,6 +157,8 @@ function createMollie(db, { log = console.log, push, notifyAdmin, getOffers, get
       return { status: 'review' }
     }
     // First card / Apple Pay / Google Pay payment of an account: credited but held until the ID check (card-check.js).
+    // Gift card → wallet: only prepaid cards are credited; any other card waits for the admin to refund it by hand.
+    if (dep.kind === 'giftcard') return settleGiftCard(dep, p)
     // Keypad payment links are paid by the owner's customer, not the owner: no ID-check hold.
     const cc = getCardCheck?.(), hold = cc && dep.kind !== 'ivrpay' ? await cc.needsHold(dep.chatId, p) : false
     const r = await deposits.updateOne({ _id: dep._id, molliePaid: { $ne: true } }, { $set: { molliePaid: true, mollieStatus: 'paid', mollieMethod: p.details?.wallet || p.method || null, cardHolder: p.details?.cardHolder || null, idHold: hold, paidAt: new Date(p.paidAt || Date.now()), updatedAt: new Date() } })
@@ -325,27 +327,121 @@ function createMollie(db, { log = console.log, push, notifyAdmin, getOffers, get
   // Keypad "payment link": a Mollie payment on our account, wallets and bank methods only (never a card form);
   // once paid the USD value is credited to the owner's wallet (settle).
   async function ivrPayLink({ chatId, amount, currency, description, payer, campaignId, phone, smsFrom, leadIndex }) {
+    const v = await via(process.env.CLOUDIVR_WEB_DOMAIN ? `https://${String(process.env.CLOUDIVR_WEB_DOMAIN).replace(/^https?:\/\//, '')}` : '')
     if (!enabled()) throw new Error('Payment links are not available right now.')
     currency = CURRENCIES.includes(String(currency).toUpperCase()) ? String(currency).toUpperCase() : 'EUR'
     const value = Number(amount).toFixed(2), fxr = await rates()
     if (!fxr[currency]) throw new Error(`${currency} payments are not available right now.`)
-    const r = await mollie('get', `/methods?amount[value]=${value}&amount[currency]=${currency}&sequenceType=oneoff&resource=payments&includeWallets=applepay`, null, null, {}).catch(() => null)
+    const r = await mollie('get', `/methods?amount[value]=${value}&amount[currency]=${currency}&sequenceType=oneoff&resource=payments&includeWallets=applepay`, null, null, v).catch(() => null)
     const methods = (r?._embedded?.methods || []).map(m => m.id).filter(m => IVR_PAY_METHODS.includes(m))
     if (!methods.length) throw new Error(`No wallet or bank payment method is available for ${currency}.`)
     const ref = `ivp_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
     const amountUsd = round2(Number(value) / fxr[currency])
-    const dep = { chatId: String(chatId), ref, kind: 'ivrpay', payer: payer || null, campaignId: campaignId || null, phone: phone || null, smsFrom: smsFrom || null, leadIndex: Number.isInteger(Number(leadIndex)) ? Number(leadIndex) : null, description: description || null, amountUsd, coin: 'Payment link', provider: 'mollie', mode: mode(), mollieProfile: null, currency, amountCharged: value, method: null, createdAt: new Date() }
+    const dep = { chatId: String(chatId), ref, kind: 'ivrpay', payer: payer || null, campaignId: campaignId || null, phone: phone || null, smsFrom: smsFrom || null, leadIndex: Number.isInteger(Number(leadIndex)) ? Number(leadIndex) : null, description: description || null, amountUsd, coin: 'Payment link', provider: 'mollie', mode: modeOf(v), mollieProfile: v.profileId || null, currency, amountCharged: value, method: null, createdAt: new Date() }
     const { insertedId } = await deposits.insertOne(dep)
     const back = `${process.env.SELF_URL_PROD || process.env.SELF_URL}/cloudivr-web/pay/done`
     const p = await mollie('post', '/payments', {
       amount: { currency, value }, description: String(description || 'Payment').slice(0, 140), method: methods,
       redirectUrl: back, webhookUrl: `${process.env.SELF_URL}/cloudivr-web/mollie/webhook`, metadata: { ref, chatId: String(chatId), kind: 'ivrpay' },
-    }, `cloudivr-${ref}`, {})
+    }, `cloudivr-${ref}`, v)
     await deposits.updateOne({ _id: insertedId }, { $set: { molliePaymentId: p.id, mollieStatus: p.status } })
     return { url: p._links?.checkout?.href, ref, methods }
   }
 
-  const api = { enabled, options, sync, settle, refund, routes, publicRoutes, checkDomain, sites, cardsLive, publicMethods, warm, ivrPayLink }
+  const GIFT_FEE_PCT = 20
+  async function settleGiftCard(dep, p) {
+    const funding = p.details?.cardFunding || null, label = p.details?.cardLabel || null
+    const prepaid = funding === 'prepaid'
+    const r = await deposits.updateOne({ _id: dep._id, molliePaid: { $ne: true } }, { $set: { molliePaid: true, mollieStatus: 'paid', mollieMethod: p.method || null, cardFunding: funding, cardLabel: label, cardHolder: p.details?.cardHolder || null, giftStatus: prepaid ? 'credited' : 'review', paidAt: new Date(p.paidAt || Date.now()), updatedAt: new Date() } })
+    if (r.modifiedCount !== 1) return { status: 'paid', already: true }
+    const card = `${label || 'Card'} · ${funding || 'type unknown'}`
+    if (!prepaid) {
+      log(`[Mollie] gift card ${dep.ref} is not prepaid (${card}) — waiting for admin refund`)
+      push?.(String(dep.chatId), `Your card payment of ${dep.amountCharged} ${dep.currency} was not a gift card (${card}), so it was not added to your wallet. It will be refunded to the card.`).catch?.(() => {})
+      notifyAdmin?.(`🎁⚠️ <b>Not a gift card — refund it</b>
+👤 Web account ${dep.chatId}
+💳 ${card}
+💶 ${dep.amountCharged} ${dep.currency}
+🔖 <code>${dep.ref}</code> · <code>${p.id}</code>
+Refund it in the admin dashboard → Gift cards.`)
+      return { status: 'review' }
+    }
+    await creditGift(dep, card, p.id)
+    return { status: 'paid' }
+  }
+  async function creditGift(dep, card, paymentId) {
+    await w.credit(dep.chatId, dep.amountUsd)
+    await txns.insertOne({ chatId: String(dep.chatId), type: 'giftcard-credit', amount: dep.amountUsd, currency: 'USD', status: 'completed', metadata: { ref: dep.ref, psp: 'mollie', value: dep.amountCharged, coin: dep.currency, grossUsd: dep.grossUsd, feePct: GIFT_FEE_PCT, paymentId }, createdAt: new Date(), updatedAt: new Date() })
+    log(`[Mollie] gift card ${dep.ref}: credited $${dep.amountUsd} to ${dep.chatId} (${card})`)
+    push?.(String(dep.chatId), `🎁 Gift card accepted: $${dep.amountUsd.toFixed(2)} was added to your wallet (${dep.amountCharged} ${dep.currency}, ${GIFT_FEE_PCT}% fee).`).catch?.(() => {})
+    notifyAdmin?.(`🎁 <b>Gift card credited</b>
+👤 Web account ${dep.chatId}
+💳 ${card}
+💵 $${dep.amountUsd.toFixed(2)} credited (${dep.amountCharged} ${dep.currency})
+🔖 <code>${dep.ref}</code>`)
+  }
+  // Card-only Mollie checkout for a Visa / Mastercard / Amex gift card.
+  async function giftCardLink({ chatId, amount, currency, back, origin }) {
+    const v = await via(origin)
+    if (!enabled()) throw new Error('Gift card top-ups are not available right now.')
+    currency = CURRENCIES.includes(String(currency).toUpperCase()) ? String(currency).toUpperCase() : 'USD'
+    const value = Number(amount)
+    if (!(value >= 1 && value <= 10000)) throw new Error('Enter the amount on the gift card (1 to 10,000).')
+    const fxr = await rates()
+    if (!fxr[currency]) throw new Error(`${currency} is not available right now.`)
+    const ref = `gft_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+    const grossUsd = round2(value / fxr[currency]), amountUsd = round2(grossUsd * (1 - GIFT_FEE_PCT / 100))
+    const dep = { chatId: String(chatId), ref, kind: 'giftcard', amountUsd, grossUsd, feePct: GIFT_FEE_PCT, coin: 'Gift card', provider: 'mollie', mode: modeOf(v), mollieProfile: v.profileId || null, currency, amountCharged: value.toFixed(2), method: 'creditcard', createdAt: new Date() }
+    const { insertedId } = await deposits.insertOne(dep)
+    const p = await mollie('post', '/payments', {
+      amount: { currency, value: dep.amountCharged }, description: `Gift card to CloudIVR wallet credit ${ref}`, method: 'creditcard',
+      redirectUrl: `${back}${back.includes('?') ? '&' : '?'}ref=${ref}`, webhookUrl: `${process.env.SELF_URL}/cloudivr-web/mollie/webhook`, metadata: { ref, chatId: String(chatId), kind: 'giftcard' },
+    }, `cloudivr-${ref}`, v)
+    await deposits.updateOne({ _id: insertedId }, { $set: { molliePaymentId: p.id, mollieStatus: p.status } })
+    return { url: p._links?.checkout?.href, ref }
+  }
+  const giftPub = (d) => ({ ref: d.ref, createdAt: d.createdAt, amount: d.amountCharged, currency: d.currency, grossUsd: d.grossUsd, creditUsd: d.amountUsd, feePct: d.feePct, card: d.cardLabel || null, funding: d.cardFunding || null, status: d.giftStatus || (['expired', 'canceled', 'failed'].includes(d.mollieStatus) ? d.mollieStatus : 'open') })
+  // Called twice: with adminRequire (before the customer sign-in gate) for admin routes, without it for customer routes.
+  function giftRoutes(router, { h, adminRequire }) {
+    if (adminRequire) return giftAdminRoutes(router, { h, adminRequire })
+    router.post('/gift-card', h(async (req, res) => {
+      const back = String(req.body?.returnUrl || ''), origin = String(req.get('origin') || '')
+      if (!origin || !back.startsWith(`${origin}/`)) return res.status(400).json({ error: 'invalid_return', message: 'Open the gift card page from the CloudIVR app.' })
+      try { res.json(await giftCardLink({ chatId: req.webChatId, amount: req.body?.amount, currency: req.body?.currency, back, origin })) } catch (e) { res.status(400).json({ error: 'gift_card', message: e.response?.data?.detail || e.message }) }
+    }))
+    router.get('/gift-card', h(async (req, res) => {
+      const list = await deposits.find({ chatId: String(req.webChatId), kind: 'giftcard' }).sort({ createdAt: -1 }).limit(50).toArray()
+      for (const d of list.filter(x => !x.molliePaid && x.molliePaymentId && Date.now() - new Date(x.createdAt) < 86400000).slice(0, 3)) await sync(d).catch(() => {})
+      const fresh = await deposits.find({ chatId: String(req.webChatId), kind: 'giftcard' }).sort({ createdAt: -1 }).limit(50).toArray()
+      res.json({ feePct: GIFT_FEE_PCT, currencies: ['USD', 'EUR', 'GBP', 'CAD'], items: fresh.map(giftPub) })
+    }))
+  }
+  function giftAdminRoutes(router, { h, adminRequire }) {
+    router.get('/admin/gift-cards', adminRequire, h(async (req, res) => {
+      const status = ['review', 'credited', 'refunded'].includes(req.query.status) ? req.query.status : 'review'
+      const list = await deposits.find({ kind: 'giftcard', giftStatus: status }).sort({ paidAt: -1 }).limit(200).toArray()
+      res.json({ status, items: list.map(d => ({ ...giftPub(d), chatId: d.chatId, cardHolder: d.cardHolder || null, paymentId: d.molliePaymentId, decidedBy: d.giftDecidedBy || null, note: d.giftNote || null })) })
+    }))
+    router.post('/admin/gift-cards/:ref/:act', adminRequire, h(async (req, res) => {
+      const act = req.params.act, note = String(req.body?.reason || '').trim().slice(0, 200)
+      if (!['refund', 'approve'].includes(act)) return res.status(404).json({ error: 'not_found' })
+      const next = act === 'refund' ? 'refunded' : 'credited'
+      const flip = await deposits.findOneAndUpdate({ ref: req.params.ref, kind: 'giftcard', giftStatus: 'review' }, { $set: { giftStatus: next, giftDecidedBy: req.admin.email, giftNote: note || null, giftDecidedAt: new Date() } }, { returnDocument: 'after' })
+      const dep = flip?.value !== undefined ? flip.value : flip
+      if (!dep) return res.status(409).json({ error: 'handled', message: 'Already handled.' })
+      if (act === 'refund') {
+        try { await refund(dep, `Refund: not a gift card ${dep.ref}`) } catch (e) {
+          await deposits.updateOne({ _id: dep._id }, { $set: { giftStatus: 'review' } })
+          return res.status(502).json({ error: 'refund_failed', message: e.response?.data?.detail || e.message })
+        }
+        push?.(String(dep.chatId), `Your card payment of ${dep.amountCharged} ${dep.currency} was refunded to the card (it was not a gift card).`).catch?.(() => {})
+      } else await creditGift(dep, `${dep.cardLabel || 'Card'} · approved by admin`, dep.molliePaymentId)
+      db.collection('adminAudit').insertOne({ at: new Date(), admin: req.admin.email, ip: req.admin.ip, action: `giftcard_${act}`, target: String(dep.chatId), reason: note || null, details: { ref: dep.ref, amount: dep.amountCharged, currency: dep.currency } }).catch(() => {})
+      res.json({ ok: true })
+    }))
+  }
+
+  const api = { enabled, options, sync, settle, refund, giftRoutes, routes, publicRoutes, checkDomain, sites, cardsLive, publicMethods, warm, ivrPayLink }
   current = api
   return api
 }

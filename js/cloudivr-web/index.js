@@ -147,6 +147,9 @@ function createCloudIvrWeb(deps) {
     const crmApi = require('./crm-api')
     crmApi.init({ db, log, voiceService: deps.voiceService, notify: require('./notify') })
     crmApi.publicRoutes(r, { h })
+    const cashouts = require('./cashout').createCashouts({ db, h, adminRequire: adminAuth.require, coins: deps.coins || [], notifyAdmin: deps.notifyAdmin, log })
+    cashouts.adminRoutes(r)
+    mollie.giftRoutes(r, { h, adminRequire: adminAuth.require })
     r.use(auth.requireUser)
     // Checkout paid by card while the money is held for the ID check: save the order, run it once released.
     r.use(h(async (req, res, next) => {
@@ -199,6 +202,8 @@ function createCloudIvrWeb(deps) {
     offersRef = offers
     mollie.routes(r, { h })
     require('./email-domain').routes(r, { db, h })
+    cashouts.routes(r)
+    mollie.giftRoutes(r, { h })
     cardCheck.routes(r, h)
     wallet.routes(r, { db, h, coins: deps.coins, createCryptoDeposit: deps.createCryptoDeposit, offers, cryptoPerUsd: deps.cryptoPerUsd })
     // Orders go first so /numbers/orders is not caught by /numbers/:phone; numbersApi is filled in right after.

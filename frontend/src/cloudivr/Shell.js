@@ -41,6 +41,7 @@ import Wallet from './pages/Wallet';
 import RenewalCalendar from './pages/RenewalCalendar';
 import { Usage } from './pages/wallet/Usage';
 import KeypadPayments from './pages/wallet/KeypadPayments';
+import GiftCard from './pages/wallet/GiftCard';
 import Inbox from './pages/Inbox';
 import Messages from './pages/Messages';
 import Settings from './pages/Settings';
@@ -250,6 +251,7 @@ export default function Shell() {
               <Route path="wallet" element={<Wallet />} />
               <Route path="usage" element={<Usage />} />
               <Route path="keypad-payments" element={<KeypadPayments />} />
+              <Route path="gift-card" element={<GiftCard />} />
               <Route path="renewals" element={<RenewalCalendar />} />
               <Route path="inbox" element={<Inbox />} />
               <Route path="messages" element={<Messages />} />

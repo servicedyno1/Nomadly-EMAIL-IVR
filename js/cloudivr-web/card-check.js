@@ -6,8 +6,8 @@ const round4 = (n) => Math.round(Number(n) * 10000) / 10000
 
 const DEADLINE_MS = 24 * 3600000
 const MAX_FAILS = 2
-const CARD_METHODS = ['creditcard', 'applepay', 'googlepay']
-const isCardPayment = (p) => CARD_METHODS.includes(p?.method) || CARD_METHODS.includes(p?.details?.wallet)
+// Only a card typed in by hand needs the ID check; Apple Pay / Google Pay (device-verified) and bank methods don't.
+const isCardPayment = (p) => p?.method === 'creditcard' && !p?.details?.wallet
 
 const tokens = (s) => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z\s'-]/g, ' ').replace(/['-]/g, '').split(/\s+/).filter(Boolean)
 // 'match' = same person for sure, 'doubt' = admin should look, 'mismatch' = clearly another person.

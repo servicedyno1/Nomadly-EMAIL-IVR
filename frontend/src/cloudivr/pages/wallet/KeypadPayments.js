@@ -2,6 +2,7 @@ import React from 'react';
 import { CreditCard, CheckCircle2, Clock, XCircle, MessageSquare, Wallet } from 'lucide-react';
 import { useApi, money } from '../../api';
 import { PageHeader, SkeletonRows, ErrorNote, Empty } from '../../ui';
+import { Cashout } from './Cashout';
 
 const when = (d) => d ? new Date(d).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
 const STATUS = { paid: ['Paid', CheckCircle2, 'text-emerald-600'], open: ['Waiting', Clock, 'text-amber-600'], expired: ['Expired', XCircle, 'text-[var(--c-muted)]'], canceled: ['Cancelled', XCircle, 'text-[var(--c-muted)]'], failed: ['Failed', XCircle, 'text-red-600'] };
@@ -58,6 +59,7 @@ export default function KeypadPayments() {
     <div data-testid="keypad-payments-page">
       <PageHeader title="Keypad payments" sub="Payments made from the payment links your calls text to people. Paid amounts are added to your wallet." testid="keypad-payments-header" />
       {error && <ErrorNote error={error} onRetry={reload} />}
+      <Cashout />
       {loading && !data ? <SkeletonRows /> : data && (
         !data.items.length ? (
           <Empty icon={CreditCard} title="No keypad payments yet" sub="Add a 'Text them a payment link' key to a Quick call or campaign. Every payment shows up here." testid="keypad-payments-empty" />
