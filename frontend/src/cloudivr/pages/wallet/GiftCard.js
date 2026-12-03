@@ -75,18 +75,19 @@ export default function GiftCard() {
       {recent && <div className="civr-card p-3.5 mb-4 text-sm" data-testid="gift-card-return">{(() => { const [l, I, t] = ST[recent.status] || ST.open; return <span className={`inline-flex items-center gap-1.5 ${t}`}><I className="w-4 h-4" />{recent.amount} {recent.currency}: {l}</span>; })()}</div>}
       <Rules fee={data.feePct} />
       <section className="civr-card p-4 sm:p-5 mt-5 space-y-3" data-testid="gift-card-form">
-        <div className="flex items-center gap-2"><Gift className="w-5 h-5 text-[var(--c-accent)]" /><h2 className="font-semibold">Add a gift card</h2><span className="ml-auto flex gap-1">{BRANDS.map(b => <span key={b} className="civr-pill !text-[11px]">{b}</span>)}</span></div>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5"><Gift className="w-5 h-5 text-[var(--c-accent)]" /><h2 className="font-semibold whitespace-nowrap">Add a gift card</h2><span className="w-full sm:w-auto sm:ml-auto flex gap-1" data-testid="gift-card-brands">{BRANDS.map(b => <span key={b} className="civr-pill !text-[11px]">{b}</span>)}</span></div>
         <div className="grid grid-cols-[1fr_auto] gap-2">
-          <input type="number" inputMode="decimal" min="1" step="0.01" className="civr-input font-mono" value={amount} onChange={e => setAmount(e.target.value)} placeholder="Amount on the card" aria-label="Amount on the gift card" data-testid="gift-card-amount" />
+          <input type="number" inputMode="decimal" min="1" max="10000" step="0.01" className="civr-input font-mono" value={amount} onChange={e => setAmount(e.target.value)} placeholder="Amount on the card" aria-label="Amount on the gift card" data-testid="gift-card-amount" />
           <select className="civr-input !w-24" value={currency} onChange={e => setCurrency(e.target.value)} aria-label="Currency" data-testid="gift-card-currency">{data.currencies.map(c => <option key={c}>{c}</option>)}</select>
         </div>
-        <p className="text-xs text-[var(--c-muted)]">Enter the full balance on the card. If the card has less, the payment is declined and nothing is charged.</p>
-        {amt > 0 && <p className="text-sm" data-testid="gift-card-breakdown">You get about <b>{get.toFixed(2)} {currency}</b> in wallet credit ({data.feePct}% fee {(amt - get).toFixed(2)} {currency}){currency !== 'USD' ? ', converted to USD' : ''}.</p>}
+        <p className="text-xs text-[var(--c-muted)]" data-testid="gift-card-limits">Enter the full balance on the card, from 1 to 10,000 per card. If the card has less, the payment is declined and nothing is charged.</p>
+        {amt > 10000 && <p className="text-xs text-red-600" data-testid="gift-card-max-error">The most per card is 10,000 {currency}. Use one payment per card.</p>}
+        {amt > 0 && amt <= 10000 && <p className="text-sm" data-testid="gift-card-breakdown">You get about <b>{get.toFixed(2)} {currency}</b> in wallet credit ({data.feePct}% fee {(amt - get).toFixed(2)} {currency}){currency !== 'USD' ? ', converted to USD' : ''}.</p>}
         <label className="flex items-start gap-2.5 text-sm cursor-pointer rounded-md border border-amber-300 bg-amber-50 p-3" data-testid="gift-card-confirm-label">
           <input type="checkbox" className="mt-0.5 w-5 h-5 shrink-0" checked={ok} onChange={e => setOk(e.target.checked)} data-testid="gift-card-confirm" />
           <span>I confirm this is a <b>Visa, Mastercard or Amex gift card</b>. I understand that a bank debit or credit card will not be approved and will be refunded.</span>
         </label>
-        <button type="button" className="civr-btn civr-btn-primary w-full sm:w-auto" disabled={!ok || !(amt >= 1) || busy} onClick={pay} data-testid="gift-card-pay">{busy ? 'Opening the card page…' : 'Continue to card payment'}</button>
+        <button type="button" className="civr-btn civr-btn-primary w-full sm:w-auto" disabled={!ok || !(amt >= 1) || amt > 10000 || busy} onClick={pay} data-testid="gift-card-pay">{busy ? 'Opening the card page…' : 'Continue to card payment'}</button>
       </section>
       <History items={data.items} />
     </div>
