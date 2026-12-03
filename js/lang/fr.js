@@ -2500,7 +2500,7 @@ const userKeyboard = {
  [user.cloudPhone, user.hostingDomainsRedirect],
  ['📠 Numéros de fax'],
  ...(VPS_ENABLED === 'true' ? [[user.domainNames, user.vpsPlans]] : [[user.domainNames]]),
- [user.bulkSmsNew, user.leadsValidation],
+ [user.businessEmail, user.leadsValidation], // 2026-12: Business Email on the front menu; BulkSMS button hidden (paused)
  [user.digitalProducts, user.esimMain], // 2026-11: eSIM on the front menu; Marketplace moved under ➕ More
  [user.urlShortenerMain, user.virtualCard],
  [user.wallet, user.buyPlan],
