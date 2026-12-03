@@ -26694,7 +26694,7 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
 
   // Get a Plan: one plan list (calls plans, Calls + texting, Fax only), then country, then numbers right away, then pay.
   const cpPlanKb = () => {
-    const pc = phoneConfig.getBtn(info?.userLanguage || 'en'), KN = botKinds.T(info?.userLanguage || 'en'), rows = []
+    const pc = phoneConfig.getBtn(info?.userLanguage || 'en'), KN = botKinds.T(info?.userLanguage || 'en'), rows = [require('./plan-picker').row(info?.userLanguage)]
     for (const [key, b] of [['starter', pc.starterPlan], ['standard', pc.standardPlan], ['pro', pc.proPlan], ['business', pc.businessPlan]]) if (phoneConfig.isPlanAvailable(key)) rows.push([b])
     if (botKinds.textingCountries(phoneConfig).length) rows.push([KN.texting])
     if (cpFaxSells()) rows.push([KN.fax])
@@ -26707,7 +26707,7 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
     for (const key of ['cpSubParentNumber', 'cpSubParentPlan', 'cpSubParentPlanPrice', 'cpSubParentExpiresAt', 'cpSelectedNumber', 'cpPrice', 'cpCountryCode', 'cpCountryName', 'cpProvider', 'cpPlanKey', 'cpCountryTypes']) { saveInfo(key, null); if (info) info[key] = null }
     await set(state, chatId, 'action', a.cpSelectPlan)
     const pMsg = phoneConfig.getMsg(info?.userLanguage || 'en'), KN = botKinds.T(info?.userLanguage || 'en')
-    return send(chatId, trans('t.cp_8', pMsg.buyPlansHeader, phoneConfig.plans.starter.price, phoneConfig.plans.starter.minutes, phoneConfig.plans.starter.sms, phoneConfig.SUB_NUMBER_LIMITS.starter, phoneConfig.plans.pro.price, phoneConfig.plans.pro.minutes, phoneConfig.plans.pro.sms, phoneConfig.SUB_NUMBER_LIMITS.pro, phoneConfig.plans.business.price, phoneConfig.plans.business.minutes === 'Unlimited' ? 'Unlimited' : phoneConfig.plans.business.minutes, phoneConfig.plans.business.sms, phoneConfig.SUB_NUMBER_LIMITS.business, phoneConfig.plans.standard.price, phoneConfig.plans.standard.minutes, phoneConfig.SUB_NUMBER_LIMITS.standard) + KN.plansExtra(botKinds.textingCountries(phoneConfig).length > 0, cpFaxSells()), cpPlanKb())
+    return send(chatId, trans('t.cp_8', pMsg.buyPlansHeader, phoneConfig.plans.starter.price, phoneConfig.plans.starter.minutes, phoneConfig.plans.starter.sms, phoneConfig.SUB_NUMBER_LIMITS.starter, phoneConfig.plans.pro.price, phoneConfig.plans.pro.minutes, phoneConfig.plans.pro.sms, phoneConfig.SUB_NUMBER_LIMITS.pro, phoneConfig.plans.business.price, phoneConfig.plans.business.minutes === 'Unlimited' ? 'Unlimited' : phoneConfig.plans.business.minutes, phoneConfig.plans.business.sms, phoneConfig.SUB_NUMBER_LIMITS.business, phoneConfig.plans.standard.price, phoneConfig.plans.standard.minutes, phoneConfig.SUB_NUMBER_LIMITS.standard) + KN.plansExtra(botKinds.textingCountries(phoneConfig).length > 0, cpFaxSells()) + `\n\n${require('./plan-picker').T(info?.userLanguage).ask}`, { parse_mode: 'HTML', ...cpPlanKb() })
   }
   const cpAskCountry = async () => {
     const lang = info?.userLanguage || 'en', pc = phoneConfig.getBtn(lang), rows = []
@@ -26732,6 +26732,13 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
     return [...((info?.cpCountryCode || 'US') === 'US' && type === 'local' ? [[pc.searchByArea]] : []), ...(info?.cpCountryTypes || []).filter(t => t !== type && btns[t]).map(t => [btns[t]])]
   }
 
+  // Plan picker: softphone / auto-dialer / forwarding → cheapest plan that fits, its button first.
+  if (action === a.cpSelectPlan && require('./plan-picker').kindOf(message)) {
+    const r = require('./plan-picker').recommend(phoneConfig, require('./plan-picker').kindOf(message), info?.userLanguage)
+    if (!r) return send(chatId, t.what, cpPlanKb())
+    const rest = cpPlanKb().reply_markup.keyboard.filter(rw => !rw.some(b => r.buttons.includes(b?.text || b)))
+    return send(chatId, r.text, { parse_mode: 'HTML', reply_markup: { ...cpPlanKb().reply_markup, keyboard: [...r.buttons.map(b => [b]), ...rest] } })
+  }
   // ── BUY FLOW: what is the number for? Calls → plans, Calls + texting → texting countries, Fax only → fax numbers.
   if (action === 'cpPurpose' || action === 'cpTextCountry' || (action === a.cpSelectPlan && (botKinds.kindOf(message) || botKinds.isHelp(message)))) {
     const lang = info?.userLanguage || 'en', KN = botKinds.T(lang), pcK = phoneConfig.getBtn(lang)
@@ -32239,7 +32246,7 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
       const displaySipUser = num.telnyxSipUsername || num.sipUsername
       const _sipSt = require('./sip-presence').statusLine(await require('./sip-presence').status(db, num).catch(() => null), info?.userLanguage || 'en')
       return send(chatId, `${cpTxt.sipCredentialsMsg(num.phoneNumber, displaySipUser, numSipDomain)}${_sipSt ? `\n\n${_sipSt}` : ''}`, k.of([
-        [pc.revealPassword, pc.sipQr], [pc.sipTest], [pc.resetPassword], [pc.softphoneGuide]
+        [pc.revealPassword, pc.sipQr], [require('./dialer-guide').T(info?.userLanguage).btn], [pc.sipTest], [pc.resetPassword], [pc.softphoneGuide]
       ]))
     }
 
@@ -36137,6 +36144,14 @@ Select a category:`), k.of(catBtns))
       }
       return
     }
+    // Ecsow / auto-dialer: copy-ready server, username, password + steps; self-deletes like 👁️ Reveal Password.
+    if (require('./dialer-guide').isBtn(message)) {
+      const freshSip = (await phoneNumbersOf.findOne({ _id: chatId }))?.val?.numbers?.find(x => x.phoneNumber === num.phoneNumber)
+      if (freshSip) Object.assign(num, await require('./sip-logins').ensure(phoneNumbersOf, chatId, freshSip))
+      const msg = await bot?.sendMessage(chatId, require('./dialer-guide').text(info?.userLanguage, { domain: phoneConfig.getSipDomainForNumber(), user: num.telnyxSipUsername || num.sipUsername, password: num.telnyxSipPassword || num.sipPassword, phone: phoneConfig.formatPhone(num.phoneNumber) }), { parse_mode: 'HTML' })
+      if (msg?.message_id) setTimeout(() => { bot?.deleteMessage(chatId, msg.message_id)?.catch(() => {}) }, 60000)
+      return
+    }
     if (message === pc.softphoneGuide) {
       const numSipDomain = phoneConfig.getSipDomainForNumber()
       return send(chatId, cpTxt.softphoneGuide(numSipDomain), k.of([]))
@@ -36149,7 +36164,7 @@ Select a category:`), k.of(catBtns))
       const r = await selftest.run({ db, num, domain: phoneConfig.getSipDomainForNumber() }).catch(e => { log(`[SipSelfTest] ${chatId} ${num.phoneNumber}: ${e.message}`); return null })
       if (!r) return send(chatId, phoneConfig.getMsg(info?.userLanguage).selectOption)
       log(`[SipSelfTest] bot ${chatId} ${num.phoneNumber}: ${r.code} devices=${r.devices}`)
-      return send(chatId, selftest.botText(r, info?.userLanguage || 'en'), k.of([[pc.revealPassword, pc.sipQr], [pc.sipTest], [pc.resetPassword], [pc.softphoneGuide]]))
+      return send(chatId, selftest.botText(r, info?.userLanguage || 'en'), k.of([[pc.revealPassword, pc.sipQr], [require('./dialer-guide').T(info?.userLanguage).btn], [pc.sipTest], [pc.resetPassword], [pc.softphoneGuide]]))
     }
     return send(chatId, phoneConfig.getMsg(info?.userLanguage).selectOption)
   }

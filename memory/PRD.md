@@ -1026,3 +1026,8 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - ai-support.js: new "Auto dialers — Ecsow ("Escow"), VICIdial…: SUPPORTED" section (any paid plan's SIP login, caller ID = plan number, concurrent-call limit, per-minute + connection fee, Ecsow Tools→Options→SIP Account steps with brand SIP_DOMAIN). Verified answers live (says yes + setup steps). Trigger: Voodoo user 7516113198 asked about "Escow dialer", got a vague answer.
 - phone-config.js: number-activated message (5 langs) adds "Auto-dialer: Ecsow, VICIdial or any SIP dialer — same SIP login, this number is your caller ID".
 - lang (5): buyLeadsSelectAmount shows price ($40/1,000 + examples), validatorSelectAmount shows price + names free, clearer file-format choice, validatorSuccess/validatorBulkNumbersStart rewritten (counts, ETA), ammountIncorrect gives example; ld_2 literal "\n" bug fixed (en/fa).
+
+## 2026-12-03 — Ecsow guide button + pre-purchase plan picker
+- js/dialer-guide.js: "🤖 Use with Ecsow / auto-dialer" row in 🔑 SIP Credentials (both keyboards) → copy-ready server/username/auth user/password (<code>), Ecsow steps, caller ID, 10 concurrent, per-minute + connection fee; message self-deletes after 60 s (5 langs).
+- js/plan-picker.js: Get a Plan list now starts with "📱 Softphone calls · 🤖 Auto-dialer · ↪️ Call forwarding" + "Not sure which plan?" line; tap → cheapest available plan with the needed feature (sipCredentials / callForwarding; auto-dialer also names the cheapest Bulk IVR plan), recommended plan buttons first. Picks computed from phone-config (isPlanAvailable + canAccessFeature).
+- Tests: js/tests/test_plan_picker_dialer_guide.js (9) + webhook check of the guide button.
