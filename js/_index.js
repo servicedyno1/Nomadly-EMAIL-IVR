@@ -4265,19 +4265,19 @@ const loadData = async () => {
   require('./callengine/failover').setAlert((subject, html) => {
     const brand = process.env.CHAT_BOT_BRAND || 'Nomadly'
     notifyAdmin(`[${brand}] ${html}`)
-    if (process.env.CIVR_ADMIN_EMAIL) require('./cloudivr-web/auth').sendMail(process.env.CIVR_ADMIN_EMAIL, `[${brand}] ${subject}`, `<p>${html.replace(/\n/g, '<br>')}</p>`).catch(() => {})
+    require('./admin-mail').civrAdminMail(`[${brand}] ${subject}`, `<p>${html.replace(/\n/g, '<br>')}</p>`)
   })
   require('./wallet-audit').start({ db, log, alert: (subject, html) => {
     const brand = process.env.CHAT_BOT_BRAND || 'Nomadly'
     notifyAdmin(`[${brand}] ${html}`)
-    if (process.env.CIVR_ADMIN_EMAIL) require('./cloudivr-web/auth').sendMail(process.env.CIVR_ADMIN_EMAIL, `[${brand}] ${subject}`, `<p>${html.replace(/\n/g, '<br>')}</p>`).catch(() => {})
+    require('./admin-mail').civrAdminMail(`[${brand}] ${subject}`, `<p>${html.replace(/\n/g, '<br>')}</p>`)
   } })
   require('./infobip/requests').init({ db })
   require('./pending-orders').init({
     db, notifyAdmin,
     send: (id, text) => bot?.sendMessage(id, text, { parse_mode: 'HTML' }).catch(() => {}),
     email: (to, subject, html) => require('./cloudivr-web/auth').sendMail(to, subject, html).catch(() => {}),
-    adminEmail: (subject, html) => process.env.CIVR_ADMIN_EMAIL && require('./cloudivr-web/auth').sendMail(process.env.CIVR_ADMIN_EMAIL, subject, html).catch(() => {}),
+    adminEmail: (subject, html) => require('./admin-mail').civrAdminMail(subject, html),
     credit: (id, amt) => atomicIncrement(walletOf, id, 'usdIn', Number(amt) || 0),
     removeNumber: (id, phone) => phoneNumbersOf.updateOne({ _id: id }, { $pull: { 'val.numbers': { phoneNumber: phone, status: 'provisioning' } } }),
     removeFax: (id, phone) => db.collection('faxNumbers').deleteOne({ _id: phone, chatId: String(id), status: 'provisioning' }),
@@ -4295,7 +4295,7 @@ const loadData = async () => {
     let bv = null
     require('./twochat').init({
       db, notifyAdmin,
-      adminEmail: (subject, html) => process.env.CIVR_ADMIN_EMAIL && require('./cloudivr-web/auth').sendMail(process.env.CIVR_ADMIN_EMAIL, subject, html).catch(() => {}),
+      adminEmail: (subject, html) => require('./admin-mail').civrAdminMail(subject, html),
       birdVerify: () => (bv = bv || require('./bird-callerid-verify').createBirdVerify({ bird: require('./bird'), transcribe: null, db, log })),
       tellCustomer: async (id, phone) => {
         const text = `✅ Your number ${phone} is ready — calls reach it now. Open it to set up forwarding, voicemail or a menu.`
