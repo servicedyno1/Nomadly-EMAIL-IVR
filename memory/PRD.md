@@ -1105,3 +1105,8 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - His forward targets (+12033440626, +19126423293, +18174762138) answer in ~1 s every time (other customers' targets 5–29 s) → auto-answering phones/apps on his side; short 4–7 s calls are the caller hanging up after connect.
 - Permanent fix (96a954bc, live on app-main-b): `infobip/index.js checkTrunk()` re-enables the trunk if not ENABLED, run every 5 min from provider-health tick and instantly (≤1/min) when an unanswered Infobip leg fails 'unspecified'; admin alert (Telegram + throttled email); separate alert when 5+ instant leg failures in 10 min with trunk enabled.
 - Watch: trunk channelLimit = 10 concurrent calls, shared by all customers.
+
+## 2026-12-03 — Emily knows today's key actions + campaign key actions visible (6b1b1dc6, deployed app-main)
+- assist.js: OB_ACTS + fax; outbound pay = CloudIVR Mollie link (amount/currency/description) or own link; quick/campaign fields noPress/onVoicemail; OUTBOUND KEY ACTIONS knowledge (Texting Number US/CA, payment link → wallet, receipts, cash-out, email via bought domain + Email column, fax via Fax column, notify, stop, hangup); incoming email = owner lead alert to account email (never asks address); menu-mode stop key no longer stripped; keepLive keeps fileId/smsFrom on re-proposals; GAPS cover outbound rows (fax pick/upload, mollie amount, email domain unless context.emailDomain).
+- Campaigns.js: key-press choice as pills ("Route each key: text, pay, email, fax…") + hint link; Quick/Campaign pass noPress/onVoicemail + emailDomain context to Emily.
+- Live LLM checks (gpt-4.1-mini) on campaign/quick/ivr prompts proposed correct actions.
