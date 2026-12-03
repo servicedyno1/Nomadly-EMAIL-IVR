@@ -41,6 +41,16 @@ const E = (type, extra) => ce._onEvent({ type, ...extra })
   const b2 = last('call.initiated').call_control_id
   E('ChannelHangupRequest', { channel: { id: b2.slice(3) }, cause: 21 }); E('ChannelDestroyed', { channel: { id: b2.slice(3) } }); await wait(3200)
   ok('refused destination → softphone leg hung up', reqs.slice(before).some(r => r.method === 'delete' && r.url === '/channels/s2'))
+  // auto-dialer / softphone call: its own line is NOT answered until the far end answers (voicemail drops start on time)
+  E('StasisStart', { channel: { id: 's4', state: 'Ring', caller: { number: 'cvabc' } }, args: ['sip', '+13055550000', 'cvabc'] }); await wait()
+  const b4s = reqs.length
+  await ce.transferCall('ae:s4', '+13055550000', '+12025550000', {}); await wait()
+  const ans = () => reqs.slice(b4s).some(r => r.method === 'post' && r.url === '/channels/s4/answer')
+  ok('softphone leg rings (not answered) while the destination rings', !ans() && reqs.slice(b4s).some(r => r.url === '/channels/s4/ring'))
+  const b4 = last('call.initiated').call_control_id
+  E('ChannelStateChange', { channel: { id: b4.slice(3), state: 'Up' } }); await wait(50)
+  ok('destination answers → softphone leg answered, then bridged', ans() && reqs.slice(b4s).findIndex(r => r.url === '/channels/s4/answer') < reqs.slice(b4s).findIndex(r => r.url?.endsWith('/addChannel')))
+
   // a call the engine no longer has is ended by the sweep (missed hang-up event)
   E('StasisStart', { channel: { id: 's3', state: 'Up', caller: { number: 'cvabc' } }, args: ['sip', '+12125550000', 'cvabc'] }); await wait()
   ce._legs.get('ae:s3').startedAt = new Date(Date.now() - 120000).toISOString()
