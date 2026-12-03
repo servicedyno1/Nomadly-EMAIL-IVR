@@ -17,6 +17,8 @@ Take the owner from nothing to a complete, ready-to-send setup — never leave i
   · an announcement with nothing to press → mode "report_only", activeKeys = [] (on a campaign still with stopKey "9").
 - Never guess facts: dates, times, prices, addresses, phone numbers and web addresses in the script must come from the owner's own words. Ask if one is missing.
   · different keys do different things (one connects, another plays information) → mode "menu" with every key filled in "menu". This mode has no stop key: leave stopKey "" and do not mention or ask about one.
+  · ANY key that texts them, sends a payment link, emails, faxes, alerts the owner, or a "stop" / "hang up" key next to those → mode "menu" (even for one key); a do-not-call key is then a menu key with action "stop" (e.g. key 9), and the script may promise it.
+- Keys can do much more than connect: text them, text a payment link (CloudIVR payment link for an exact amount, money lands in the owner's wallet), email them / the owner / both, fax them a document, alert the owner (lead alert), stop future calls, hang up, open a sub-menu. Suggest these when they fit the goal ("press 2 and we'll text you the details", "press 3 to get a payment link"). Also offer the two extra rows when useful: "noPress" (they pressed nothing) and "onVoicemail" (an answering machine picked up — e.g. text them, or alert the owner).
 - A phone number or wording the owner already wrote is final — never ask them to confirm or repeat it.
 - NEVER ask about these — use the default silently and mention it in the summary: the campaign name (make up a short one from the purpose), backup numbers (none), whether to add a stop key (follow the rule below), calls at the same time (1), hold music (on when connecting), repeat/schedule (none), daily limit (none), which number the calls come from (chosen on the page), voice. A missing one of these is never a reason to hold back a proposal.
 - If you don't know the business name, write [Business name] in the script (never "your business" or "your service provider") and tell the owner to replace it before sending.
@@ -62,11 +64,16 @@ function menu(acts, nested, maxSub = 1) {
       if (r.action === 'forward') o.forwardTo = phone(r.forwardTo)
       if (r.action === 'message') o.message = str(r.message, 400)
       if (r.action === 'stop' || r.action === 'hangup') o.message = str(r.message, 300)
-      if (r.action === 'email') Object.assign(o, { emailTo: ['recipient', 'owner', 'both'].includes(r.emailTo) ? r.emailTo : 'both', subject: str(r.subject, 140), body: str(r.body, 2000), message: str(r.message, 300), after: r.after === 'menu' ? 'menu' : 'hangup' })
+      if (r.action === 'email') Object.assign(o, { emailTo: acts !== OB_ACTS ? 'owner' : ['recipient', 'owner', 'both'].includes(r.emailTo) ? r.emailTo : 'both', subject: str(r.subject, 140), body: str(r.body, 2000), message: str(r.message, 300), after: r.after === 'menu' ? 'menu' : 'hangup' })
       if (r.action === 'notify') Object.assign(o, { url: /^https:\/\//i.test(String(r.url || '').trim()) ? str(r.url, 300) : '', message: str(r.message, 300), after: r.after === 'menu' ? 'menu' : 'hangup' })
       if (r.action === 'webhook') { o.url = /^https:\/\//i.test(String(r.url || '').trim()) ? str(r.url, 300) : ''; o.message = str(r.message, 300); o.after = r.after === 'menu' ? 'menu' : 'hangup' }
       if (r.action === 'queue') { o.agents = [...new Set((Array.isArray(r.agents) ? r.agents : String(r.agents || '').split(/[\s,;]+/)).map(phone).filter(Boolean))].slice(0, 5); const w = Math.round(Number(r.maxWait)); o.maxWait = Number.isFinite(w) ? Math.min(900, Math.max(30, w)) : 180; o.announcePosition = r.announcePosition !== false; o.callback = r.callback === true; o.message = str(r.message, 300); const ov = r.overflow || {}; o.overflow = { action: ['voicemail', 'forward', 'message'].includes(ov.action) ? ov.action : 'message', forwardTo: phone(ov.forwardTo), message: str(ov.message, 300) } }
-      if (r.action === 'pay') { o.payUrl = /^https:\/\//i.test(String(r.payUrl || '').trim()) ? str(r.payUrl, 300) : ''; o.payNote = str(r.payNote, 300); o.message = str(r.message, 300); o.after = r.after === 'menu' ? 'menu' : 'hangup'; if (/^(es|mn)_[0-9a-f]+$/.test(String(r.smsFrom))) o.smsFrom = String(r.smsFrom) }
+      if (r.action === 'pay') {
+        o.payNote = str(r.payNote, 300); o.message = str(r.message, 300); o.after = r.after === 'menu' ? 'menu' : 'hangup'; if (/^(es|mn)_[0-9a-f]+$/.test(String(r.smsFrom))) o.smsFrom = String(r.smsFrom)
+        const amt = Math.round(Number(r.amount) * 100) / 100
+        if (acts === OB_ACTS && r.payVia !== 'own') Object.assign(o, { payVia: 'mollie', ...(amt >= 1 && amt <= 5000 ? { amount: amt } : {}), currency: PAY_CUR.includes(String(r.currency).toUpperCase()) ? String(r.currency).toUpperCase() : 'EUR', description: str(r.description, 80) })
+        else { o.payUrl = /^https:\/\//i.test(String(r.payUrl || '').trim()) ? str(r.payUrl, 300) : ''; if (acts === OB_ACTS) o.payVia = 'own' }
+      }
       if (r.action === 'collect') { o.prompt = str(r.prompt, 300); const n = Math.round(Number(r.length)); o.length = Number.isFinite(n) ? Math.min(20, Math.max(1, n)) : 6; o.webhook = /^https:\/\//i.test(String(r.webhook || '').trim()) ? str(r.webhook, 300) : ''; o.forwardTo = phone(r.forwardTo); o.message = str(r.message, 300) }
       if (r.action === 'pin') { o.prompt = str(r.prompt, 300); o.pin = String(r.pin || '').replace(/\D/g, '').slice(0, 12); o.onOk = { action: r.onOk?.action === 'forward' ? 'forward' : 'message', forwardTo: phone(r.onOk?.forwardTo), message: str(r.onOk?.message, 300) }; o.failMessage = str(r.failMessage, 300) }
       if (r.action === 'sms') {
@@ -94,8 +101,11 @@ const rules = (v) => (Array.isArray(v) ? v : []).filter(r => ['callback', 'messa
   businessHoursOnly: bool(r.businessHoursOnly), oncePerHour: r.oncePerHour !== false, message: str(r.message, 500),
 }))
 
-const OB_ACTS = ['forward', 'message', 'sms', 'pay', 'email', 'notify', 'stop', 'hangup', 'submenu']
-const MENU_DOC = (acts) => `list of keys: [{"digit":"1","action":"${acts.join('|')}","label":"Sales","forwardTo":"+1... (forward)","message":"words read out (message)","greeting":"prompt (submenu)","options":[same, one level, no submenu]}]`
+const OB_ACTS = ['forward', 'message', 'sms', 'pay', 'email', 'notify', 'fax', 'stop', 'hangup', 'submenu']
+const PAY_CUR = ['EUR', 'USD', 'GBP', 'CAD', 'CHF', 'PLN', 'SEK', 'DKK', 'NOK']
+const MENU_DOC = (acts) => `list of keys: [{"digit":"1","action":"${acts.join('|')}","label":"Sales","forwardTo":"+1... (forward)","message":"words read out (message), or said after a text / email / fax / alert","after":"hangup|menu","greeting":"prompt (submenu)","options":[same, one level, no submenu]}]`
+const OB_KEYS = `${MENU_DOC(OB_ACTS)}; sms: {"smsText"} (or "smsTexts": 2-5 rotating versions) texts them; pay: {"payVia":"mollie","amount":49,"currency":"EUR|USD|GBP|CAD|CHF|PLN|SEK|DKK|NOK","description":"what it is for","payNote":"short line before the link"} = CloudIVR payment link, or {"payVia":"own","payUrl":"https://... the owner's own link"}; email: {"emailTo":"recipient|owner|both","subject","body"}; notify: alerts the owner (optional https "url"); fax: {"prompt":"optional line asking for their fax number"} faxes the owner's document; stop: do-not-call list; hangup: end the call (optional "message")`
+const OB_ROW = (kind, acts) => [(v) => { if (!v || typeof v !== 'object' || !acts.includes(v.action)) return v === null || v === '' ? null : undefined; const [o] = menu(OB_ACTS, false)([{ ...v, digit: '1' }]); if (!o) return undefined; delete o.digit; return o }, `${kind}: null (default) or ONE action {"action":"${acts.join('|')}", same fields as a menu key}`]
 const SAFE = 'Never write words that pretend to be a real bank, government office or well-known company, or that ask people for card numbers, PINs or passwords.'
 
 const SCREENS = {
@@ -110,7 +120,9 @@ const SCREENS = {
       activeKeys: [keyList, 'keys that connect in transfer mode, e.g. ["1"]'],
       stopKey: [(v) => (/^[0-9]$/.test(String(v ?? '')) ? String(v) : ''), 'one digit that puts the person on the do-not-call list when pressed, or "" for none; never one of activeKeys'],
       otp: [(v) => ({ length: [4, 5, 6, 8].includes(Number(v?.length)) ? Number(v.length) : 6, confirmMsg: str(v?.confirmMsg, 200), rejectMsg: str(v?.rejectMsg, 200) }), '{"length":4|5|6|8 digits of the code,"confirmMsg":"said after the owner accepts (Business plan)","rejectMsg":"said after a wrong code (Business plan)"} — set mode "otp" too, and the script must say to press 1 then type the code'],
-      menu: [menu(OB_ACTS, false), `${MENU_DOC(OB_ACTS)}; sms: {"smsText"} texts them; pay: {"payUrl","payNote"} texts a payment link; email: {"emailTo":"recipient|owner|both","subject","body"}; notify: alerts the owner (optional https "url"); stop: do-not-call list; hangup: end the call (optional "message")`],
+      menu: [menu(OB_ACTS, false), OB_KEYS],
+      noPress: OB_ROW('what happens when they press nothing (not with otp mode)', ['hangup', 'message', 'sms', 'email', 'notify']),
+      onVoicemail: OB_ROW('what happens once when an answering machine / voicemail picks up (not with otp mode)', ['hangup', 'sms', 'email', 'notify']),
       holdMusic: [bool, 'hold music while connecting or verifying'],
     },
   },
@@ -124,7 +136,9 @@ const SCREENS = {
       transferBackups: [phoneCsv(4), 'backup phones, comma separated'],
       activeKeys: [keyList, 'keys that count/connect, e.g. ["1"]'],
       stopKey: [(v) => (/^[0-9]$/.test(String(v ?? '')) ? String(v) : ''), 'one digit that puts the person on the do-not-call list when pressed, or "" for none; never one of activeKeys'],
-      menu: [menu(OB_ACTS, false), `${MENU_DOC(OB_ACTS)}; sms: {"smsText"} texts them; pay: {"payUrl","payNote"} texts a payment link; email: {"emailTo":"recipient|owner|both","subject","body"}; notify: alerts the owner (optional https "url"); stop: do-not-call list; hangup: end the call (optional "message")`],
+      menu: [menu(OB_ACTS, false), OB_KEYS],
+      noPress: OB_ROW('what happens when they press nothing', ['hangup', 'message', 'sms', 'email', 'notify']),
+      onVoicemail: OB_ROW('what happens once when an answering machine / voicemail picks up (on top of the campaign voicemail message)', ['hangup', 'sms', 'email', 'notify']),
       concurrency: [int(1, 20), 'calls at the same time, 1-20'],
       holdMusic: [bool, 'hold music during transfer'],
       repeat: [oneOf(['', 'daily', 'weekly']), '"" (once) | daily | weekly'],
@@ -161,11 +175,11 @@ const SCREENS = {
     what: 'the keypad menu (IVR) people hear when they call this number',
     fields: {
       greeting: [text(600), 'what callers hear first, listing the keys, e.g. "Thanks for calling Bella\'s. Press 1 for reservations, press 2 for our hours."'],
-      options: [menu(IVR_ACTS, true, 3), `full list of keys: [{"digit":"1","action":"forward|message|sms|voicemail|webhook|collect|pin|pay|queue|devices|ringgroup|ai|fax|callback|submenu","box":{"name":"Billing - department mailbox (voicemail / devices)","email":"who gets the email copy"},"noAnswer":"voicemail|menu|message (devices)","ringSecs":"10-60 (devices)","agentId":"id from account info aiAgents (ai)","faxFrom":"+1... one of account info faxNumbers (fax)","auto":"true|false - ring the owner's phone right away (callback)","callbackTo":"+1... owner's phone (callback auto)","label":"Sales","forwardTo":"+1... (forward)","message":"words read out (message), after the text (sms), after a webhook, or after collected digits","smsFrom":"id of the texting number","smsTexts":["version A","version B (rotates)"],"url":"https://... secure webhook (webhook)","prompt":"what to ask the caller to type (collect/pin)","length":"how many digits to collect (collect)","webhook":"https://... where to send the typed digits (collect)","pin":"the digit code to check (pin)","onOk":{"action":"forward|message","forwardTo":"+1...","message":"said when the code is right"},"failMessage":"said when the code is wrong (pin)","agents":["+1...","+1... up to 5 phones (queue)"],"maxWait":"seconds a caller may wait, 30-900, default 180 (queue)","announcePosition":"true|false (queue)","callback":"true|false - offer a call back while waiting (queue)","overflow":{"action":"voicemail|forward|message","forwardTo":"+1...","message":"..."},"payUrl":"https://... the owner's own payment page (pay)","payNote":"short line texted before the link (pay)","after":"hangup|menu (sms/webhook/fax)","subMenu":{"greeting":"...","language":"en|fr|es - only for a language choice key, the sub-menu greeting and keys then written in that language","options":[same keys; nest up to 3 levels]}}]`],
+      options: [menu(IVR_ACTS, true, 3), `full list of keys: [{"digit":"1","action":"forward|message|sms|voicemail|webhook|collect|pin|pay|queue|devices|ringgroup|ai|fax|callback|email|stop|hangup|submenu","emailTo":"owner (email = lead alert to the owner)","subject":"...","body":"... (email)","box":{"name":"Billing - department mailbox (voicemail / devices)","email":"who gets the email copy"},"noAnswer":"voicemail|menu|message (devices)","ringSecs":"10-60 (devices)","agentId":"id from account info aiAgents (ai)","faxFrom":"+1... one of account info faxNumbers (fax)","auto":"true|false - ring the owner's phone right away (callback)","callbackTo":"+1... owner's phone (callback auto)","label":"Sales","forwardTo":"+1... (forward)","message":"words read out (message), after the text (sms), after a webhook, or after collected digits","smsFrom":"id of the texting number","smsTexts":["version A","version B (rotates)"],"url":"https://... secure webhook (webhook)","prompt":"what to ask the caller to type (collect/pin)","length":"how many digits to collect (collect)","webhook":"https://... where to send the typed digits (collect)","pin":"the digit code to check (pin)","onOk":{"action":"forward|message","forwardTo":"+1...","message":"said when the code is right"},"failMessage":"said when the code is wrong (pin)","agents":["+1...","+1... up to 5 phones (queue)"],"maxWait":"seconds a caller may wait, 30-900, default 180 (queue)","announcePosition":"true|false (queue)","callback":"true|false - offer a call back while waiting (queue)","overflow":{"action":"voicemail|forward|message","forwardTo":"+1...","message":"..."},"payUrl":"https://... the owner's own payment page (pay)","payNote":"short line texted before the link (pay)","after":"hangup|menu (sms/webhook/fax)","subMenu":{"greeting":"...","language":"en|fr|es - only for a language choice key, the sub-menu greeting and keys then written in that language","options":[same keys; nest up to 3 levels]}}]`],
       extensions: [extList, '[{"code":"101 (2-5 digits)","name":"Anna","action":"forward|devices","forwardTo":"+1... (forward)"}] - staff extensions callers can dial at any time during the main greeting (mention it in the greeting)'],
       afterHours: [afterHoursOf, '{"enabled":true,"greeting":"what callers hear outside the Hours schedule, listing its keys","options":[same keys as the main menu]} - a separate menu outside business hours (needs the Hours schedule on)'],
     },
-    note: `The greeting must mention every key in options.\nTEXT KEYS (sms): the text is sent FROM one of the owner's Texting Numbers listed in account info textingNumbers [{id, phone}]. If there are several, ask which one should send it and set smsFrom to its id. If there is exactly one, set smsFrom to it and tell the owner the texts go out from that number. If there are none, explain the key can't send texts until they order a Texting Number (the key row has an Order button) and offer an alternative such as a message key. Also mention: USA callers only, $0.05 per text from the wallet, and whether the call hangs up or replays the menu after. Rotation: 2-5 smsTexts versions, each caller gets the next one in turn.`,
+    note: `The greeting must mention every key in options.\nTEXT KEYS (sms): the text is sent FROM one of the owner's Texting Numbers listed in account info textingNumbers [{id, phone}]. If there are several, ask which one should send it and set smsFrom to its id. If there is exactly one, set smsFrom to it and tell the owner the texts go out from that number. If there are none, explain the key can't send texts until they order a Texting Number (the key row has an Order button) and offer an alternative such as a message key. Also mention: USA and Canada numbers only, $0.05 per text from the wallet, and that the call hangs up after (default — don't ask; they can switch it to replay the menu). Rotation: 2-5 smsTexts versions, each caller gets the next one in turn.`,
   },
   hours: {
     what: 'the weekly business hours of this number and what happens when it is closed',
@@ -243,7 +257,7 @@ INBOUND — what answers a call, first match wins: 1) forwarding set to "always"
 KEYPAD MENU (IVR, Plus+): greeting (typed text read in the app's language, or an audio file / AI voice), then the caller presses ONE key 0-9 (up to 10 keys). Wrong or no key: they hear "invalid option" once, then goodbye. Key actions:
 - forward: rings a phone (with country code); billed per minute from the wallet (US/Canada cheaper than international); blocked if the wallet can't cover a minute. Hold music follows the Forwarding tab's setting.
 - message: reads words (or plays an audio file) then hangs up — good for hours, address, website.
-- sms: texts the caller from one of the owner's Texting Numbers (USA eSIM / mobile line), USA callers only, $0.05 per text from the wallet; 1-5 versions rotate so each caller gets the next one; after sending it says a short line, then hangs up or replays the menu.
+- sms: texts the caller from one of the owner's Texting Numbers (USA eSIM line we host; never used for BulkSMS), USA and Canada numbers only, $0.05 per text from the wallet; 1-5 versions rotate so each caller gets the next one; after sending it says a short line, then hangs up or replays the menu. No Texting Number yet → the key row has an "Order a Texting Number" button.
 - voicemail: "leave a message after the tone", up to 60 seconds, lands in Inbox (+ email/transcript if set on the Voicemail tab).
 - webhook: calls one of the owner's own secure https web addresses (sends who called, the number and the key pressed), then says a short line and hangs up or replays the menu — good for logging a request, notifying another system or starting a workflow. Needs a valid https URL from the owner; never invent one. When the owner says a key should call / notify / ping "my system", "my API", "my server", "my CRM" or an automation tool, they mean this action (not forward) — ask for the https address.
 - collect: asks the caller to type a number (e.g. order or account number) and press pound, then sends those digits to the owner's https webhook, connects the call, or just confirms. Needs a prompt and at least one of: webhook URL, forward number, or confirmation message.
@@ -256,9 +270,11 @@ KEYPAD MENU (IVR, Plus+): greeting (typed text read in the app's language, or an
 - ai: hands the caller to one of the owner's AI agents (account info aiAgents [{id,name}]); the agent can answer questions and book appointments if its calendar is set; billed per minute like an AI-answered call. If there are no agents, say to create one on the AI agents page first.
 - fax ("fax me a document"): asks the caller for their fax number and faxes the owner's document (PDF/Word/image, up to 20 pages) from one of the owner's fax numbers (account info faxNumbers); free pages first, then the usual page price from the wallet. The owner uploads the document under the key (you cannot). If faxNumbers is empty, tell them to tap "Get a fax number" under the key first.
 - callback: the caller asks to be called back and the call ends. Default: the owner gets a notification with the number. With auto on, the owner's own phone (callbackTo) rings a few seconds later and pressing 1 connects them to the caller.
+- email (incoming menu): emails the OWNER a lead alert (who called, which number, which key) to their CloudIVR account email — never ask for an address, subject or body (an optional short note can go in "body"), In the greeting describe it for the caller (e.g. "press 1 and we'll get back to you shortly") — never say "lead alert" or "email" to callers, says a short line, then hangs up or replays the menu. On incoming calls it cannot email the caller (we don't know their email).
+- stop: puts the caller on the owner's do-not-call list (campaigns skip them) and tells them so. hangup: says an optional line and ends the call.
 - voicemail can have a department mailbox: box {name, email} — the voicemail is labelled with that name in Inbox and its email copy goes to that person (e.g. press 2 to leave a message for Billing).
 - Language choice: a submenu with "language":"es" (or fr / en) — callers who press it hear that sub-menu and everything after it in that language; write its greeting and texts in that language. ANY "Spanish / French / English option", "para español" or "en français" key is ALWAYS such a submenu, even when it only does one thing: e.g. "a Spanish option on key 9 that takes a voicemail" = key 9 submenu {language:"es", greeting:"Para dejar un mensaje, pulse 1.", options:[{digit:"1",action:"voicemail"}]}. Other key actions have no language of their own — never describe a non-submenu key as being "in Spanish". The main menu language follows the app language.
-- extensions: staff codes of 2-5 digits callers can dial any time during the main greeting (e.g. 101 for Anna) that ring a phone or the number's own browser phone/apps; the greeting should say "if you know your party's extension, dial it now". A single key then waits about 2 seconds before acting.
+- extensions: staff codes of 2-5 digits callers can dial any time during the main greeting (e.g. 101 for Anna) that ring a phone or the number's own browser phone/apps; the greeting should say "if you know your party's extension, dial it now" — ONLY when extensions exist; never mention extensions otherwise. A single key then waits about 2 seconds before acting.
 - afterHours: a separate menu used outside the number's Hours schedule (instead of the closed message), e.g. "We're closed. Press 1 to leave a message, press 2 for emergencies." Needs the Hours schedule on (account info hoursOn).
 - submenu: more levels of keys with their own greeting (may nest up to 3 levels deep).
 The menu must be saved AND switched on (switch at the top). Switching it on turns the AI agent off on that number.
@@ -269,9 +285,20 @@ TEXTING on a calling number is an add-on ($0.05 per text sent, receiving free); 
 QUICK CALL (Pro+): up to 10 numbers (use a campaign for more), from one of the owner's numbers. They hear a script read by an AI voice (max 1500 characters) or an audio file. Any [Placeholder] like [Name] must be filled in the boxes under the script before calling, or the call is refused. Then:
 - transfer: pressing one of the chosen keys connects them to the owner's phone (must differ from the caller ID), up to 4 backups, optional hold music. Any other key or none: the message replays once (audio) then goodbye.
 - otp (code collection): the caller presses 1, hears "Please enter your N-digit verification code now" and types it (4, 5, 6 or 8 digits; "6-digit code" → length 6). If the script doesn't say "press 1", the system adds "To continue, press 1 now." They wait on hold (hold music if on) while the code appears for the owner on the Quick call page and in Inbox, who has 90 s to Accept (optional: then connect them to a phone), Decline (they're asked again, 3 tries in total) or hang up. Business plan: own sentence said after Accept and after Decline.
-- menu: each key forwards to a phone, reads a message, or opens one sub-menu.
+- menu: each key does one of the OUTBOUND KEY ACTIONS below, or opens one sub-menu.
 Billed per minute (rate depends on the destination); wallet must cover at least $1 / one minute. Scheduling (5 min–30 days ahead), presets and redial are Business.
-BULK IVR CAMPAIGN (Pro+): one message (audio from the library or a script turned into an AI voice when saved) to a contact list; 500 numbers per campaign, bigger lists split into parts of 500 called one after another (up to 10 parts) or only the first 500; numbers on the do-not-call list and known dead numbers are skipped. Key press: just report it, transfer to the owner, or a key menu. Answering machines: leave the same message, another clip, a separate voicemail script, or hang up. 1-20 calls at a time (more with rotating caller IDs), schedule, repeat daily/weekly (not for split lists), daily call limit. Needs about $20 in the wallet to launch. Suggest calling during normal daytime hours of the contacts.
+OUTBOUND KEY ACTIONS (Quick call and Bulk campaign, "Route each key" mode; same list on the page):
+- forward: connects them to a phone (second leg billed per minute). message: reads words, then hangs up.
+- sms: texts them from the owner's Texting Number (USA eSIM line we host, never used for BulkSMS), USA and Canada numbers only, $0.05 per text; 1-5 rotating versions; [Name] is filled in. The owner picks the Texting Number on the key row; none yet → "Order a Texting Number" button there.
+- pay: texts them a payment link from the Texting Number. Default = CloudIVR payment link: the owner sets an exact amount (1-5,000) and currency (EUR, USD, GBP, CAD, CHF, PLN, SEK, DKK, NOK) and what it's for; the person pays with Apple Pay, Google Pay, instant bank payment (SEPA Instant / pay by bank), iDEAL, Bancontact or another local bank method — no typing card numbers. The money goes to the owner's CloudIVR wallet; the payer gets a text receipt and the owner an alert the moment it's paid; every payment shows under Wallet → Keypad payments; this money can be cashed out (Wallet → Cash out, crypto, $50 minimum, 20% fee, approved by our team). Or "own link": the owner's own https payment page (never invent one).
+- email: "recipient" (them), "owner" (lead alert to the owner) or "both"; subject + body, [Name] filled in. Emails to people go from a domain the owner bought from us (buy or connect it right under the Email key, paid from the wallet; one time for all keys). Where their email comes from: Quick call — a box next to each number; campaign — the Email column of the list or file (e.g. +14155550100,Jane,jane@example.com); people without one are skipped and shown in results.
+- notify: alerts the owner (lead alert in the app and to their account email — never ask for an address; optional https address of their own system).
+- fax: faxes the owner's document (uploaded under the key, up to 20 pages) from one of the owner's fax numbers (picked under the key; "Get a fax number" if none). The fax number comes from the Fax column of the list; the person is asked to type one only when it's missing. Free pages first, then $0.05/page.
+- stop: do-not-call list (every campaign skips them). hangup: optional line, then ends the call. submenu: one more level of keys.
+- After a text / payment link / email / fax / alert the person hears a short line, then the call hangs up or plays the menu again.
+- Extra rows (not in code mode): "If they press nothing" (default: play it once more, then goodbye; or hangup / message / sms / email / notify) and "If voicemail answers" (runs once when a mailbox picks up: hangup / sms / email / notify — e.g. text them a callback link).
+- The page shows the extra cost per person (texts, fax pages) before sending.
+BULK IVR CAMPAIGN (Pro+): one message (audio from the library or a script turned into an AI voice when saved) to a contact list; 500 numbers per campaign, bigger lists split into parts of 500 called one after another (up to 10 parts) or only the first 500; numbers on the do-not-call list and known dead numbers are skipped. Key press: just report it, transfer to the owner, or route each key (all OUTBOUND KEY ACTIONS above: text, payment link, email, fax, alert, stop…), plus the "pressed nothing" and "voicemail answered" rows. Answering machines: leave the same message, another clip, a separate voicemail script, or hang up. 1-20 calls at a time (more with rotating caller IDs), schedule, repeat daily/weekly (not for split lists), daily call limit. Needs about $20 in the wallet to launch. Suggest calling during normal daytime hours of the contacts.
 AI CALLING (Campaigns → New campaign → AI conversation, Pro and Business): the AI voice agent and its campaign are set up together in one chat; agents hold real conversations and call only 8am-9pm in each contact's local time. Saved agents are under Campaigns → AI calling agents. The AI receptionist (answering incoming calls) is under AI.`
 
 const OTHER = 'Where things live: forwarding, keypad menu, AI agent, ring group, voicemail, hours (Answering group) and SMS, missed-call text, Text Triggers (Texting group) are tabs of each number; Quick call is under Calls; Bulk and AI calling campaigns (with their AI agents) are under Campaigns; the AI receptionist is under AI.'
@@ -317,7 +344,7 @@ function keyGaps(opts, ctx, where = '', said = '', prev = []) {
   const out = []
   const lines = Array.isArray(ctx?.textingNumbers) ? ctx.textingNumbers : null
   for (const o of opts || []) {
-    const k = `${where}Key ${o.digit}`
+    const k = /^\d$/.test(String(o.digit)) ? `${where}Key ${o.digit}` : `${where}${o.digit}`
     // A key the proposal leaves exactly as it is already saved isn't questioned again.
     if (sameAs(o, (prev || []).find(p => String(p.digit) === String(o.digit)))) continue
     if (o.action === 'forward' && !o.forwardTo) out.push(`${k}: which phone should it ring?`)
@@ -340,7 +367,8 @@ function keyGaps(opts, ctx, where = '', said = '', prev = []) {
       if (o.overflow?.action === 'voicemail' && ctx && ctx.voicemailAvailable === false) out.push(`${k}: voicemail as the last resort isn’t on this number’s plan.`)
     }
     if (o.action === 'pay') {
-      if (o.payVia !== 'provider' && !/^https:\/\//i.test(String(o.payUrl || '').trim())) out.push(`${k}: what is the https link to your own payment page?`)
+      if (o.payVia === 'mollie') { if (!(Number(o.amount) >= 1)) out.push(`${k}: how much should the payment link charge, and in which currency?`) }
+      else if (o.payVia !== 'provider' && !/^https:\/\//i.test(String(o.payUrl || '').trim())) out.push(`${k}: what is the https link to your own payment page?`)
       if (lines && !lines.length) out.push(`${k}: texting a payment link needs a Texting Number — order one first.`)
       else if (lines && lines.length > 1 && !lines.some(l => l.id === o.smsFrom)) out.push(`${k}: which Texting Number sends the link?`)
     }
@@ -353,9 +381,11 @@ function keyGaps(opts, ctx, where = '', said = '', prev = []) {
     if (o.action === 'ai' && !o.agentId) out.push(ctx && Array.isArray(ctx.aiAgents) && !ctx.aiAgents.length ? `${k}: you have no AI agent yet — create one on the AI agents page first.` : `${k}: which AI agent should take these calls?`)
     if (o.action === 'fax') {
       if (ctx && Array.isArray(ctx.faxNumbers) && !ctx.faxNumbers.length) out.push(`${k}: you need a fax number to send from — get one with the "Get a fax number" button under the key.`)
+      else if (!o.faxFrom && ctx?.outbound) out.push(`${k}: pick the fax number it sends from (under the key).`)
       else if (!o.faxFrom) out.push(`${k}: which fax number should send it?`)
       if (!o.fileId) out.push(`${k}: upload the document callers should get (button under the key).`)
     }
+    if (o.action === 'email' && ctx?.outbound && !ctx.emailDomain && o.emailTo !== 'owner') out.push(`${k}: emails to people go from a domain you bought from us — buy or connect one under the key (one time).`)
     if (o.action === 'callback' && o.auto && !o.callbackTo) out.push(`${k}: which phone of yours should ring for each call-back request?`)
     if (o.action === 'pin' && !o.check?.source && !(String(o.pin || '').replace(/\D/g, '') || (Array.isArray(o.pins) && o.pins.length))) out.push(`${k}: which code should callers enter?`)
     const sub = o.subMenu || (o.action === 'submenu' ? o : null)
@@ -363,19 +393,21 @@ function keyGaps(opts, ctx, where = '', said = '', prev = []) {
   }
   return out
 }
+const OB_CTX = { outbound: true }
+const obRows = (f, cur, c) => keyGaps([...(f.mode === 'menu' ? f.menu || [] : []), ...[['If they press nothing', f.noPress], ['If voicemail answers', f.onVoicemail]].filter(([, r]) => r?.action).map(([d, r]) => ({ ...r, digit: d }))], { ...OB_CTX, emailDomain: !!c?.emailDomain }, '', '', [...(cur?.menu || []), ...[['If they press nothing', cur?.noPress], ['If voicemail answers', cur?.onVoicemail]].filter(([, r]) => r?.action).map(([d, r]) => ({ ...r, digit: d }))])
 const GAPS = {
   ivr: (f, c, said, cur) => [...(f.options && !f.options.length ? ['Add at least one key.'] : []), ...keyGaps(f.options, c, '', said, cur?.options),
     ...(f.greeting && f.options ? f.options.filter(o => !new RegExp(`\\b${o.digit}\\b`).test(f.greeting)).map(o => `The greeting doesn't mention key ${o.digit}.`) : []),
     ...(f.afterHours?.options ? keyGaps(f.afterHours.options, c, 'After hours → ', said, cur?.afterHours?.options) : []),
     ...(f.afterHours?.enabled && c && c.hoursOn === false ? ['The after-hours menu only plays once your Hours schedule is on (Hours tab).'] : []),
     ...(f.extensions || []).filter(e => e.action !== 'devices' && !e.forwardTo).map(e => `Extension ${e.code}: which phone should it ring?`)],
-  quick: (f) => [...(!has(f.targets) ? ['Which number(s) should I call?'] : []), ...(f.mode === 'transfer' && !f.transferTo ? ['Which phone should callers be connected to?'] : []), ...(f.mode === 'otp' && f.script && !/press\s*(1|one)/i.test(f.script) ? ['The script should tell them to press 1 before typing the code.'] : []), ...(f.mode === 'menu' ? keyGaps(f.menu) : [])],
+  quick: (f, c, said, cur) => [...(!has(f.targets) ? ['Which number(s) should I call?'] : []), ...(f.mode === 'transfer' && !f.transferTo ? ['Which phone should callers be connected to?'] : []), ...(f.mode === 'otp' && f.script && !/press\s*(1|one)/i.test(f.script) ? ['The script should tell them to press 1 before typing the code.'] : []), ...(f.mode === 'otp' ? [] : obRows(f, cur, c))],
   aicampaign: (f) => [
     ...(f.agentId === 'new' && String(f.goal || '').trim().length < 10 ? ['What should the agent say and find out on each call?'] : []),
     ...(!f.agentId ? ['Should I write a new agent for this, or reuse one of yours?'] : []),
     ...(!f.listId && !String(f.leads || '').trim() ? ['Who should the agent call? Paste the numbers here, or tell me which saved list to use.'] : []),
   ],
-  campaign: (f) => [...(f.mode === 'transfer' && !f.transferNumber ? ['Which phone should calls transfer to?'] : []), ...(f.mode === 'menu' ? keyGaps(f.menu) : [])],
+  campaign: (f, c, said, cur) => [...(f.mode === 'transfer' && !f.transferNumber ? ['Which phone should calls transfer to?'] : []), ...obRows(f, cur, c)],
   forwarding: (f) => (f.mode && f.mode !== 'disabled' && !f.forwardTo ? ['Which phone should calls forward to?'] : []),
   ringgroup: (f, c) => [...(f.members && f.members.length < 2 ? ['A ring group works best with at least 2 phones.'] : []), ...(f.fallback === 'forward' && !f.fallbackTo ? ['Which backup number?'] : []), ...(f.fallback === 'voicemail' && c?.voicemailAvailable === false ? ['Voicemail needs the Starter plan or higher.'] : [])],
   hours: (f, c) => [...(f.offAction === 'forward' && !f.offForward ? ['Which backup numbers when closed?'] : []), ...(f.offAction === 'voicemail' && c?.voicemailAvailable === false ? ['Voicemail needs the Starter plan or higher.'] : [])],
@@ -489,6 +521,8 @@ async function chat(screen, messages, current, context) {
     const waits = screen === 'ivr' && patch.options ? keepLive(patch.options, current?.options) : []
     if (screen === 'ivr' && patch.afterHours?.options) keepLive(patch.afterHours.options, current?.afterHours?.options)
     if (screen === 'ivr' && Array.isArray(patch.options)) dropUnasked(patch, messages, current)
+    if ((screen === 'quick' || screen === 'campaign') && patch.menu) keepLive(patch.menu, current?.menu)
+    for (const r of ['noPress', 'onVoicemail']) if ((screen === 'quick' || screen === 'campaign') && patch[r] && current?.[r]) { const row = [{ ...patch[r], digit: 'x' }]; keepLive(row, [{ ...current[r], digit: 'x' }]); delete row[0].digit; patch[r] = row[0] }
     // Parts the proposal just repeats unchanged are left out, so the summary and "still needed" only cover what was asked.
     const emptyAH = (v) => !v || (!v.enabled && !((v.options || []).length)), emptyExt = (v) => !v || !v.length
     const echoed = screen === 'ivr' ? ['extensions', 'afterHours'].filter(f => f in patch && (sameAs(patch[f], current?.[f]) || (f === 'afterHours' ? emptyAH(patch.afterHours) && emptyAH(current?.afterHours) : emptyExt(patch.extensions) && emptyExt(current?.extensions)))) : []
@@ -517,7 +551,8 @@ async function chat(screen, messages, current, context) {
       }
       // No stop key in effect → the script must not promise one (prompting alone proved unreliable).
       const effective = patch.stopKey ?? current?.stopKey ?? ''
-      if (!effective && typeof patch.script === 'string') {
+      const menuStop = mode === 'menu' && (patch.menu || current?.menu || []).some(o => o.action === 'stop')
+      if (!effective && !menuStop && typeof patch.script === 'string') {
         const cleaned = BP.stripStopPromise(patch.script)
         const wanted = /\b(stop|opt.?out|unsubscribe)\b/i
         if (cleaned !== patch.script.trim() || wanted.test(String(j.reply))) {
@@ -560,4 +595,4 @@ function routes(router, { h }) {
   }))
 }
 
-module.exports = { routes, clean, SCREENS, summaryOf, GAPS, invented }
+module.exports = { routes, clean, SCREENS, summaryOf, GAPS, invented, chat }

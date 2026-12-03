@@ -31,16 +31,17 @@ import { Assist } from '../Assist';
 import { FormFold, emilyEvent, missingFields } from '../Emily';
 import { OutboundFlow } from './number/IvrFlow';
 
-const CAMPAIGN_LABELS = { name: 'Name', script: 'Script', mode: 'Key press action', transferNumber: 'Transfer to', transferBackups: 'Backups', activeKeys: 'Keys', stopKey: 'Stop-calls key', menu: 'Key menu', concurrency: 'Calls at once', holdMusic: 'Hold music', repeat: 'Repeat', dailyLimit: 'Daily limit' };
+const CAMPAIGN_LABELS = { name: 'Name', script: 'Script', mode: 'Key press action', transferNumber: 'Transfer to', transferBackups: 'Backups', activeKeys: 'Keys', stopKey: 'Stop-calls key', menu: 'Key menu', noPress: 'If they press nothing', onVoicemail: 'If voicemail answers', concurrency: 'Calls at once', holdMusic: 'Hold music', repeat: 'Repeat', dailyLimit: 'Daily limit' };
 const CAMPAIGN_EXAMPLES = ['Remind my patients about their appointment tomorrow, press 1 to reach the front desk', 'Announce our weekend sale, press 1 to talk to sales at +14155550100', 'Call every Monday, max 200 calls a day'];
 
 function CampaignAssist({ f, setF, script, setScript }) {
-  const current = { name: f.name, script: script?.text || '', mode: f.mode, transferNumber: f.transferNumber, transferBackups: f.transferBackups, activeKeys: f.activeKeys, stopKey: f.stopKey || '', menu: f.menu, concurrency: f.concurrency, holdMusic: f.holdMusic, repeat: f.repeat, dailyLimit: f.dailyLimit };
+  const current = { name: f.name, script: script?.text || '', mode: f.mode, transferNumber: f.transferNumber, transferBackups: f.transferBackups, activeKeys: f.activeKeys, stopKey: f.stopKey || '', menu: f.menu, noPress: f.noPress, onVoicemail: f.onVoicemail, concurrency: f.concurrency, holdMusic: f.holdMusic, repeat: f.repeat, dailyLimit: f.dailyLimit };
   const apply = ({ script: s, ...p }) => {
     if (s !== undefined) setScript(s ? (x) => ({ values: {}, ...(x || {}), templateKey: '', text: s }) : null);
     setF(x => ({ ...x, ...p, ...(s ? { audioId: '' } : {}) }));
   };
-  return <div className="lg:col-span-2"><Assist screen="campaign" title="Plan this campaign by chatting" hello="Tell me who you’re calling and why — I’ll write the message and set what happens when they press a key." examples={CAMPAIGN_EXAMPLES} current={current} onApply={apply} labels={CAMPAIGN_LABELS} saveLabel="Save campaign" testid="campaign-assist" /></div>;
+  const ed = useApi('/email-domain');
+  return <div className="lg:col-span-2"><Assist screen="campaign" context={{ emailDomain: !!ed.data?.sending }} title="Plan this campaign by chatting" hello="Tell me who you’re calling and why — I’ll write the message and set what happens when they press a key." examples={CAMPAIGN_EXAMPLES} current={current} onApply={apply} labels={CAMPAIGN_LABELS} saveLabel="Save campaign" testid="campaign-assist" /></div>;
 }
 
 const pct = (c) => (c.stats?.total ? Math.round(((c.stats.completed || 0) / c.stats.total) * 100) : 0);
@@ -411,8 +412,9 @@ export function CampaignNew() {
         <div className="civr-card p-6 space-y-6 h-fit">
           {!isAi && <>
           <Field label="When someone presses a key">
-            <select className="civr-input" value={f.mode} onChange={set('mode')} data-testid="campaign-mode-select"><option value="report_only">Just report it</option><option value="transfer">Transfer the call to me</option><option value="menu">Route each key (menu)</option></select>
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="When someone presses a key" data-testid="campaign-mode-select">{[['report_only', 'Just report it'], ['transfer', 'Transfer the call to me'], ['menu', 'Route each key: text, pay, email, fax…']].map(([m, l]) => <button key={m} type="button" role="radio" aria-checked={f.mode === m} onClick={() => setF(x => ({ ...x, mode: m }))} className={`civr-pill cursor-pointer !normal-case !tracking-normal !text-sm h-9 ${f.mode === m ? 'civr-pill-on' : ''}`} data-testid={`campaign-mode-${m}`}>{l}</button>)}</div>
           </Field>
+          {f.mode !== 'menu' && <p className="text-xs text-[var(--c-muted)] -mt-3" data-testid="campaign-mode-hint">Want a key to text them, send a payment link, email, fax, alert you or stop calls? Choose <button type="button" className="underline font-medium" onClick={() => setF(x => ({ ...x, mode: 'menu' }))} data-testid="campaign-mode-hint-menu">Route each key</button>.</p>}
           {f.mode === 'transfer' && <Field label="Transfer to"><input className="civr-input font-mono" value={f.transferNumber} onChange={set('transferNumber')} placeholder="+14155550199" data-testid="campaign-transfer-input" /></Field>}
           {f.mode === 'transfer' && <BackupsField value={f.transferBackups} onChange={set('transferBackups')} testid="campaign-backups-input" />}
           {f.mode === 'menu' ? <div className="space-y-3"><Recipes testid="campaign-recipe" onPick={(rows, text) => { setF(x => ({ ...x, menu: rows })); if (script && !String(script.text || '').trim()) setScript({ ...script, text }); }} /><MenuBuilder value={f.menu} onChange={set('menu')} testid="campaign-menu" /></div> : <><Field label="Keys that count"><KeyPicker value={f.activeKeys} onChange={set('activeKeys')} testid="campaign-keys" /></Field><Field label="Stop-calls key" hint="If someone presses it, they go on your do-not-call list and are told they won't be called again."><select className="civr-input" value={f.stopKey || ''} onChange={e => setF(x => ({ ...x, stopKey: e.target.value }))} data-testid="campaign-stop-key"><option value="">None</option>{['9', '8', '7', '6', '5', '4', '3', '2', '1', '0'].filter(k => k === f.stopKey || !(f.activeKeys || []).map(String).includes(k)).map(k => <option key={k} value={k}>Key {k}</option>)}</select></Field></>}

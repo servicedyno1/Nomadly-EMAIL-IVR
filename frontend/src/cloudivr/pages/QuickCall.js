@@ -26,13 +26,14 @@ import { Assist } from '../Assist';
 import { FormFold, emilyEvent, missingFields } from '../Emily';
 import { OutboundFlow } from './number/IvrFlow';
 
-const QUICK_LABELS = { targets: 'Numbers to call', script: 'Script', mode: 'Key press action', transferTo: 'Connect to', transferBackups: 'Backups', activeKeys: 'Keys', stopKey: 'Stop-calls key', otp: 'Code settings', menu: 'Key menu', holdMusic: 'Hold music' };
+const QUICK_LABELS = { targets: 'Numbers to call', script: 'Script', mode: 'Key press action', transferTo: 'Connect to', transferBackups: 'Backups', activeKeys: 'Keys', stopKey: 'Stop-calls key', otp: 'Code settings', menu: 'Key menu', noPress: 'If they press nothing', onVoicemail: 'If voicemail answers', holdMusic: 'Hold music' };
 const QUICK_EXAMPLES = ['Remind Sarah at +14155550123 about her 3pm appointment, press 1 to reach me at +14155550100', 'Ask customers to confirm their delivery with a 6-digit code', 'Press 1 for sales, 2 for support'];
 
 function QuickAssist({ f, setF, can, caller }) {
-  const current = { targets: f.targets, script: f.script.text, mode: f.mode, transferTo: f.transferTo, transferBackups: f.transferBackups, activeKeys: f.activeKeys, stopKey: f.stopKey || '', otp: f.otp, menu: f.menu, holdMusic: f.holdMusic };
+  const current = { targets: f.targets, script: f.script.text, mode: f.mode, transferTo: f.transferTo, transferBackups: f.transferBackups, activeKeys: f.activeKeys, stopKey: f.stopKey || '', otp: f.otp, menu: f.menu, noPress: f.noPress, onVoicemail: f.onVoicemail, holdMusic: f.holdMusic };
   const apply = ({ script, ...p }) => setF(x => ({ ...x, ...p, ...(script !== undefined ? { source: 'script', script: { ...x.script, templateKey: '', text: script } } : {}) }));
-  return <Assist screen="quick" title="Set up this call by chatting" hello="Tell me who to call and what the call should do — I’ll write the script and set the keys. You still press Place call yourself." examples={QUICK_EXAMPLES} current={current} context={{ callFrom: caller?.phoneNumber, plan: caller?.planName, ownConfirmRejectMessages: !!can.otpCustomMessages, canSchedule: !!can.ivrSchedule }} onApply={apply} labels={QUICK_LABELS} saveLabel={f.scheduleAt ? 'Schedule call' : 'Place call'} testid="quick-assist" />;
+  const ed = useApi('/email-domain');
+  return <Assist screen="quick" title="Set up this call by chatting" hello="Tell me who to call and what the call should do — I’ll write the script and set the keys. You still press Place call yourself." examples={QUICK_EXAMPLES} current={current} context={{ emailDomain: !!ed.data?.sending, callFrom: caller?.phoneNumber, plan: caller?.planName, ownConfirmRejectMessages: !!can.otpCustomMessages, canSchedule: !!can.ivrSchedule }} onApply={apply} labels={QUICK_LABELS} saveLabel={f.scheduleAt ? 'Schedule call' : 'Place call'} testid="quick-assist" />;
 }
 
 // Active numbers allowed to place outbound IVR calls for `feature`.
