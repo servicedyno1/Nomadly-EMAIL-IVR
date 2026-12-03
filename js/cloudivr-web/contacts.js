@@ -24,12 +24,12 @@ const publicList = (l, count = 0) => ({ id: l._id, name: l.name, count, createdA
 async function listLeads(db, chatId, listId) {
   const list = await listsCol(db).findOne({ _id: String(listId), chatId: String(chatId) })
   if (!list) return { leads: [], errors: ['That contact list was not found.'] }
-  const rows = await contactsCol(db).find({ chatId: String(chatId), listIds: list._id }, { projection: { phone: 1, name: 1, email: 1 } }).sort({ createdAt: 1 }).toArray()
+  const rows = await contactsCol(db).find({ chatId: String(chatId), listIds: list._id }, { projection: { phone: 1, name: 1, email: 1, fields: 1 } }).sort({ createdAt: 1 }).toArray()
   // Numbers saved before the typo check are skipped (and reported) instead of being dialled.
   const bad = rows.filter(r => ci.numberIssue(r.phone))
   const ok = rows.filter(r => !ci.numberIssue(r.phone))
   const errors = rows.length ? bad.slice(0, 20).map(r => `${r.name ? r.name.slice(0, 40) + ': ' : ''}${ci.numberIssue(r.phone)}`) : [`The list “${list.name}” has no contacts yet.`]
-  return { leads: ok.map(r => ({ number: r.phone, name: r.name ? r.name.slice(0, 60) : null, ...(EMAIL.test(r.email || '') ? { email: r.email } : {}) })), errors, badCount: bad.length, list: publicList(list, rows.length) }
+  return { leads: ok.map(r => ({ number: r.phone, name: r.name ? r.name.slice(0, 60) : null, ...(EMAIL.test(r.email || '') ? { email: r.email } : {}), ...(ci.faxOf(r.fields) ? { fax: ci.faxOf(r.fields) } : {}) })), errors, badCount: bad.length, list: publicList(list, rows.length) }
 }
 
 // Manual add / edit: only the fields sent are changed.
@@ -212,8 +212,10 @@ function routes(router, { db, h, upload }) {
     const r = require('../bulk-call-service').parseLeadsFile(req.file.buffer, req.file.originalname)
     if (r.binary) return bad(res, 400, 'unsupported_file', r.errors[0])
     // Numbers without a country code stay in the box as typed, so the customer can pick their country and fix them in place.
-    const line = (n, name, email) => [n, name ? String(name).replace(/[,;"]/g, ' ').trim() : '', email || ''].join(',').replace(/,+$/, '')
-    const text = [...r.leads.map((l, i) => [r.rows[i], line(l.number, l.name, l.email)]), ...r.noCode.map(x => [x.row, line(x.raw, x.name)])].sort((a, b) => a[0] - b[0]).map(x => x[1]).join('\n')
+    // With a fax column the box gets a header line, so the fax numbers are not mistaken for phone numbers.
+    const hasFax = r.leads.some(l => l.fax)
+    const line = (n, name, email, fax) => [n, name ? String(name).replace(/[,;"]/g, ' ').trim() : '', email || '', ...(hasFax ? [fax || ''] : [])].join(',').replace(/,+$/, '')
+    const text = (hasFax ? 'Phone,Name,Email,Fax\n' : '') + [...r.leads.map((l, i) => [r.rows[i], line(l.number, l.name, l.email, l.fax)]), ...r.noCode.map(x => [x.row, line(x.raw, x.name)])].sort((a, b) => a[0] - b[0]).map(x => x[1]).join('\n')
     r.errors = r.errors.filter(e => !/has no country code/.test(e))
     res.json({ text, count: r.leads.length, noCode: r.noCode.length, suggestCountry: suggest(r.noCode.map(x => x.raw)), errors: r.errors.slice(0, 20), columns: r.columns })
   }))

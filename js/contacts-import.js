@@ -380,6 +380,14 @@ function toRecords(rows, { hasHeader, columns }, { country } = {}) {
 }
 
 // Bulk IVR leads from any file/text: { leads: [{ number, name }], errors, columns: { phone, name } | null, noCode }.
+// A "Fax" column (any header with fax in it) → the number a keypad fax key sends to, so nobody has to type it.
+function faxOf(fields) {
+  const f = (fields || []).find(x => /fax/i.test(String(x.label || '')))
+  const d = String(f?.value || '').replace(/[^\d+]/g, '').replace(/^00/, '+')
+  if (!d) return null
+  const n = d.startsWith('+') ? d : d.length === 10 ? `+1${d}` : `+${d}`
+  return /^\+[1-9]\d{7,14}$/.test(n) ? n : null
+}
 function parseLeads(input, fileName, opts = {}) {
   const rows = readTable(input, fileName)
   const det = detectColumns(rows)
@@ -387,11 +395,11 @@ function parseLeads(input, fileName, opts = {}) {
   const head = (role) => det.columns.find(c => c.role === role)?.header || null
   const nameCol = head('name') || [head('first_name'), head('last_name')].filter(Boolean).join(' + ') || null
   return {
-    leads: records.map(r => ({ number: r.phone, name: r.name.replace(/[^\x20-\x7E\u00A0-\uFFFC]/g, '').slice(0, 60) || null, ...(r.email ? { email: r.email } : {}), fields: r.fields && r.fields.length ? r.fields : undefined })),
+    leads: records.map(r => ({ number: r.phone, name: r.name.replace(/[^\x20-\x7E\u00A0-\uFFFC]/g, '').slice(0, 60) || null, ...(r.email ? { email: r.email } : {}), ...(faxOf(r.fields) ? { fax: faxOf(r.fields) } : {}), fields: r.fields && r.fields.length ? r.fields : undefined })),
     errors: det.columns.some(c => c.role === 'phone') ? invalid.map(x => `Line ${x.row}: ${x.reason || `Invalid number "${x.value}"`}`) : ['No phone number column found. Add a column called Phone with numbers in it.'],
     columns: det.hasHeader ? { phone: head('phone'), name: nameCol } : null,
     noCode, fixed, rows: records.map(r => r.row),
   }
 }
 
-module.exports = { readTable, detectColumns, toRecords, parseLeads, normalizeNumber, numberIssue, looksBinary, ROLES, MAX_ROWS, CONTACT_MAX_ROWS, withCountry, fixCountry, phoneCountries, validCountry, countryName, lacksCode, likelyCountries, resolveCountry, flagOf, phoneIn }
+module.exports = { faxOf, readTable, detectColumns, toRecords, parseLeads, normalizeNumber, numberIssue, looksBinary, ROLES, MAX_ROWS, CONTACT_MAX_ROWS, withCountry, fixCountry, phoneCountries, validCountry, countryName, lacksCode, likelyCountries, resolveCountry, flagOf, phoneIn }

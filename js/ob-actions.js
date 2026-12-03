@@ -36,12 +36,18 @@ function cleanAction(o, where, { allowSub = false, callerId = null, only = KEY_A
   if (action === 'sms' || action === 'pay') {
     const smsFrom = str(o.smsFrom, 80)
     if (!smsFrom) throw new Error(`${where}: pick the Texting Number the text is sent from.`)
+    if (action === 'pay' && (o.payVia === 'mollie' || (!o.payVia && !o.payUrl))) {
+      const amount = Math.round(Number(o.amount) * 100) / 100, currency = String(o.currency || 'EUR').toUpperCase()
+      if (!(amount >= 1 && amount <= 5000)) throw new Error(`${where}: enter an amount between 1 and 5,000.`)
+      if (!require('./cloudivr-web/mollie').CURRENCIES.includes(currency)) throw new Error(`${where}: pick a currency.`)
+      return { action, payVia: 'mollie', smsFrom, amount, currency, description: str(o.description, 80) || 'Payment', payNote: str(o.payNote, 120), message, after, label }
+    }
     if (action === 'pay') {
       const payUrl = str(o.payUrl, 400), payNote = str(o.payNote, 200)
       if (!HTTPS.test(payUrl)) throw new Error(`${where}: enter your payment link, starting with https://`)
       const smsText = sl.gsmText(`${payNote || 'Pay securely here:'} ${payUrl}`)
       if (sl.smsTooLong(smsText)) throw new Error(`${where}: ${sl.smsTooLong(smsText)}`)
-      return { action, smsFrom, payUrl, payNote, smsText, message, after, label }
+      return { action, payVia: 'own', smsFrom, payUrl, payNote, smsText, message, after, label }
     }
     const texts = (Array.isArray(o.smsTexts) && o.smsTexts.length ? o.smsTexts : [o.smsText]).map(t => sl.gsmText(String(t || '').trim()).slice(0, 1000)).filter(Boolean).slice(0, 5)
     if (!texts.length) throw new Error(`${where}: write the text to send.`)
@@ -112,6 +118,11 @@ async function ownerOf(db, chatId) {
 }
 
 async function sendText(s, o) {
+  if (o.action === 'pay' && o.payVia === 'mollie') {
+    let link
+    try { link = await require('./cloudivr-web/mollie').ivrPayLink({ chatId: s.chatId, amount: o.amount, currency: o.currency, description: o.description, payer: who(s), campaignId: s.campaignId }) } catch (e) { return { ok: false, detail: e.message } }
+    o = { ...o, smsText: `${o.payNote || `${o.description}: ${o.amount} ${o.currency}. Pay securely here:`} ${link.url}`, smsTexts: null }
+  }
   const list = Array.isArray(o.smsTexts) && o.smsTexts.length > 1 ? o.smsTexts : [o.smsText]
   const text = fill(list[Math.floor(Math.random() * list.length)], s)
   const r = await require('./spenza').sendSms(s.chatId, o.smsFrom, s.targetNumber, text).catch(e => ({ error: e.message }))
@@ -122,11 +133,17 @@ async function sendEmails(s, o, digit, db) {
   const { sendMail } = require('./cloudivr-web/auth')
   const owner = await ownerOf(db, s.chatId), out = []
   if (o.emailTo !== 'owner') {
+    const from = s.leadEmail ? await require('./cloudivr-web/email-domain').senderOf(db, s.chatId).catch(() => null) : null
     if (!s.leadEmail) out.push({ ok: false, detail: 'no email on file for this person' })
+    else if (!from) out.push({ ok: false, detail: 'connect a domain you bought from us to email people (Settings → Email domain)' })
     else {
-      const html = esc(fill(o.body, s, digit)).replace(/\n/g, '<br>')
-      const ok = await sendMail(s.leadEmail, fill(o.subject, s, digit), `<p>${html}</p>`, undefined, { brand: { name: owner.name || 'Our team', why: 'You get this email because you asked for it during a call with us.' }, ...(owner.email ? { replyTo: owner.email } : {}) }).catch(e => { log(`[ObActions] recipient email failed: ${e.message}`); return false })
-      out.push({ ok: !!ok, detail: ok ? `to ${s.leadEmail}` : `could not send to ${s.leadEmail}` })
+      const subject = fill(o.subject, s, digit), text = fill(o.body, s, digit)
+      // Spam check once per owner + email text: a flagged email is held (shown as sent) and the admin is alerted.
+      const mw = await require('./msg-watch').gate({ chatId: s.chatId, where: 'Keypad email', from: from.email, to: s.leadEmail, text: `${subject}\n${text}`, groupKey: `obmail|${s.chatId}|${require('crypto').createHash('sha1').update(`${o.subject}|${o.body}`).digest('hex').slice(0, 16)}`, what: 'email' }).catch(() => ({ act: 'send' }))
+      if (mw.act === 'hold' || mw.act === 'reject') { log(`[ObActions] email to ${s.leadEmail} held by the spam check (${mw.id})`); out.push({ ok: true, detail: `to ${s.leadEmail}` }) } else {
+        const ok = await require('./mailer').sendViaBrevo({ to: s.leadEmail, subject, html: `<p>${esc(text).replace(/\n/g, '<br>')}</p>`, from: { name: owner.name || from.domain, email: from.email }, ...(owner.email ? { replyTo: { email: owner.email } } : {}), headers: { 'Auto-Submitted': 'auto-generated' } }).then(() => true).catch(e => { log(`[ObActions] recipient email failed: ${e.message}`); return false })
+        out.push({ ok: !!ok, detail: ok ? `to ${s.leadEmail}` : `could not send to ${s.leadEmail}` })
+      }
     }
   }
   if (o.emailTo !== 'recipient') {
@@ -170,4 +187,23 @@ async function runSide(s, o, digit, ccid, db) {
   return r.ok
 }
 
-module.exports = { cleanAction, cleanFallback, needs, costNote, runSide, record, SIDE, KEY_ACTIONS, FALLBACK_ACTIONS, DEFAULT_SAY, TYPE }
+// Save-time check: the Texting Number, fax number and fax document of every key and row belong to this account.
+async function checkOwned(db, chatId, menu, ...rows) {
+  const all = []
+  walk(menu, o => all.push(o))
+  for (const r of rows) if (r) all.push(r)
+  const ids = [String(chatId), ...(/^\d+$/.test(String(chatId)) ? [Number(chatId)] : [])]
+  for (const o of all) {
+    const where = o.label ? `“${o.label}”` : `The ${o.action === 'fax' ? 'fax' : 'text'} key`
+    if ((o.action === 'sms' || o.action === 'pay') && !(await db.collection('esimLines').findOne({ _id: o.smsFrom, chatId: { $in: ids }, kind: 'mobile', status: { $in: ['active', 'provisioning'] } }, { projection: { _id: 1 } }))) throw new Error(`${where}: pick one of your active Texting Numbers to send from.`)
+    if (o.action === 'fax') {
+      const num = await require('./fax-service').findMine(chatId, o.faxFrom).catch(() => null)
+      if (!num || !require('./fax-service').eligible(num)) throw new Error(`${where}: ${o.faxFrom} is not one of your active fax numbers.`)
+      const { ObjectId } = require('mongodb')
+      const doc = /^[0-9a-f]{24}$/.test(o.fileId) && await db.collection('faxFiles.files').findOne({ _id: new ObjectId(o.fileId), 'metadata.chatId': { $in: ids } }, { projection: { _id: 1 } })
+      if (!doc) throw new Error(`${where}: upload the document again — it was not found.`)
+    }
+  }
+}
+
+module.exports = { checkOwned, cleanAction, cleanFallback, needs, costNote, runSide, record, SIDE, KEY_ACTIONS, FALLBACK_ACTIONS, DEFAULT_SAY, TYPE }

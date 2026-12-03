@@ -311,7 +311,8 @@ function outbound(kind, c = {}, ctx = {}) {
       const w = `${where}Key ${o.digit}`
       if (!OB.includes(o.action)) err(w, 'Pick what this key does.')
       if (o.action === 'sms' && !hasText(o.smsText) && !(o.smsTexts || []).some(hasText)) err(w, 'Write the text to send.')
-      if (o.action === 'pay' && !/^https:\/\//i.test(String(o.payUrl || ''))) err(w, 'Add your payment link (https://…).')
+      if (o.action === 'pay' && o.payVia === 'own' && !/^https:\/\//i.test(String(o.payUrl || ''))) err(w, 'Add your payment link (https://…).')
+      if (o.action === 'pay' && o.payVia !== 'own' && !(Number(o.amount) >= 1)) err(w, 'Enter the amount to collect.')
       if (o.action === 'email' && !hasText(o.body)) err(w, 'Write the email.')
       if (o.action === 'fax' && !o.fileId) err(w, 'Upload the document to fax.')
       if (o.action === 'submenu') chk(subList(o), `${w} → `)
@@ -339,7 +340,7 @@ function outbound(kind, c = {}, ctx = {}) {
   } else if (mode === 'menu') {
     const walk = (opts, where, depth) => {
       for (const o of opts) {
-        const ok = o.action === 'forward' ? isPhone(o.forwardTo) : o.action === 'message' ? hasText(o.message) : o.action === 'submenu' ? subList(o).length > 0 && depth < 1 : o.action === 'sms' ? hasText(o.smsText) : o.action === 'pay' ? /^https:/i.test(String(o.payUrl || '')) : o.action === 'email' ? hasText(o.body) : o.action === 'fax' ? !!o.fileId : OB_DO[o.action] ? true : false
+        const ok = o.action === 'forward' ? isPhone(o.forwardTo) : o.action === 'message' ? hasText(o.message) : o.action === 'submenu' ? subList(o).length > 0 && depth < 1 : o.action === 'sms' ? hasText(o.smsText) : o.action === 'pay' ? (o.payVia === 'own' ? /^https:/i.test(String(o.payUrl || '')) : Number(o.amount) >= 1) : o.action === 'email' ? hasText(o.body) : o.action === 'fax' ? !!o.fileId : OB_DO[o.action] ? true : false
         t(`${where}Key ${o.digit}`, `press ${o.digit}`, !ok ? '⚠ not set up yet' : o.action === 'forward' ? `is connected to ${fmt(o.forwardTo)}` : o.action === 'message' ? 'hears your message, then the call ends' : o.action === 'submenu' ? 'hears the sub-menu prompt' : OB_DO[o.action](o), ok)
         if (o.action === 'submenu' && depth < 1) walk(subList(o), `${where}Key ${o.digit} → `, depth + 1)
       }

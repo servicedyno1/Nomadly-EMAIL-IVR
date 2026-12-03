@@ -180,7 +180,7 @@ function routes(router, { db, h, numbersApi, audioLibraryService, voiceService, 
     const stopKey = /^[0-9]$/.test(String(b.stopKey ?? '')) && !menu ? String(b.stopKey) : null
     if (stopKey && activeKeys.includes(stopKey)) return bad(res, 400, 'invalid_stop_key', `Key ${stopKey} is already used for something else — pick a different stop key.`)
     let rows
-    try { rows = cleanRows(b) } catch (e) { return bad(res, 400, 'invalid_menu', e.message) }
+    try { rows = cleanRows(b); await obActions.checkOwned(db, chatId, menu, rows.noPress, rows.onVoicemail) } catch (e) { return bad(res, 400, 'invalid_menu', e.message) }
     const plan = runPlan(b)
     if (plan.err) return bad(res, ...plan.err)
     if (b.validateOnly) return res.json({ ok: true })
@@ -213,7 +213,7 @@ function routes(router, { db, h, numbersApi, audioLibraryService, voiceService, 
     const audio = await ownAudio(chatId, b.audioId)
     if (!audio) return bad(res, 400, 'invalid_audio', 'Pick the message first (or press “Make AI voice” on your script).')
     let menu = null, rows
-    try { menu = b.mode === 'menu' ? cleanMenu(b.menu, c.n.phoneNumber) : null; rows = cleanRows(b) } catch (e) { return bad(res, 400, 'invalid_menu', e.message) }
+    try { menu = b.mode === 'menu' ? cleanMenu(b.menu, c.n.phoneNumber) : null; rows = cleanRows(b); await obActions.checkOwned(db, chatId, menu, rows.noPress, rows.onVoicemail) } catch (e) { return bad(res, 400, 'invalid_menu', e.message) }
     if (b.mode === 'menu' && !Object.keys(menu || {}).length) return bad(res, 400, 'invalid_menu', 'Add at least one key to the menu.')
     let transferNumber = null
     if (b.mode === 'transfer') { const t = transferTo({ transferTo: b.transferNumber }, c.n.phoneNumber); if (t.err) return bad(res, 400, 'invalid_transfer', t.err); transferNumber = t.to }

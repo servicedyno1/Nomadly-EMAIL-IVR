@@ -198,6 +198,7 @@ function createCloudIvrWeb(deps) {
     offers.routes(r, { h })
     offersRef = offers
     mollie.routes(r, { h })
+    require('./email-domain').routes(r, { db, h })
     cardCheck.routes(r, h)
     wallet.routes(r, { db, h, coins: deps.coins, createCryptoDeposit: deps.createCryptoDeposit, offers, cryptoPerUsd: deps.cryptoPerUsd })
     // Orders go first so /numbers/orders is not caught by /numbers/:phone; numbersApi is filled in right after.

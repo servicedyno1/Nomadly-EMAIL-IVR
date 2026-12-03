@@ -4,8 +4,9 @@ import { MobileOffer } from '../buy/MobileOffer';
 import { Plus, X, Repeat } from 'lucide-react';
 import { smsOver, smsCount, smsParts } from '../../smsLimit';
 
-const shown = (x) => ['provisioning', 'active', 'suspended'].includes(x.status);
-const nameOf = (x) => `${x.phoneNumber || 'Number coming'} · ${x.kind === 'mobile' ? 'Texting Number' : 'USA eSIM'}${x.status === 'active' ? '' : x.status === 'provisioning' ? ' (being assigned)' : ' (paused)'}`;
+// Only the hosted Texting Number (Spenza eSIM line) sends texts; a QR eSIM lives in the customer's own phone.
+const shown = (x) => x.kind === 'mobile' && ['provisioning', 'active', 'suspended'].includes(x.status);
+const nameOf = (x) => `${x.phoneNumber || 'Number coming'} · Texting Number (eSIM)${x.status === 'active' ? '' : x.status === 'provisioning' ? ' (being assigned)' : ' (paused)'}`;
 
 // IVR key that texts the caller from one of the owner's eSIM / mobile numbers; no number → buy one right here.
 export function IvrSms({ o, set, prefix, hideText }) {
@@ -21,7 +22,7 @@ export function IvrSms({ o, set, prefix, hideText }) {
     <div className="space-y-2" data-testid={`${prefix}-sms`}>
       {loaded && !lines.length ? (
         <div className="space-y-2" data-testid={`${prefix}-sms-none`}>
-          <p className="text-sm text-[var(--c-muted)]">You need a texting number to send texts to callers. Texts go to USA callers only.</p>
+          <p className="text-sm text-[var(--c-muted)]">Texts are sent from your own Texting Number (a USA eSIM line we host for you). Buy one to turn this on. Texts go to USA and Canada numbers only, and this line is never used for BulkSMS.</p>
           {!buying ? <button type="button" onClick={() => setBuying(true)} className="civr-btn civr-btn-ghost civr-btn-sm" data-testid={`${prefix}-sms-buy`}>Order a Texting Number</button>
             : mn.data.available ? <MobileOffer onBought={bought} open /> : <p className="text-sm text-[#fbbf24]" data-testid={`${prefix}-sms-unavailable`}>Texting Numbers are temporarily unavailable. Try again later.</p>}
         </div>

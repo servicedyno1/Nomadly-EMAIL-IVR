@@ -7,6 +7,9 @@ stub('spenza.js', { sendSms: async (chatId, from, to, text) => { sent.sms.push({
 stub('cloudivr-web/notify.js', { push: async (chatId, text) => { sent.push.push(text) } })
 stub('fax-service.js', { sendIvrDoc: async (a) => { sent.fax.push(a) } })
 const auth = require('../cloudivr-web/auth'); auth.sendMail = async (to, subject) => { sent.mail.push({ to, subject }); return true }
+stub('cloudivr-web/email-domain.js', { senderOf: async () => ({ email: 'hello@shop.com', domain: 'shop.com' }) })
+let spam = false; stub('msg-watch.js', { gate: async () => ({ act: spam ? 'hold' : 'send', id: 'h1' }) })
+const mailer = require('../mailer'); mailer.sendViaBrevo = async (m) => { sent.mail.push({ to: m.to, subject: m.subject, from: m.from.email }); return { ok: true } }
 const ai = require('../ai-agent'); ai.store.addDnc = async (chatId, n) => { sent.dnc.push(n) }
 const vs = require('../voice-service')
 const calls = []
@@ -35,9 +38,11 @@ const did = (k, id) => calls.some(c => c[0] === k && c[1] === id)
   ok(did('speakOnCall', 'a1'), 'key 1 says it was sent')
   ok(sent.db.some(d => d.n === 'bulkCallCampaigns' && d.u.$push['leads.3.actions']?.type === 'Text' && d.u.$push['leads.3.actions'].ok), 'text result saved on the campaign lead')
   mk('a2'); await press('a2', '2'); await sleep(50)
-  ok(sent.mail.some(m => m.to === 'jane@x.com' && m.subject === 'Info') && sent.mail.some(m => m.to === 'owner@biz.com' && /Lead alert/.test(m.subject)), 'key 2 emails both the person and the owner')
+  ok(sent.mail.some(m => m.to === 'jane@x.com' && m.subject === 'Info' && m.from === 'hello@shop.com') && sent.mail.some(m => m.to === 'owner@biz.com' && /Lead alert/.test(m.subject)), 'key 2 emails both the person and the owner')
   mk('a2b', { leadEmail: null }); const before = sent.mail.length; await press('a2b', '2'); await sleep(50)
   ok(sent.mail.length === before + 1 && vs.outboundIvrCalls.a2b.actions[0].detail.includes('no email on file'), 'no recipient email → owner alert only, reported')
+  spam = true; mk('a2s'); const b2 = sent.mail.filter(m => m.to === 'jane@x.com').length; await press('a2s', '2'); await sleep(50); spam = false
+  ok(sent.mail.filter(m => m.to === 'jane@x.com').length === b2 && vs.outboundIvrCalls.a2s.actions[0].ok, 'spam email is held but shows as sent')
   mk('a3'); await press('a3', '3'); await sleep(50)
   ok(sent.push.some(t => t.includes('+14155550100 pressed 3')) || sent.push.some(t => t.includes('pressed 3')), 'key 3 notifies the owner')
   ok(did('gatherDTMFWithAudio', 'a3'), 'notify with after=menu plays the menu again')

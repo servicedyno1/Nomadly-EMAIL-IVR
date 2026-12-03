@@ -349,4 +349,5 @@ function transport(smtpOptions) {
   }
 }
 
-module.exports = { send, transport, deliver, normalise, msPayload, zohoPayload, telnyxPayload, resendPayload, parseAddress, parseList, verifiedDomains, resetDomainCache, MailError }
+const sendViaBrevo = async (msg) => sendBrevo(await normalise(msg))
+module.exports = { send, sendViaBrevo, transport, deliver, normalise, msPayload, zohoPayload, telnyxPayload, resendPayload, parseAddress, parseList, verifiedDomains, resetDomainCache, MailError }

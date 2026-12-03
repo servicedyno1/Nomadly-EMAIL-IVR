@@ -331,6 +331,15 @@ function registerRoutes(app) {
       const selfUrl = process.env.SELF_URL_PROD || process.env.SELF_URL || ''
       const gatherActionUrl = `${selfUrl}/twilio/bulk-ivr-gather?campaignId=${encodeURIComponent(campaignId)}&leadIndex=${leadIndex}`
 
+      // "If voicemail answers" row on this route: machine detection runs before this TwiML is fetched.
+      if (campaign.onVoicemail && /^(machine|fax)/.test(String(req.body?.AnsweredBy || ''))) {
+        const obV = obSession(campaign, parseInt(leadIndex))
+        if (require('./ob-actions').SIDE.includes(campaign.onVoicemail.action)) require('./ob-actions').runSide(obV, campaign.onVoicemail, 'voicemail', null, _db).catch(() => {})
+        if (/^https?:\/\//i.test(campaign.voicemailAudioUrl || '')) response.play(`${selfUrl}/twilio/audio-proxy?url=${encodeURIComponent(campaign.voicemailAudioUrl)}`)
+        response.hangup()
+        return res.type('text/xml').send(response.toString())
+      }
+
       // Use audio proxy to serve with correct Content-Type for Twilio
       // Guard: only build proxy URL if campaign has a valid http(s) audioUrl
       const rawAudioUrl = campaign.audioUrl
@@ -447,6 +456,10 @@ function registerRoutes(app) {
           return res.type('text/xml').send(response.toString())
         }
         const keyId = atSub ? `${path}.${digits}` : digits
+        if (opt && opt.action === 'fax' && obS.leadFax) {
+          await twimlFax(response, obS, opt, keyId, obS.leadFax.replace(/^\+/, ''))
+          return res.type('text/xml').send(response.toString())
+        }
         if (opt && opt.action === 'fax') {
           const g = response.gather({ action: `${gatherBase}&faxKey=${encodeURIComponent(keyId)}`, method: 'POST', numDigits: 15, timeout: 20, finishOnKey: '#' })
           g.say(opt.prompt || 'Please enter your fax number, including the area code, then press pound.')
@@ -943,6 +956,7 @@ async function createCampaign(params) {
       number: l.number,
       name: l.name,
       ...(l.email ? { email: l.email } : {}),
+      ...(l.fax ? { fax: l.fax } : {}),
       status: 'pending', // pending|calling|ringing|answered|completed|no_answer|busy|failed
       digitPressed: null,
       transferred: false,
@@ -1296,6 +1310,7 @@ function dialTwilio(campaign, lead, selfUrl) {
       statusCallback: `${selfUrl}/twilio/bulk-status?${q}`,
       statusCallbackEvent: ['initiated', 'ringing', 'answered', 'completed'],
       timeout: 30, // ring for 30s
+      ...(campaign.onVoicemail ? { machineDetection: 'Enable' } : {}),
     }
   )
 }
@@ -1305,7 +1320,7 @@ function dialTwilio(campaign, lead, selfUrl) {
 // Shared key-action model on the TwiML route (show-as caller ID campaigns): who is being called, for texts / emails.
 function obSession(campaign, leadIndex) {
   const l = campaign.leads?.[leadIndex] || {}
-  return { chatId: campaign.chatId, callerId: leadCid(campaign, l), targetNumber: l.number, leadName: l.name || null, leadEmail: l.email || null, campaignId: campaign.id, leadIndex, campaignName: campaign.name || campaign.audioName || null, actions: [] }
+  return { chatId: campaign.chatId, callerId: leadCid(campaign, l), targetNumber: l.number, leadName: l.name || null, leadEmail: l.email || null, leadFax: l.fax || null, campaignId: campaign.id, leadIndex, campaignName: campaign.name || campaign.audioName || null, actions: [] }
 }
 async function twimlAction(response, s, o, keyId) {
   const ob = require('./ob-actions')
@@ -1361,7 +1376,7 @@ function dialTelnyx(campaign, lead) {
     bulkMode: isTransfer ? 'transfer' : 'report_only',
     provider: 'telnyx',
     noPress: campaign.noPress || null, onVoicemail: campaign.onVoicemail || null,
-    leadName: lead.name || null, leadEmail: lead.email || null, campaignName: campaign.name || campaign.audioName || null,
+    leadName: lead.name || null, leadEmail: lead.email || null, leadFax: lead.fax || null, campaignName: campaign.name || campaign.audioName || null,
   })
 }
 

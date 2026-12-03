@@ -157,7 +157,8 @@ function createMollie(db, { log = console.log, push, notifyAdmin, getOffers, get
       return { status: 'review' }
     }
     // First card / Apple Pay / Google Pay payment of an account: credited but held until the ID check (card-check.js).
-    const cc = getCardCheck?.(), hold = cc ? await cc.needsHold(dep.chatId, p) : false
+    // Keypad payment links are paid by the owner's customer, not the owner: no ID-check hold.
+    const cc = getCardCheck?.(), hold = cc && dep.kind !== 'ivrpay' ? await cc.needsHold(dep.chatId, p) : false
     const r = await deposits.updateOne({ _id: dep._id, molliePaid: { $ne: true } }, { $set: { molliePaid: true, mollieStatus: 'paid', mollieMethod: p.details?.wallet || p.method || null, cardHolder: p.details?.cardHolder || null, idHold: hold, paidAt: new Date(p.paidAt || Date.now()), updatedAt: new Date() } })
     if (r.modifiedCount !== 1) return { status: 'paid', already: true }
     if (hold) await cc.creditHeld(dep.chatId, dep.amountUsd)
@@ -165,7 +166,7 @@ function createMollie(db, { log = console.log, push, notifyAdmin, getOffers, get
     const label = `${dep.amountCharged} ${dep.currency}`
     await txns.insertOne({ chatId: String(dep.chatId), type: 'wallet-topup', amount: dep.amountUsd, currency: 'USD', status: 'completed', metadata: { ref: dep.ref, psp: 'mollie', mode: dep.mode, method: p.method || null, value: dep.amountCharged, coin: dep.currency, paymentId: p.id }, createdAt: new Date(), updatedAt: new Date() })
     log(`[Mollie] credited $${dep.amountUsd} to ${dep.chatId} (${label}, ${p.method}, ${dep.mode})`)
-    if (!hold) push?.(String(dep.chatId), `Payment received: $${dep.amountUsd.toFixed(2)} was added to your wallet (${label} by ${p.method || 'Mollie'}).`).catch?.(() => {})
+    if (!hold) push?.(String(dep.chatId), dep.kind === 'ivrpay' ? `💳 ${dep.payer || 'A caller'} paid ${label} by ${p.method || 'Mollie'} from your keypad payment link — $${dep.amountUsd.toFixed(2)} was added to your wallet.` : `Payment received: $${dep.amountUsd.toFixed(2)} was added to your wallet (${label} by ${p.method || 'Mollie'}).`).catch?.(() => {})
     notifyAdmin?.(`💳 <b>Wallet top-up (Mollie${dep.mode === 'test' ? ' · TEST' : ''})</b>\n👤 Web account ${dep.chatId}\n💵 Credited <b>$${dep.amountUsd.toFixed(2)}</b>${hold ? ' · <b>on hold until ID check</b>' : ''}\n💶 Paid ${label} · ${p.details?.wallet || p.method || '?'}\n🔖 <code>${dep.ref}</code> · <code>${p.id}</code>`)
     if (dep.order && hold) {
       const reserved = await cc.reserve(dep.chatId, dep.order.walletUsd)
@@ -210,6 +211,8 @@ function createMollie(db, { log = console.log, push, notifyAdmin, getOffers, get
   }
 
   function publicRoutes(router, { h }) {
+    // Where a keypad payment link returns after paying.
+    router.get('/pay/done', (req, res) => res.type('html').send('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Thank you</title><body style="font-family:system-ui;display:grid;place-items:center;min-height:90vh;margin:0"><div style="text-align:center"><h1>Thank you</h1><p>Your payment is being confirmed. You can close this page.</p></div></body>'))
     // Mollie only sends the payment id; we fetch the payment ourselves, so a forged call can't credit anything.
     router.post('/mollie/webhook', h(async (req, res) => {
       const id = String(req.body?.id || '')
@@ -303,7 +306,35 @@ function createMollie(db, { log = console.log, push, notifyAdmin, getOffers, get
     }))
   }
 
-  return { enabled, options, sync, settle, refund, routes, publicRoutes, checkDomain, sites, cardsLive, publicMethods, warm }
-}
+  // Keypad "payment link": a Mollie payment on our account, wallets and bank methods only (never a card form);
+  // once paid the USD value is credited to the owner's wallet (settle).
+  async function ivrPayLink({ chatId, amount, currency, description, payer, campaignId }) {
+    if (!enabled()) throw new Error('Payment links are not available right now.')
+    currency = CURRENCIES.includes(String(currency).toUpperCase()) ? String(currency).toUpperCase() : 'EUR'
+    const value = Number(amount).toFixed(2), fxr = await rates()
+    if (!fxr[currency]) throw new Error(`${currency} payments are not available right now.`)
+    const r = await mollie('get', `/methods?amount[value]=${value}&amount[currency]=${currency}&sequenceType=oneoff&resource=payments&includeWallets=applepay`, null, null, {}).catch(() => null)
+    const methods = (r?._embedded?.methods || []).map(m => m.id).filter(m => IVR_PAY_METHODS.includes(m))
+    if (!methods.length) throw new Error(`No wallet or bank payment method is available for ${currency}.`)
+    const ref = `ivp_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+    const amountUsd = round2(Number(value) / fxr[currency])
+    const dep = { chatId: String(chatId), ref, kind: 'ivrpay', payer: payer || null, campaignId: campaignId || null, amountUsd, coin: 'Payment link', provider: 'mollie', mode: mode(), mollieProfile: null, currency, amountCharged: value, method: null, createdAt: new Date() }
+    const { insertedId } = await deposits.insertOne(dep)
+    const back = `${process.env.SELF_URL_PROD || process.env.SELF_URL}/cloudivr-web/pay/done`
+    const p = await mollie('post', '/payments', {
+      amount: { currency, value }, description: String(description || 'Payment').slice(0, 140), method: methods,
+      redirectUrl: back, webhookUrl: `${process.env.SELF_URL}/cloudivr-web/mollie/webhook`, metadata: { ref, chatId: String(chatId), kind: 'ivrpay' },
+    }, `cloudivr-${ref}`, {})
+    await deposits.updateOne({ _id: insertedId }, { $set: { molliePaymentId: p.id, mollieStatus: p.status } })
+    return { url: p._links?.checkout?.href, ref, methods }
+  }
 
-module.exports = { createMollie, CURRENCIES, mode }
+  const api = { enabled, options, sync, settle, refund, routes, publicRoutes, checkDomain, sites, cardsLive, publicMethods, warm, ivrPayLink }
+  current = api
+  return api
+}
+// Apple Pay, Google Pay, Pay by Bank (SEPA Instant) and local bank methods — no card form, PayPal or slow bank transfer.
+const IVR_PAY_METHODS = ['applepay', 'googlepay', 'paybybank', 'ideal', 'bancontact', 'eps', 'kbc', 'belfius', 'blik', 'przelewy24', 'twint', 'trustly', 'mbway', 'multibanco', 'satispay', 'swish', 'vipps', 'mobilepay']
+let current = null
+
+module.exports = { createMollie, CURRENCIES, mode, IVR_PAY_METHODS, ivrPayLink: (o) => { if (!current) throw new Error('Payment links are not available right now.'); return current.ivrPayLink(o) } }

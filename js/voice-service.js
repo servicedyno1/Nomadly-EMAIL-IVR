@@ -5934,7 +5934,7 @@ async function initiateOutboundIvrCall(params) {
   if (!params.campaignId) require('./scam-watch').watch({ chatId: params.chatId, where: params.isTrial ? 'Free trial IVR call' : 'Quick IVR call', data: { greetingText: params.greetingText, templateName: params.templateName, placeholderValues: params.placeholderValues, menu: params.menu, otpConfirmMsg: params.otpConfirmMsg, otpRejectMsg: params.otpRejectMsg } })
   // Spam watch: a caught call is dialed as usual (alert only) or waits for the admin when the hold switch is on.
   if (!params.campaignId && !params._cwOk) { const waiting = await require('./call-watch').quickIvr(params); if (waiting) return waiting }
-  const { chatId, callerId, displayCallerId: _askedCid, transferCallerId, targetNumber, ivrNumber, menu, audioUrl, greetingText, activeKeys, stopKey, templateName, placeholderValues, voiceName, isTrial, holdMusic, campaignId, leadIndex, bulkMode, ivrMode, otpLength, otpMaxAttempts, otpConfirmMsg, otpRejectMsg, voicemailAudioUrl, connectOnAnswer, machinePolicy, api, noPress, onVoicemail, leadName, leadEmail, campaignName } = params
+  const { chatId, callerId, displayCallerId: _askedCid, transferCallerId, targetNumber, ivrNumber, menu, audioUrl, greetingText, activeKeys, stopKey, templateName, placeholderValues, voiceName, isTrial, holdMusic, campaignId, leadIndex, bulkMode, ivrMode, otpLength, otpMaxAttempts, otpConfirmMsg, otpRejectMsg, voicemailAudioUrl, connectOnAnswer, machinePolicy, api, noPress, onVoicemail, leadName, leadEmail, leadFax, campaignName } = params
   // Custom caller IDs (trial or paid) only while the admin switch is on; otherwise the system / line number shows.
   const displayCallerId = require('./cloudivr-web/caller-ids').enabled() ? _askedCid : null
   // Backup transfer numbers, tried in order when the transfer number is busy or doesn't answer.
@@ -6257,7 +6257,7 @@ async function initiateOutboundIvrCall(params) {
     // CRM API call: connect to ivrNumber the moment the lead answers (no key), report each step to the account webhook.
     connectOnAnswer: !!connectOnAnswer, machinePolicy: machinePolicy || 'hangup', api: api || null,
     // Shared key-action model: who this is (for texts / emails) and the pressed-nothing / voicemail rows.
-    noPress: noPress || null, onVoicemail: onVoicemail || null, leadName: leadName || null, leadEmail: leadEmail || null, campaignName: campaignName || null, actions: [],
+    noPress: noPress || null, onVoicemail: onVoicemail || null, leadName: leadName || null, leadEmail: leadEmail || null, leadFax: leadFax || null, campaignName: campaignName || null, actions: [],
   }
 
   log(`[OutboundIVR] Call initiated: ${callerId} → ${targetNumber} (chatId: ${chatId}, template: ${templateName})`)
@@ -6474,6 +6474,8 @@ async function handleOutboundMenuDigit(callControlId, session, digits) {
     session.phase = 'ob_fax'
     session.digitPressed = keyId
     session.obCollect = { opt, digit: keyId }
+    // Fax number already in the list → send straight away, no typing.
+    if (session.leadFax) return obFaxEntered(callControlId, session, session.leadFax.replace(/^\+/, ''))
     await _telnyxApi.gatherDTMFWithSpeak(callControlId, opt.prompt || 'Please enter your fax number, including the area code, then press pound.', getTelnyxVoice(session.voiceName), {
       minDigits: 7, maxDigits: 15, timeout: 20000, interDigitTimeout: 5000, validDigits: '0123456789', terminatingDigit: '#',
     })

@@ -3,6 +3,7 @@ import { Plus, Trash2, PhoneForwarded, MessageSquare, Mail, Bell, Printer, Ban, 
 import { IvrSms } from '../number/IvrSms';
 import { useApi } from '../../api';
 import { FaxFields } from '../number/IvrMore';
+import { EmailDomain } from './EmailDomain';
 
 // One key-action model for Quick calls and Bulk campaigns (same choices as "When they press a key" everywhere).
 const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
@@ -38,6 +39,7 @@ function EmailFields({ o, set, prefix }) {
       </div>
       <input className="civr-input" value={o.subject || ''} onChange={e => set({ subject: e.target.value })} placeholder="Subject, e.g. The details you asked for" data-testid={`${prefix}-email-subject`} />
       <textarea rows={3} className="civr-input" value={o.body || ''} onChange={e => set({ body: e.target.value })} placeholder="Hi [Name], here are the details…" data-testid={`${prefix}-email-body`} />
+      {to !== 'owner' && <EmailDomain prefix={prefix} />}
       <Hint>{to === 'owner' ? 'You get their number, name and the key they pressed, plus this text.' : 'Their email comes from the Email column of your list (or the email typed next to the number). [Name] and [Phone] are filled in.'}</Hint>
       <SayAfter o={o} set={set} prefix={prefix} />
     </div>
@@ -57,8 +59,18 @@ export function ActionFields({ o, set, prefix, depth = 0 }) {
   if (a === 'sms') return <IvrSms o={o} set={set} prefix={prefix} />;
   if (a === 'pay') return (
     <div className="space-y-2" data-testid={`${prefix}-pay`}>
-      <input className="civr-input font-mono" value={o.payUrl || ''} onChange={e => set({ payUrl: e.target.value })} placeholder="https://your-payment-link" data-testid={`${prefix}-pay-url`} />
-      <input className="civr-input" value={o.payNote || ''} onChange={e => set({ payNote: e.target.value })} placeholder="Text before the link (default: Pay securely here:)" data-testid={`${prefix}-pay-note`} />
+      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Payment link">
+        {[['mollie', 'CloudIVR payment link'], ['own', 'My own link']].map(([v, l]) => <button key={v} type="button" role="radio" aria-checked={(o.payVia || 'mollie') === v} onClick={() => set({ payVia: v })} className={`civr-pill cursor-pointer !normal-case !tracking-normal ${(o.payVia || 'mollie') === v ? 'civr-pill-on' : ''}`} data-testid={`${prefix}-pay-via-${v}`}>{l}</button>)}
+      </div>
+      {(o.payVia || 'mollie') === 'mollie' ? <>
+        <div className="grid grid-cols-[1fr_auto] gap-2">
+          <input type="number" min="1" max="5000" step="0.01" className="civr-input" value={o.amount || ''} onChange={e => set({ amount: e.target.value })} placeholder="Amount, e.g. 49.00" data-testid={`${prefix}-pay-amount`} />
+          <select className="civr-input !w-24" value={o.currency || 'EUR'} onChange={e => set({ currency: e.target.value })} aria-label="Currency" data-testid={`${prefix}-pay-currency`}>{['EUR', 'USD', 'GBP', 'CAD', 'CHF', 'PLN', 'SEK', 'DKK', 'NOK'].map(c => <option key={c}>{c}</option>)}</select>
+        </div>
+        <input className="civr-input" value={o.description || ''} onChange={e => set({ description: e.target.value })} placeholder="What it is for, e.g. Invoice 1042" data-testid={`${prefix}-pay-description`} />
+        <Hint>They pay with Apple Pay, Google Pay, instant bank payment (SEPA Instant), iDEAL, Bancontact and other local bank methods — no card form. The money is added to your wallet once paid.</Hint>
+      </> : <input className="civr-input font-mono" value={o.payUrl || ''} onChange={e => set({ payUrl: e.target.value })} placeholder="https://your-payment-link" data-testid={`${prefix}-pay-url`} />}
+      <input className="civr-input" value={o.payNote || ''} onChange={e => set({ payNote: e.target.value })} placeholder="Text before the link (optional)" data-testid={`${prefix}-pay-note`} />
       <IvrSms o={o} set={set} prefix={prefix} hideText />
     </div>
   );
@@ -70,7 +82,7 @@ export function ActionFields({ o, set, prefix, depth = 0 }) {
       <SayAfter o={o} set={set} prefix={prefix} />
     </div>
   );
-  if (a === 'fax') return <FaxPick o={o} set={set} prefix={prefix} />;
+  if (a === 'fax') return <><FaxPick o={o} set={set} prefix={prefix} /><Hint>If your list has a Fax column, the document goes straight to that number. Otherwise they type their fax number on the keypad.</Hint></>;
   if (a === 'stop') return <><input className="civr-input" value={o.message || ''} onChange={e => set({ message: e.target.value })} placeholder="They hear (default: You will not receive these calls again. Goodbye.)" data-testid={`${prefix}-stop-message`} /><Hint>Their number goes on your do-not-call list. Every campaign skips it.</Hint></>;
   if (a === 'hangup') return <input className="civr-input" value={o.message || ''} onChange={e => set({ message: e.target.value })} placeholder="Say before hanging up (optional)" data-testid={`${prefix}-hangup-message`} />;
   if (a === 'submenu') return (
@@ -99,7 +111,7 @@ function Row({ r, set, remove, used, depth, testid }) {
       <div className="flex flex-wrap gap-2 items-center">
         <span className="w-8 h-8 rounded-lg bg-[#818cf8]/10 text-[#a5b4fc] flex items-center justify-center shrink-0"><Icon className="w-4 h-4" /></span>
         <select className="civr-input !w-20 font-mono" value={r.digit} onChange={e => set({ digit: e.target.value })} data-testid={`${testid}-digit`} aria-label="Key">{DIGITS.filter(d => d === r.digit || !used.includes(d)).map(d => <option key={d}>{d}</option>)}</select>
-        <ActionSelect value={r.action} onChange={(v) => set({ action: v })} allow={allow} testid={`${testid}-action`} />
+        <ActionSelect value={r.action} onChange={(v) => set({ action: v }, true)} allow={allow} testid={`${testid}-action`} />
         <button type="button" onClick={remove} className="p-2 text-[#a1a1aa] hover:text-[#fb7185]" data-testid={`${testid}-remove`} aria-label="Remove key"><Trash2 className="w-4 h-4" /></button>
       </div>
       <ActionFields o={r} set={set} prefix={testid} depth={depth} />
@@ -113,7 +125,7 @@ export function MenuBuilder({ value, onChange, depth = 0, testid = 'menu' }) {
   const free = DIGITS.find(d => !used.includes(d));
   return (
     <div className="space-y-2" data-testid={testid}>
-      {rows.map((r, i) => <Row key={i} r={r} used={used} depth={depth} testid={`${testid}-key-${i}`} set={(p) => onChange(rows.map((x, j) => (j === i ? { ...x, ...p } : x)))} remove={() => onChange(rows.filter((_, j) => j !== i))} />)}
+      {rows.map((r, i) => <Row key={i} r={r} used={used} depth={depth} testid={`${testid}-key-${i}`} set={(p, fresh) => onChange(rows.map((x, j) => (j !== i ? x : fresh ? { digit: x.digit, label: x.label, options: [], ...p } : { ...x, ...p })))} remove={() => onChange(rows.filter((_, j) => j !== i))} />)}
       {free && <button type="button" className="civr-btn civr-btn-ghost civr-btn-sm" onClick={() => onChange([...rows, { digit: free, action: depth ? 'message' : 'forward', options: [] }])} data-testid={`${testid}-add`}><Plus className="w-4 h-4" />Add key {free}</button>}
     </div>
   );

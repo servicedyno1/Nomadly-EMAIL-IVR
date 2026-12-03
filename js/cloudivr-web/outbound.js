@@ -245,7 +245,7 @@ function routes(router, { db, h, numbersApi, audioLibraryService, voiceService, 
       text = `${(text || '').trim()} To continue, press 1 now.`.trim()
     }
     let rows = { noPress: null, onVoicemail: null }
-    if (!trial && mode !== 'otp') { try { rows = cleanRows(b) } catch (e) { return { err: [400, 'invalid_menu', e.message] } } }
+    if (!trial && mode !== 'otp') { try { rows = cleanRows(b); await obActions.checkOwned(db, chatId, menu, rows.noPress, rows.onVoicemail) } catch (e) { return { err: [400, 'invalid_menu', e.message] } } }
     // Recipient emails (for "Email them" keys): number → email, typed next to each number.
     const emails = {}
     for (const [n, e] of Object.entries(b.emails && typeof b.emails === 'object' ? b.emails : {})) { const em = String(e || '').trim().slice(0, 120); if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) emails[normPhone(n) || n] = em }

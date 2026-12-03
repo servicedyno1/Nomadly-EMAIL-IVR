@@ -31,7 +31,7 @@ export function FallbackRow({ kind, value, onChange, testid }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium min-w-[9rem]">{label}</span>
         <select className="civr-input !w-auto flex-1 min-w-0" value={o.action === 'default' ? 'default' : ''} onChange={e => onChange(e.target.value === 'default' ? null : { action: 'notify' })} aria-label={label} data-testid={`${testid}-mode`}><option value="default">{def}</option><option value="">Do something…</option></select>
-        {o.action !== 'default' && <ActionSelect value={o.action} onChange={(v) => onChange({ ...o, action: v })} allow={allow} testid={`${testid}-action`} />}
+        {o.action !== 'default' && <ActionSelect value={o.action} onChange={(v) => onChange({ action: v })} allow={allow} testid={`${testid}-action`} />}
       </div>
       {o.action !== 'default' && <ActionFields o={o} set={(p) => onChange({ ...o, ...p })} prefix={testid} />}
       {kind === 'voicemail' && <p className="text-xs text-[#71717a]">Runs once when a mailbox picks up (texts and emails go to that person).</p>}

@@ -27,3 +27,26 @@ export function ActionSummary({ leads, testid = 'campaign-action-summary' }) {
     </div>
   );
 }
+
+const ROW_LABEL = { hangup: 'Hang up', message: 'Play a message', sms: 'Text them', pay: 'Text a payment link', email: 'Email', notify: 'Notify me', fax: 'Fax a document', stop: 'Stop calling them', forward: 'Connect', submenu: 'Sub-menu' };
+const detail = (o) => (o.action === 'forward' ? o.forwardTo : o.action === 'email' ? ({ recipient: 'to them', owner: 'to you', both: 'to them and you' }[o.emailTo] || '') : o.action === 'pay' ? (o.payVia === 'own' ? 'your link' : `${o.amount} ${o.currency}`) : o.action === 'fax' ? (o.docName || '') : o.action === 'message' ? o.message : '');
+function KeyLine({ k, o, testid, depth = 0 }) {
+  return (
+    <>
+      <li className="flex flex-wrap gap-2 text-sm" style={{ paddingLeft: depth * 16 }} data-testid={testid}><span className="font-mono text-[#a5b4fc] w-14 shrink-0">{k}</span><span>{ROW_LABEL[o.action] || o.action}</span>{detail(o) && <span className="text-[#a1a1aa] truncate max-w-xs">{detail(o)}</span>}</li>
+      {o.action === 'submenu' && Object.entries(o.options || {}).map(([d, so]) => <KeyLine key={d} k={`${k}.${d}`} o={so} depth={depth + 1} testid={`${testid}-${d}`} />)}
+    </>
+  );
+}
+
+// Campaign page: what every key does, plus the "pressed nothing" and "voicemail" rows.
+export function KeySetup({ c, testid = 'campaign-key-setup' }) {
+  if (!c.menu && !c.noPress && !c.onVoicemail) return null;
+  return (
+    <ul className="mt-3 space-y-1" data-testid={testid}>
+      {Object.entries(c.menu || {}).map(([k, o]) => <KeyLine key={k} k={`Key ${k}`} o={o} testid={`${testid}-key-${k}`} />)}
+      {c.noPress && <KeyLine k="No key" o={c.noPress} testid={`${testid}-no-press`} />}
+      {c.onVoicemail && <KeyLine k="Voicemail" o={c.onVoicemail} testid={`${testid}-voicemail`} />}
+    </ul>
+  );
+}
