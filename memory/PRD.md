@@ -1088,3 +1088,9 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Gift card → wallet (/app/gift-card): Mollie card-only payment, 20% fee, any amount. cardFunding 'prepaid' → auto credit (cash-outable); other cards → admin Gift cards tab: Refund (Mollie refund) or Approve anyway. Mollie description stays accurate ("Gift card to CloudIVR wallet credit") — not disguised as deposits.
 - Mollie keypad links + gift cards now use the site's Mollie profile (via CLOUDIVR_WEB_DOMAIN / request origin). Preview host has no Mollie profile, so payments can't be created in preview.
 - 2026-12-03: Cash-out fee now 20% for everyone (cashout.js FEE_PCT). Dark-mode fix: warning/confirm boxes in gift card, cash-out, email-domain used light-only bg-amber-50/bg-white → theme-safe amber tint / card colour. Dark-theme scan of all app pages: no other light boxes (selected pills are white by design). Gift card now in main nav ("Gift card to wallet") + promo card on Wallet page.
+
+## 2026-12-03 — CloudIVR picture-book video (awaiting approval)
+- /app/marketing/book: pages.json (EN+FR script, 17 pages, 5 series parts), render.py (poster bg + crayon illustrations + Chewy/Patrick Hand text → out/*.png 1080x1920), build.py (synth music-box music, zoom + slide page turns → video/*.mp4).
+- Outputs: full EN/FR (~96 s) + Part 1–5 EN/FR. Preview copies at /book-preview/*.mp4 on the preview URL (temporary; remove from frontend/public after delivery).
+- Pending: user approval → post to the CloudIVR Telegram channel (TG_CHANNEL / CLOUDIVR_CHANNEL_LINK) + hand over files.
+- Production deploy blocked: first deploy costs 50 ECUs/month, balance 36 ECUs — user must add credits, then redeploy.
