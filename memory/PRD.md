@@ -1094,3 +1094,4 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Outputs: full EN/FR (~96 s) + Part 1–5 EN/FR. Preview copies at /book-preview/*.mp4 on the preview URL (temporary; remove from frontend/public after delivery).
 - Pending: user approval → post to the CloudIVR Telegram channel (TG_CHANNEL / CLOUDIVR_CHANNEL_LINK) + hand over files.
 - Production deploy blocked: first deploy costs 50 ECUs/month, balance 36 ECUs — user must add credits, then redeploy.
+- 2026-12-03 17:45: CORRECTION — production = GitHub main (servicedyno1/Nomadly-EMAIL-IVR) → Actions "Deploy app-main" / whitelabel. Do NOT use the Emergent deployer for prod. Today's work was live from c16c465b (16:24 UTC); last fixes pushed as 4eb2c6fa (only code files, no videos/yarn.lock/.emergent) and verified in live bundle main.d40264cf.js. Book videos (marketing/, frontend/public/book-preview) intentionally NOT pushed.
