@@ -116,7 +116,7 @@ async function stuckJobs() {
     if (await R.once(`alert:job:${j.label}`, 6 * 3600000)) alert(`⚠️ [Jobs] "${j.label}" looks stuck — ${j.why} (runs every ${Math.round(j.every / 60000) || '<1'} min).${j.err ? `\nLast error: ${j.err}` : ''}`)
   }
 }
-const tick = () => Promise.all([...Object.keys(CHECKS).map(check), birdExtras(), stuckJobs().catch(() => {})])
+const tick = () => Promise.all([...Object.keys(CHECKS).map(check), birdExtras(), stuckJobs().catch(() => {}), require('./infobip').checkTrunk().catch(() => {})])
 const hardDown = (p) => !!state[p]?.down || (p === 'multitel' && require('./multitel').isBlocked())
 const isLow = (p) => STOP[p] != null && Number.isFinite(state[p]?.balance) && state[p].balance < STOP[p]
 // Low balance hides a number provider only while the other one can still sell (never hide both).
