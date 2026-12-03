@@ -32,6 +32,25 @@ function Row({ p }) {
   );
 }
 
+// Phones: one compact card per payment instead of a wide table.
+function Card({ p }) {
+  const [label, Icon, tone] = STATUS[p.status] || STATUS.open;
+  const rc = p.receipt && RECEIPT[p.receipt];
+  return (
+    <li className="civr-card p-3.5 space-y-1.5" data-testid={`keypad-payment-card-${p.ref}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0"><div className="font-medium truncate">{p.payer || p.phone || 'Caller'}</div><div className="text-xs text-[var(--c-muted)] truncate">{p.description || 'Payment'}{p.campaignName ? ` · ${p.campaignName}` : ''}</div></div>
+        <div className="text-right shrink-0"><div className="font-mono text-sm">{p.amount} {p.currency}</div>{p.creditUsd ? <div className="font-mono text-xs text-emerald-600">+{money(p.creditUsd)} wallet</div> : null}</div>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+        <span className={`inline-flex items-center gap-1 ${tone}`}><Icon className="w-3.5 h-3.5" />{label}{p.method ? ` · ${p.method}` : ''}</span>
+        {rc && <span className={rc[1]}>{rc[0]}</span>}
+        <span className="text-[var(--c-muted)] ml-auto">{when(p.paidAt || p.createdAt)}</span>
+      </div>
+    </li>
+  );
+}
+
 export default function KeypadPayments() {
   const { data, error, loading, reload } = useApi('/keypad-payments');
   const t = data?.totals || {};
@@ -50,7 +69,8 @@ export default function KeypadPayments() {
               <Total icon={Wallet} label="Added to wallet" value={money(t.creditUsd)} testid="keypad-payments-total-credit" />
               <Total icon={MessageSquare} label="Receipts texted" value={t.receiptsSent} testid="keypad-payments-total-receipts" />
             </div>
-            <div className="civr-card p-4 overflow-x-auto">
+            <ul className="md:hidden space-y-2.5" data-testid="keypad-payments-cards">{data.items.map(p => <Card key={p.ref} p={p} />)}</ul>
+            <div className="hidden md:block civr-card p-4 overflow-x-auto">
               <table className="w-full text-left" data-testid="keypad-payments-table">
                 <thead><tr className="text-xs uppercase tracking-wider text-[var(--c-muted)]"><th className="pb-2 pr-3">When</th><th className="pb-2 pr-3">Who</th><th className="pb-2 pr-3">For</th><th className="pb-2 pr-3">Amount</th><th className="pb-2 pr-3">Status</th><th className="pb-2 pr-3">Receipt</th><th className="pb-2 text-right">Wallet</th></tr></thead>
                 <tbody>{data.items.map(p => <Row key={p.ref} p={p} />)}</tbody>

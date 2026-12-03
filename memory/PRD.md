@@ -1077,3 +1077,6 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Wallet → Keypad payments page (/app/keypad-payments, GET /keypad-payments): status, receipt status, wallet credit, totals. Receipt status saved on webDeposits.receiptSms.
 - Live outbound path is our call engine (Asterisk + Bird; code name 'telnyx'). Voicemail "Play a message" row now waits for the beep, speaks, hangs up. Twilio code paths are dormant (TWILIO_ENABLED=false).
 - Backlog: notice when both voicemail clip and voicemail message row are set (clip wins); paging on keypad payments (300 rows).
+
+## 2026-12-03 — Mobile / tablet pass on the new keypad screens
+- Checked 360 (small Android), 390 (iPhone), 820 (iPad). Keypad payments: cards on phones, table from md. Domain shop: no character-split names, one-line price buttons, full-width confirm on phones, primary buttons. "If they press nothing / voicemail" rows stack label above the select on phones. Remove-key button 44px touch target. Inputs already 16px on mobile (no iOS zoom).

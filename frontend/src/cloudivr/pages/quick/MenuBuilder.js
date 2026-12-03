@@ -108,11 +108,11 @@ function Row({ r, set, remove, used, depth, testid }) {
   const allow = ACTIONS.map(x => x[0]).filter(x => depth === 0 || x !== 'submenu');
   return (
     <div className="border border-[#222] rounded-xl p-3 space-y-2 transition-colors hover:border-[#3f3f46]" data-testid={testid}>
-      <div className="flex flex-wrap gap-2 items-center">
-        <span className="w-8 h-8 rounded-lg bg-[#818cf8]/10 text-[#a5b4fc] flex items-center justify-center shrink-0"><Icon className="w-4 h-4" /></span>
+      <div className="flex gap-2 items-center">
+        <span className="hidden sm:flex w-8 h-8 rounded-lg bg-[#818cf8]/10 text-[#a5b4fc] items-center justify-center shrink-0"><Icon className="w-4 h-4" /></span>
         <select className="civr-input !w-20 font-mono" value={r.digit} onChange={e => set({ digit: e.target.value })} data-testid={`${testid}-digit`} aria-label="Key">{DIGITS.filter(d => d === r.digit || !used.includes(d)).map(d => <option key={d}>{d}</option>)}</select>
         <ActionSelect value={r.action} onChange={(v) => set({ action: v }, true)} allow={allow} testid={`${testid}-action`} />
-        <button type="button" onClick={remove} className="p-2 text-[#a1a1aa] hover:text-[#fb7185]" data-testid={`${testid}-remove`} aria-label="Remove key"><Trash2 className="w-4 h-4" /></button>
+        <button type="button" onClick={remove} className="w-11 h-11 -mr-1 inline-flex items-center justify-center rounded-lg text-[#a1a1aa] hover:text-[#fb7185] active:bg-white/5" data-testid={`${testid}-remove`} aria-label="Remove key"><Trash2 className="w-4 h-4" /></button>
       </div>
       <ActionFields o={r} set={set} prefix={testid} depth={depth} />
     </div>

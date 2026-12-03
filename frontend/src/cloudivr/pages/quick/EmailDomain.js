@@ -49,7 +49,7 @@ export function EmailDomain({ prefix }) {
       <select className="civr-input !w-auto !py-1" value={domain || d.domains[0]} onChange={e => setDomain(e.target.value)} aria-label="Domain" data-testid={`${prefix}-email-domain-select`}>
         {d.domains.map(x => <option key={x} value={x}>{x}</option>)}
       </select>
-      <button type="button" className="civr-btn civr-btn-sm" onClick={connect} disabled={busy} data-testid={`${prefix}-email-domain-save`}>{busy ? 'Connecting…' : 'Use this domain'}</button>
+      <button type="button" className="civr-btn civr-btn-primary civr-btn-sm" onClick={connect} disabled={busy} data-testid={`${prefix}-email-domain-save`}>{busy ? 'Connecting…' : 'Use this domain'}</button>
       {err && <span className="text-red-600 w-full" data-testid={`${prefix}-email-domain-error`}>{err}</span>}
     </div>
   );
@@ -69,8 +69,8 @@ function ConfirmBuy({ r, prefix, busy, onConfirm, onCancel }) {
         {typeof bal === 'number' && !short && <span className="text-[var(--c-muted,#71717a)]">After: {money(bal - r.price)}</span>}
       </div>
       {short && <p className="text-red-600" data-testid={`${prefix}-domain-confirm-short`}>Not enough in your wallet. Add {money(r.price - bal)} or more, then come back.</p>}
-      <div className="flex gap-1.5">
-        <button type="button" className="civr-btn civr-btn-sm" onClick={onConfirm} disabled={busy || short || typeof bal !== 'number'} data-testid={`${prefix}-domain-confirm-btn`}>{busy ? 'Buying…' : `Confirm & pay ${money(r.price)}`}</button>
+      <div className="flex flex-col sm:flex-row gap-1.5">
+        <button type="button" className="civr-btn civr-btn-primary civr-btn-sm" onClick={onConfirm} disabled={busy || short || typeof bal !== 'number'} data-testid={`${prefix}-domain-confirm-btn`}>{busy ? 'Buying…' : `Confirm & pay ${money(r.price)}`}</button>
         <button type="button" className="civr-btn civr-btn-ghost civr-btn-sm" onClick={onCancel} disabled={busy} data-testid={`${prefix}-domain-confirm-cancel`}>Cancel</button>
       </div>
     </div>
@@ -104,15 +104,15 @@ function DomainShop({ prefix, onDone }) {
       <p>To email people, emails must come from your own domain. Get one here, paid from your wallet, and we set it up for email for you.</p>
       <div className="flex gap-1.5">
         <input className="civr-input !py-1" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); find(); } }} placeholder="mybusiness" aria-label="Domain name" data-testid={`${prefix}-domain-search-input`} />
-        <button type="button" className="civr-btn civr-btn-sm inline-flex items-center gap-1" onClick={find} disabled={!!busy} data-testid={`${prefix}-domain-search-btn`}><Search size={13} />{busy === 'search' ? 'Checking…' : 'Find'}</button>
+        <button type="button" className="civr-btn civr-btn-primary civr-btn-sm inline-flex items-center gap-1 shrink-0" onClick={find} disabled={!!busy} data-testid={`${prefix}-domain-search-btn`}><Search size={13} />{busy === 'search' ? 'Checking…' : 'Find'}</button>
       </div>
       {res && (
         <ul className="space-y-1" data-testid={`${prefix}-domain-results`}>
           {res.map(r => (
-            <li key={r.domain} className="flex items-center justify-between gap-2" data-testid={`${prefix}-domain-${r.domain}`}>
-              <span className={r.available ? 'font-medium' : 'line-through text-[#71717a]'}>{r.domain}</span>
+            <li key={r.domain} className="flex items-center justify-between gap-2 min-h-[44px]" data-testid={`${prefix}-domain-${r.domain}`}>
+              <span className={`min-w-0 break-words ${r.available ? 'font-medium' : 'line-through text-[#71717a]'}`}>{r.domain}</span>
               {r.available
-                ? <button type="button" className={`civr-btn civr-btn-sm ${pick?.domain === r.domain ? '' : 'civr-btn-ghost'}`} onClick={() => setPick(r)} disabled={!!busy} data-testid={`${prefix}-domain-buy-${r.domain}`}>{money(r.price)}/yr · Choose</button>
+                ? <button type="button" className={`civr-btn civr-btn-sm whitespace-nowrap shrink-0 ${pick?.domain === r.domain ? 'civr-btn-primary' : 'civr-btn-ghost'}`} onClick={() => setPick(r)} disabled={!!busy} data-testid={`${prefix}-domain-buy-${r.domain}`}>{money(r.price)}/yr<span className="hidden sm:inline"> · Choose</span></button>
                 : <span className="text-[#71717a]">Taken</span>}
             </li>
           ))}

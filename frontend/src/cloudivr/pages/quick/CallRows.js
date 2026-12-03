@@ -29,8 +29,8 @@ export function FallbackRow({ kind, value, onChange, testid }) {
   return (
     <div className="border border-dashed border-[#2a2a2a] rounded-xl p-3 space-y-2" data-testid={testid}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-medium min-w-[9rem]">{label}</span>
-        <select className="civr-input !w-auto flex-1 min-w-0" value={o.action === 'default' ? 'default' : ''} onChange={e => onChange(e.target.value === 'default' ? null : { action: 'notify' })} aria-label={label} data-testid={`${testid}-mode`}><option value="default">{def}</option><option value="">Do something…</option></select>
+        <span className="text-sm font-medium w-full sm:w-auto sm:min-w-[9rem]">{label}</span>
+        <select className="civr-input sm:!w-auto flex-1 min-w-0" value={o.action === 'default' ? 'default' : ''} onChange={e => onChange(e.target.value === 'default' ? null : { action: 'notify' })} aria-label={label} data-testid={`${testid}-mode`}><option value="default">{def}</option><option value="">Do something…</option></select>
         {o.action !== 'default' && <ActionSelect value={o.action} onChange={(v) => onChange({ action: v })} allow={allow} testid={`${testid}-action`} />}
       </div>
       {o.action !== 'default' && <ActionFields o={o} set={(p) => onChange({ ...o, ...p })} prefix={testid} />}
