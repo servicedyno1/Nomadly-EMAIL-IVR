@@ -289,7 +289,8 @@ function outbound(kind, c = {}, ctx = {}) {
   // A script may promise a stop key only when that exact key is set as the stop-calls key.
   const hits = stopClauses(script).hits
   const promised = (hits.find(h => h.key !== stopKey) || hits[0] || {}).key || ''
-  if (promised && promised !== stopKey) err('message', stopKey ? `The message says key ${promised} stops future calls, but the stop-calls key is ${stopKey}.` : `The message promises that key ${promised} stops future calls, but no stop-calls key is set. Set the stop-calls key to ${promised}, or remove that line.`)
+  const menuStop = mode === 'menu' ? (menu.find(o => o.action === 'stop')?.digit || '') : ''
+  if (promised && promised !== stopKey && promised !== menuStop) err('message', stopKey ? `The message says key ${promised} stops future calls, but the stop-calls key is ${stopKey}.` : `The message promises that key ${promised} stops future calls, but no stop-calls key is set. Set the stop-calls key to ${promised}, or remove that line.`)
   if (stopKey && keys.includes(stopKey)) err('keys', `Key ${stopKey} is both a normal key and the stop-calls key — pick a different one.`)
   if (stopKey && script && !promised) warn('message', `The stop-calls key is ${stopKey}, but the message never tells people to press it.`)
   if (mode === 'transfer') {
@@ -300,10 +301,21 @@ function outbound(kind, c = {}, ctx = {}) {
   if (mode === 'report_only' && script) for (const k of keys) if (!says(k)) warn('message', `The message doesn't tell people to press ${k}.`)
   if (mode === 'otp' && script && !/press\s*(1|one)\b/i.test(script)) err('script', 'The script must tell the person to press 1 before typing the code.')
   if (mode === 'menu') {
-    const v = validate({ greeting: script, options: menu }, { ...ctx, textingNumbers: null })
+    // Outbound-only actions are checked below; the inbound checker sees them as plain messages.
+    const asIn = (opts) => opts.map(o => (OB_ONLY.includes(o.action) ? { ...o, action: 'message', message: 'ok' } : o.action === 'submenu' ? { ...o, options: asIn(subList(o)) } : o))
+    const v = validate({ greeting: script, options: asIn(menu) }, { ...ctx, textingNumbers: null })
     for (const i of v.issues) if (!(i.where === 'menu' && /No key reaches a person/.test(i.message))) issues.push({ ...i, where: i.where === 'greeting' ? 'message' : i.where, message: i.message.replace('The greeting', 'The message').replace('No greeting yet — the standard "please select an option" will be used, which does not list your keys.', 'The message should list the keys people can press.') })
     for (const o of menu) if (o.action === 'submenu' && subList(o).some(s => s.action === 'submenu')) err(`Key ${o.digit}`, 'Outbound menus can only have one sub-menu level.')
-    for (const o of menu) if (!['forward', 'message', 'submenu'].includes(o.action)) err(`Key ${o.digit}`, 'Outbound menus can connect to a phone, play a message or open a sub-menu.')
+    const OB = ['forward', 'message', 'sms', 'pay', 'email', 'notify', 'fax', 'stop', 'hangup', 'submenu']
+    const chk = (opts, where) => { for (const o of opts) {
+      const w = `${where}Key ${o.digit}`
+      if (!OB.includes(o.action)) err(w, 'Pick what this key does.')
+      if (o.action === 'pay' && !/^https:\/\//i.test(String(o.payUrl || ''))) err(w, 'Add your payment link (https://…).')
+      if (o.action === 'email' && !hasText(o.body)) err(w, 'Write the email.')
+      if (o.action === 'fax' && !o.fileId) err(w, 'Upload the document to fax.')
+      if (o.action === 'submenu') chk(subList(o), `${w} → `)
+    } }
+    chk(menu, '')
   }
 
   // simulated walk-through
@@ -326,15 +338,16 @@ function outbound(kind, c = {}, ctx = {}) {
   } else if (mode === 'menu') {
     const walk = (opts, where, depth) => {
       for (const o of opts) {
-        const ok = o.action === 'forward' ? isPhone(o.forwardTo) : o.action === 'message' ? hasText(o.message) : o.action === 'submenu' ? subList(o).length > 0 && depth < 1 : false
-        t(`${where}Key ${o.digit}`, `press ${o.digit}`, !ok ? '⚠ not set up yet' : o.action === 'forward' ? `is connected to ${fmt(o.forwardTo)}` : o.action === 'message' ? 'hears your message, then the call ends' : 'hears the sub-menu prompt', ok)
+        const ok = o.action === 'forward' ? isPhone(o.forwardTo) : o.action === 'message' ? hasText(o.message) : o.action === 'submenu' ? subList(o).length > 0 && depth < 1 : o.action === 'sms' ? hasText(o.smsText) : o.action === 'pay' ? /^https:/i.test(String(o.payUrl || '')) : o.action === 'email' ? hasText(o.body) : o.action === 'fax' ? !!o.fileId : OB_DO[o.action] ? true : false
+        t(`${where}Key ${o.digit}`, `press ${o.digit}`, !ok ? '⚠ not set up yet' : o.action === 'forward' ? `is connected to ${fmt(o.forwardTo)}` : o.action === 'message' ? 'hears your message, then the call ends' : o.action === 'submenu' ? 'hears the sub-menu prompt' : OB_DO[o.action](o), ok)
         if (o.action === 'submenu' && depth < 1) walk(subList(o), `${where}Key ${o.digit} → `, depth + 1)
       }
     }
     if (menu.length) walk(menu, '', 0); else t('Menu', 'press any key', '⚠ no keys set', false)
   }
   if (stopKey) t(`Key ${stopKey}`, `press ${stopKey}`, 'is put on your do-not-call list and told they will not be called again; nobody is connected')
-  t('No key', 'presses nothing', 'nobody is connected; the call ends')
+  t('No key', 'presses nothing', c.noPress && OB_DO[c.noPress.action] ? `hears the message again, then ${OB_DO[c.noPress.action](c.noPress)}` : 'hears the message again, then the call ends')
+  if (c.onVoicemail && OB_DO[c.onVoicemail.action]) t('Voicemail', 'a mailbox answers', OB_DO[c.onVoicemail.action](c.onVoicemail))
   t('No answer', 'does not pick up', 'nothing is played; shown as not answered in your results')
 
   // flow
@@ -352,6 +365,7 @@ function outbound(kind, c = {}, ctx = {}) {
       if (o.action === 'submenu' && depth < 1) { const id = add(`${prefix}${o.digit}`, 'menu', o.label || `Sub-menu ${o.digit}`, String(subGreeting(o) || '').slice(0, 80)); link(parent, id, `Key ${o.digit}`); walk(subList(o), id, `${prefix}${o.digit}.`, depth + 1) }
       else if (o.action === 'forward') link(parent, add(`${prefix}${o.digit}`, 'forward', 'Connect', isPhone(o.forwardTo) ? fmt(o.forwardTo) : 'no number set'), `Key ${o.digit}`)
       else if (o.action === 'message') link(parent, add(`${prefix}${o.digit}`, 'message', 'Message', String(o.message || '').slice(0, 80)), `Key ${o.digit}`)
+      else if (OB_DO[o.action]) link(parent, add(`${prefix}${o.digit}`, OB_TYPE[o.action], OB_NAME[o.action], OB_DO[o.action](o)), `Key ${o.digit}`)
     } }
     walk(menu, 'greeting', 'k', 0)
   }
@@ -359,6 +373,16 @@ function outbound(kind, c = {}, ctx = {}) {
   const errors = issues.filter(i => i.level === 'error').length
   const failed = tests.filter(x => !x.ok).length
   return { validation: { ok: errors === 0, ready: errors === 0, errors, warnings: issues.length - errors, issues }, test: { tests, passed: tests.length - failed, failed, ok: failed === 0 }, flow: { nodes, edges } }
+}
+
+const OB_ONLY = ['email', 'notify', 'stop', 'hangup', 'fax', 'pay', 'sms']
+const OB_TYPE = { sms: 'sms', pay: 'pay', email: 'message', notify: 'webhook', fax: 'fax', stop: 'stop', hangup: 'stop' }
+const OB_NAME = { sms: 'Text them', pay: 'Payment link', email: 'Email', notify: 'Notify me', fax: 'Fax', stop: 'Stop these calls', hangup: 'Hang up' }
+const OB_DO = {
+  sms: () => 'gets your text', pay: () => 'gets a text with your payment link',
+  email: (o) => (o.emailTo === 'owner' ? 'you get a lead alert email' : o.emailTo === 'recipient' ? 'gets your email' : 'gets your email and you get a lead alert'),
+  notify: (o) => `you get a lead alert${o.url ? ' and your system is told' : ''}`, fax: (o) => `types a fax number and gets ${o.docName || 'your document'}`,
+  stop: () => 'is put on your do-not-call list', hangup: () => 'the call ends', message: () => 'hears your message, then the call ends',
 }
 
 // Stop-call promises in a script, found clause by clause ("press 9 to stop these calls", "to opt out, press nine", "…and 9 to unsubscribe").

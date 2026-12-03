@@ -6,6 +6,7 @@ import { usePrivacy } from '../../privacy';
 import { undoable } from '../../undo';
 import { Skel } from '../../ui';
 import { PlanLock, showUpgrade } from '../../Upgrade';
+import { ActionChips } from '../campaign/ActionChips';
 
 const Box = ({ icon: Icon, title, children, testid, loading }) => (
   <div className="civr-card p-6" data-testid={testid} aria-busy={loading || undefined}>
@@ -35,6 +36,7 @@ export function RecentCalls({ callers, onDone, stamp }) {
           <div className="flex-1 min-w-0">
             <div className="font-mono text-xs truncate">{c.targets.map(t => pv.phone(t)).join(', ')}</div>
             <div className="text-xs text-[#a1a1aa]">{when(c.at)} · {c.mode === 'otp' ? 'Code' : c.hasMenu ? 'Menu' : 'Transfer'}{c.dryRun ? ' · preview' : ''}{c.trial ? ' · free trial' : ''}</div>
+            <ActionChips actions={(c.results || []).flatMap(r => r.actions || [])} testid={`quick-history-actions-${i}`} />
           </div>
           {btn(c, i)}
         </div>

@@ -11,6 +11,7 @@ import { usePrivacy } from '../privacy';
 import { outcomeLabel } from './ai/AiCalls';
 import { RunPlan, LiveNow, FeedAndAreas } from './campaign/DetailLive';
 import { Results } from './campaign/Results';
+import { ActionChips, ActionSummary } from './campaign/ActionChips';
 import { useBalance, ShortNote } from '../WalletPay';
 import { ReferNudge } from '../ReferNudge';
 
@@ -107,7 +108,7 @@ function LeadStatus({ l, i, ended }) {
 
 function LeadResult({ l, i, isAi }) {
   const pv = usePrivacy();
-  if (!isAi) return l.digitPressed || '—';
+  if (!isAi) return <>{l.digitPressed || '—'}<ActionChips actions={l.actions} testid={`campaign-lead-${i}-actions`} /></>;
   if (!l.ai) return l.hangupCause && l.status === 'skipped' ? l.hangupCause : '—';
   return (
     <>
@@ -250,6 +251,7 @@ export default function CampaignDetail() {
       {c.status === 'completed' && <ReferNudge where="campaign" title="Campaign done — know another business that should try this?" />}
       <div className="civr-card p-5 sm:p-6 overflow-x-auto">
         <div className="font-display text-2xl font-bold mb-3">Numbers</div>
+        {!isAi && <ActionSummary leads={c.leads} />}
         <Leads leads={c.leads} isAi={isAi} ended={['completed', 'cancelled'].includes(c.status)} />
       </div>
     </div>

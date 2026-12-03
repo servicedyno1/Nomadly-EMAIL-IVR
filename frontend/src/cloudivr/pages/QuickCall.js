@@ -13,6 +13,7 @@ import { DateTimePicker } from '../DateTimePicker';
 import { useVoices, VoiceSelect } from '../VoiceMaker';
 import { ScriptBox, fillScript } from './quick/ScriptBox';
 import { MenuBuilder, menuToApi } from './quick/MenuBuilder';
+import { Recipes, FallbackRow, RecipientEmails, needsRecipientEmail } from './quick/CallRows';
 import { RecentCalls, ScheduledCalls, MenuStats, Presets } from './quick/Side';
 import { TrialCall } from './quick/Trial';
 import { useDraft, DraftBanner } from './quick/Draft';
@@ -40,14 +41,15 @@ export function useCallerNumbers(feature) {
   return { loading, reload, all: data?.numbers || [], numbers: (data?.numbers || []).filter(n => n.status === 'active' && n.access[feature]) };
 }
 
-const EMPTY = { callerId: '', showAs: '', targets: '', source: 'script', script: { templateKey: '', text: '', values: {} }, audioId: '', voice: '', mode: 'transfer', transferTo: '', transferBackups: '', activeKeys: ['1'], otp: { length: 6, confirmMsg: '', rejectMsg: '' }, menu: [], holdMusic: false, scheduleAt: '' };
+const EMPTY = { callerId: '', showAs: '', targets: '', source: 'script', script: { templateKey: '', text: '', values: {} }, audioId: '', voice: '', mode: 'transfer', transferTo: '', transferBackups: '', activeKeys: ['1'], otp: { length: 6, confirmMsg: '', rejectMsg: '' }, menu: [], holdMusic: false, scheduleAt: '', noPress: null, onVoicemail: null, emails: {} };
 const MODES = [['transfer', 'Connect on a key'], ['otp', 'Collect a code (OTP)'], ['menu', 'Route each key']];
 const Pill = ({ on, onClick, children, testid, locked }) => <button type="button" onClick={onClick} className={`civr-pill cursor-pointer !normal-case !tracking-normal !text-sm h-9 ${on ? 'civr-pill-on' : ''}`} data-testid={testid}>{locked && <Lock className="w-3 h-3" />}{children}</button>;
 
 function toBody(f, callerId) {
   const msg = f.source === 'audio' ? { audioId: f.audioId } : { text: fillScript(f.script.text, f.script.values), voice: f.voice || undefined, templateName: f.script.templateName || 'Custom script' };
   const action = f.mode === 'otp' ? { otp: f.otp, transferTo: f.transferTo } : f.mode === 'menu' ? { menu: menuToApi(f.menu) } : { transferTo: f.transferTo, transferBackups: f.transferBackups, activeKeys: f.activeKeys, stopKey: f.stopKey || undefined };
-  return { callerId, showAs: f.showAs || undefined, targets: f.targets, holdMusic: f.holdMusic, mode: f.mode === 'otp' ? 'otp' : 'transfer', ...msg, ...action, ...(f.scheduleAt ? { scheduleAt: new Date(f.scheduleAt).toISOString() } : {}) };
+  const rows = f.mode === 'otp' ? {} : { noPress: f.noPress || undefined, onVoicemail: f.onVoicemail || undefined, emails: needsRecipientEmail(f.mode === 'menu' ? f.menu : [], f.noPress, f.onVoicemail) ? f.emails : undefined };
+  return { ...rows, callerId, showAs: f.showAs || undefined, targets: f.targets, holdMusic: f.holdMusic, mode: f.mode === 'otp' ? 'otp' : 'transfer', ...msg, ...action, ...(f.scheduleAt ? { scheduleAt: new Date(f.scheduleAt).toISOString() } : {}) };
 }
 
 function Recent({ onPick }) {
@@ -107,7 +109,15 @@ function Answer({ f, set, can, phone }) {
         <Field label="Connect them after you accept (optional)" hint="Leave empty to end the call after the confirmation."><input className="civr-input font-mono" value={f.transferTo} onChange={e => set({ transferTo: e.target.value })} placeholder="+14155550199" data-testid="quick-otp-connect-input" /></Field>
         <div className="flex items-center justify-between"><span className="text-sm">Hold music while you verify the code</span><Toggle checked={f.holdMusic} onChange={(v) => set({ holdMusic: v })} testid="quick-otp-hold-music-toggle" label="Hold music while you verify the code" /></div>
       </div>}
-      {f.mode === 'menu' && <MenuBuilder value={f.menu} onChange={(v) => set({ menu: v })} testid="quick-menu" />}
+      {f.mode === 'menu' && <>
+        <Recipes testid="quick-recipe" onPick={(rows, script) => set({ menu: rows, ...(f.source === 'script' && !String(f.script.text || '').trim() ? { script: { ...f.script, text: script } } : {}) })} />
+        <MenuBuilder value={f.menu} onChange={(v) => set({ menu: v })} testid="quick-menu" />
+      </>}
+      {f.mode !== 'otp' && <div className="space-y-2" data-testid="quick-rows">
+        <FallbackRow kind="none" value={f.noPress} onChange={(v) => set({ noPress: v })} testid="quick-no-press" />
+        <FallbackRow kind="voicemail" value={f.onVoicemail} onChange={(v) => set({ onVoicemail: v })} testid="quick-on-voicemail" />
+      </div>}
+      {f.mode !== 'otp' && needsRecipientEmail(f.mode === 'menu' ? f.menu : [], f.noPress, f.onVoicemail) && <RecipientEmails targets={f.targets} value={f.emails} onChange={(v) => set({ emails: v })} testid="quick-emails" />}
     </div>
   );
 }

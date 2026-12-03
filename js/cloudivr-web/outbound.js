@@ -10,6 +10,7 @@ const { walletOps } = require('./wallet')
 const callerIds = require('./caller-ids')
 const { normPhone, E164, parseBackups } = require('./numbers')
 const { dialIssue } = require('../dial-check')
+const obActions = require('../ob-actions')
 
 const dryRun = () => process.env.WEB_CLOUDIVR_DRY_RUN === 'true'
 const MAX_TARGETS = 10
@@ -29,42 +30,21 @@ function templates() {
   }
 }
 
-// Per-key menu for outbound calls: forward / message / one level of sub-menu (engine shape: submenu.greeting + .options).
+// Per-key menu for outbound calls (shared key-action model: connect, message, text, payment link, email, notify, fax,
+// stop calls, hang up, one level of sub-menu). Engine shape: submenu.greeting + .options.
 function cleanMenu(menu, callerId) {
   const entries = Object.entries(menu || {})
   if (entries.length > 10) throw new Error('Up to 10 keys per menu.')
-  const leaf = (o, where, allowSub) => {
-    const action = String(o?.action || ''), label = String(o?.label || '').slice(0, 60)
-    if (action === 'forward') {
-      const to = normPhone(o.forwardTo)
-      if (!E164.test(to)) throw new Error(`${where}: enter the forward number with country code, e.g. +14155550100.`)
-      if (dialIssue(to)) throw new Error(`${where}: ${dialIssue(to)}`)
-      if (phoneConfig.isBlockedPrefix(to)) throw new Error(`${where}: ${to} is a blocked premium/satellite destination.`)
-      if (to === callerId) throw new Error(`${where}: forward to a number other than your caller ID.`)
-      return { action, forwardTo: to, label }
-    }
-    if (action === 'message') {
-      const message = String(o.message || '').trim().slice(0, 500)
-      if (!message) throw new Error(`${where}: type the message callers hear.`)
-      return { action, message, label }
-    }
-    if (action === 'submenu' && allowSub) {
-      const options = {}
-      for (const [d, so] of Object.entries(o.options || {})) {
-        if (!/^[0-9]$/.test(d)) throw new Error(`${where}: sub-menu keys must be 0-9.`)
-        options[d] = leaf(so, `${where}, sub-key ${d}`, false)
-      }
-      if (!Object.keys(options).length) throw new Error(`${where}: add at least one sub-menu key.`)
-      return { action, greeting: String(o.greeting || 'Please select an option.').trim().slice(0, 500), options, label }
-    }
-    throw new Error(`${where}: pick forward, message${allowSub ? ' or sub-menu' : ''}.`)
-  }
   const out = {}
   for (const [d, o] of entries) {
     if (!/^[0-9]$/.test(d)) throw new Error(`Menu key "${d}" must be a single digit 0-9.`)
-    out[d] = leaf(o, `Key ${d}`, true)
+    out[d] = obActions.cleanAction(o, `Key ${d}`, { allowSub: true, callerId })
   }
   return out
+}
+// "If they press nothing" / "If voicemail answers" rows (both optional).
+function cleanRows(b) {
+  return { noPress: obActions.cleanFallback(b.noPress, 'If they press nothing'), onVoicemail: obActions.cleanFallback(b.onVoicemail, 'If voicemail answers') }
 }
 function firstForward(menu) {
   for (const o of Object.values(menu || {})) {
@@ -264,6 +244,11 @@ function routes(router, { db, h, numbersApi, audioLibraryService, voiceService, 
     if (mode === 'otp' && !audio && !/press\s*1\b/i.test(text || '')) {
       text = `${(text || '').trim()} To continue, press 1 now.`.trim()
     }
+    let rows = { noPress: null, onVoicemail: null }
+    if (!trial && mode !== 'otp') { try { rows = cleanRows(b) } catch (e) { return { err: [400, 'invalid_menu', e.message] } } }
+    // Recipient emails (for "Email them" keys): number → email, typed next to each number.
+    const emails = {}
+    for (const [n, e] of Object.entries(b.emails && typeof b.emails === 'object' ? b.emails : {})) { const em = String(e || '').trim().slice(0, 120); if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) emails[normPhone(n) || n] = em }
     const stopKey = mode === 'transfer' && !menu && !trial && /^[0-9]$/.test(String(b.stopKey ?? '')) ? String(b.stopKey) : null
     if (stopKey && activeKeys.includes(stopKey)) return { err: [400, 'invalid_stop_key', `Key ${stopKey} is already used to connect the call — pick a different stop key.`] }
     // Per-contact personalization: fill [Name]/[Code]/[Amount] and any uploaded column for each number, spoken for the call.
@@ -291,7 +276,7 @@ function routes(router, { db, h, numbersApi, audioLibraryService, voiceService, 
       cfg: {
         stopKey, callerId, showAs, callerPlan: caller?.plan || null, callerProvider: caller?.provider || null, targets, mode, menu, transferTo, transferBackups, otp, activeKeys, holdMusic: !!b.holdMusic && (mode === 'otp' || !trial),
         audioId: audio?.id || null, audioUrl: audio?.audioUrl || null, text, voiceName, templateName: String(b.templateName || audio?.name || 'Custom script').slice(0, 80),
-        personalize: personalizeCfg, leadText, skipped,
+        personalize: personalizeCfg, leadText, skipped, noPress: rows.noPress, onVoicemail: rows.onVoicemail, emails,
       },
     }
   }
@@ -302,6 +287,7 @@ function routes(router, { db, h, numbersApi, audioLibraryService, voiceService, 
     audioUrl: cfg.audioUrl, greetingText: cfg.audioUrl ? null : (cfg.personalize?.on && cfg.leadText ? cfg.leadText[to] : cfg.text), voiceName: cfg.voiceName || undefined, activeKeys: cfg.activeKeys, stopKey: cfg.stopKey || null, templateName: cfg.templateName,
     holdMusic: cfg.holdMusic, provider: cfg.showAs ? 'multitel' : 'telnyx', isTrial: !!trial, ivrMode: cfg.mode === 'otp' ? 'otp_collect' : 'transfer',
     otpLength: cfg.otp?.length || 6, otpMaxAttempts: 3, otpConfirmMsg: cfg.otp?.confirmMsg || null, otpRejectMsg: cfg.otp?.rejectMsg || null,
+    noPress: cfg.noPress || null, onVoicemail: cfg.onVoicemail || null, leadEmail: cfg.emails?.[to] || null,
   })
   const publicCall = (d) => ({ id: d._id, at: d.at, callerId: d.cfg.callerId, showAs: d.cfg.showAs || null, targets: d.cfg.targets, mode: d.cfg.mode, templateName: d.cfg.templateName, hasMenu: !!d.cfg.menu, transferTo: d.cfg.transferTo, results: d.results || [], dryRun: !!d.dryRun, trial: !!d.trial, scheduledFor: d.scheduledFor || null })
 
@@ -497,4 +483,4 @@ function routes(router, { db, h, numbersApi, audioLibraryService, voiceService, 
   }))
 }
 
-module.exports = { routes, templates, cleanMenu, firstForward, parseTargets, trialStatus, pendingOtp }
+module.exports = { cleanRows, routes, templates, cleanMenu, firstForward, parseTargets, trialStatus, pendingOtp }

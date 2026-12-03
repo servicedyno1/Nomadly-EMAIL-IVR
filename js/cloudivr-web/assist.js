@@ -61,6 +61,9 @@ function menu(acts, nested, maxSub = 1) {
       const o = { digit: String(r.digit), action: r.action, label: str(r.label, 40) }
       if (r.action === 'forward') o.forwardTo = phone(r.forwardTo)
       if (r.action === 'message') o.message = str(r.message, 400)
+      if (r.action === 'stop' || r.action === 'hangup') o.message = str(r.message, 300)
+      if (r.action === 'email') Object.assign(o, { emailTo: ['recipient', 'owner', 'both'].includes(r.emailTo) ? r.emailTo : 'both', subject: str(r.subject, 140), body: str(r.body, 2000), message: str(r.message, 300), after: r.after === 'menu' ? 'menu' : 'hangup' })
+      if (r.action === 'notify') Object.assign(o, { url: /^https:\/\//i.test(String(r.url || '').trim()) ? str(r.url, 300) : '', message: str(r.message, 300), after: r.after === 'menu' ? 'menu' : 'hangup' })
       if (r.action === 'webhook') { o.url = /^https:\/\//i.test(String(r.url || '').trim()) ? str(r.url, 300) : ''; o.message = str(r.message, 300); o.after = r.after === 'menu' ? 'menu' : 'hangup' }
       if (r.action === 'queue') { o.agents = [...new Set((Array.isArray(r.agents) ? r.agents : String(r.agents || '').split(/[\s,;]+/)).map(phone).filter(Boolean))].slice(0, 5); const w = Math.round(Number(r.maxWait)); o.maxWait = Number.isFinite(w) ? Math.min(900, Math.max(30, w)) : 180; o.announcePosition = r.announcePosition !== false; o.callback = r.callback === true; o.message = str(r.message, 300); const ov = r.overflow || {}; o.overflow = { action: ['voicemail', 'forward', 'message'].includes(ov.action) ? ov.action : 'message', forwardTo: phone(ov.forwardTo), message: str(ov.message, 300) } }
       if (r.action === 'pay') { o.payUrl = /^https:\/\//i.test(String(r.payUrl || '').trim()) ? str(r.payUrl, 300) : ''; o.payNote = str(r.payNote, 300); o.message = str(r.message, 300); o.after = r.after === 'menu' ? 'menu' : 'hangup'; if (/^(es|mn)_[0-9a-f]+$/.test(String(r.smsFrom))) o.smsFrom = String(r.smsFrom) }
@@ -91,6 +94,7 @@ const rules = (v) => (Array.isArray(v) ? v : []).filter(r => ['callback', 'messa
   businessHoursOnly: bool(r.businessHoursOnly), oncePerHour: r.oncePerHour !== false, message: str(r.message, 500),
 }))
 
+const OB_ACTS = ['forward', 'message', 'sms', 'pay', 'email', 'notify', 'stop', 'hangup', 'submenu']
 const MENU_DOC = (acts) => `list of keys: [{"digit":"1","action":"${acts.join('|')}","label":"Sales","forwardTo":"+1... (forward)","message":"words read out (message)","greeting":"prompt (submenu)","options":[same, one level, no submenu]}]`
 const SAFE = 'Never write words that pretend to be a real bank, government office or well-known company, or that ask people for card numbers, PINs or passwords.'
 
@@ -106,7 +110,7 @@ const SCREENS = {
       activeKeys: [keyList, 'keys that connect in transfer mode, e.g. ["1"]'],
       stopKey: [(v) => (/^[0-9]$/.test(String(v ?? '')) ? String(v) : ''), 'one digit that puts the person on the do-not-call list when pressed, or "" for none; never one of activeKeys'],
       otp: [(v) => ({ length: [4, 5, 6, 8].includes(Number(v?.length)) ? Number(v.length) : 6, confirmMsg: str(v?.confirmMsg, 200), rejectMsg: str(v?.rejectMsg, 200) }), '{"length":4|5|6|8 digits of the code,"confirmMsg":"said after the owner accepts (Business plan)","rejectMsg":"said after a wrong code (Business plan)"} — set mode "otp" too, and the script must say to press 1 then type the code'],
-      menu: [menu(['forward', 'message', 'submenu'], false), MENU_DOC(['forward', 'message', 'submenu'])],
+      menu: [menu(OB_ACTS, false), `${MENU_DOC(OB_ACTS)}; sms: {"smsText"} texts them; pay: {"payUrl","payNote"} texts a payment link; email: {"emailTo":"recipient|owner|both","subject","body"}; notify: alerts the owner (optional https "url"); stop: do-not-call list; hangup: end the call (optional "message")`],
       holdMusic: [bool, 'hold music while connecting or verifying'],
     },
   },
@@ -120,7 +124,7 @@ const SCREENS = {
       transferBackups: [phoneCsv(4), 'backup phones, comma separated'],
       activeKeys: [keyList, 'keys that count/connect, e.g. ["1"]'],
       stopKey: [(v) => (/^[0-9]$/.test(String(v ?? '')) ? String(v) : ''), 'one digit that puts the person on the do-not-call list when pressed, or "" for none; never one of activeKeys'],
-      menu: [menu(['forward', 'message', 'submenu'], false), MENU_DOC(['forward', 'message', 'submenu'])],
+      menu: [menu(OB_ACTS, false), `${MENU_DOC(OB_ACTS)}; sms: {"smsText"} texts them; pay: {"payUrl","payNote"} texts a payment link; email: {"emailTo":"recipient|owner|both","subject","body"}; notify: alerts the owner (optional https "url"); stop: do-not-call list; hangup: end the call (optional "message")`],
       concurrency: [int(1, 20), 'calls at the same time, 1-20'],
       holdMusic: [bool, 'hold music during transfer'],
       repeat: [oneOf(['', 'daily', 'weekly']), '"" (once) | daily | weekly'],

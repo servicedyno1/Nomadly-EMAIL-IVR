@@ -11,6 +11,8 @@ import { DateTimePicker } from '../DateTimePicker';
 import { cp } from '../paths';
 import { usePrivacy } from '../privacy';
 import { MenuBuilder, menuToApi } from './quick/MenuBuilder';
+import { Recipes, FallbackRow, needsRecipientEmail } from './quick/CallRows';
+import { TestCall } from './campaign/TestCall';
 import { ScriptBox, fillScript, placeholdersOf } from './quick/ScriptBox';
 import { useVoices } from '../VoiceMaker';
 import { CampaignKind } from './ai/AiCampaignFields';
@@ -232,7 +234,7 @@ function LeadsField({ value, onChange, source, onSource, listId, onList }) {
       </div>
       {source === 'list' ? <SavedList value={listId} onChange={onList} /> : (
         <div>
-          <Field label="Numbers to call" hint="One per line with country code. Optional name after a comma: +14155550100,Jane. Lists over 500 run as parts of 500, one after another (up to 5,000), or you can call just the first 500 (lists up to 50,000). Or load an Excel (.xlsx), .csv or .txt file — we find the phone and name columns.">
+          <Field label="Numbers to call" hint="One per line with country code. Optional name and email after commas: +14155550100,Jane,jane@example.com. Lists over 500 run as parts of 500, one after another (up to 5,000), or you can call just the first 500 (lists up to 50,000). Or load an Excel (.xlsx), .csv or .txt file — we find the phone and name columns.">
             <textarea rows={7} className="civr-input font-mono text-xs" value={value} onChange={e => onChange(e.target.value)} placeholder={'+14155550100,Jane\n+14155550101'} data-testid="campaign-leads-input" />
           </Field>
           <LeadCount text={value} onChange={onChange} />
@@ -251,6 +253,8 @@ function Estimate({ est }) {
       <div><span className="font-mono text-lg">{est.count}</span> valid numbers (max {est.max}) · about <span className="font-mono">{money(est.estimate.total)}</span> for 1 minute each</div>
       <div className="text-xs text-[#a1a1aa]">Wallet needs at least {money(est.minWallet)} to start. <SeePricing testid="campaign-estimate-see-pricing" /></div>
       {!funds.enough && <ShortNote balance={funds.balance} short={funds.short} testid="campaign-estimate-short" />}
+      {est.actions?.lines?.length > 0 && <ul className="text-xs text-[#a1a1aa] list-disc pl-4" data-testid="campaign-estimate-actions">{est.actions.lines.map(l => <li key={l}>{l}</li>)}</ul>}
+      {est.actions?.needsEmail && <div className={`text-xs ${est.actions.withEmail < est.count ? 'text-[#fbbf24]' : 'text-[#34d399]'}`} data-testid="campaign-estimate-emails">{`${est.actions.withEmail} of ${est.count} numbers have an email for your “Email them” key.`}</div>}
       {est.estimate.blockedLine && <div className="text-xs text-[#fbbf24]">{est.estimate.blockedLine.replace(/^\W+/, '')}</div>}
       {est.errors?.length > 0 && <div className="text-xs text-[#fb7185]" data-testid="campaign-estimate-errors">{est.fromList ? `${est.badCount} number(s) will be skipped` : `${est.errors.length} number(s) to fix before starting`}: {est.errors.slice(0, 3).join(' · ')}</div>}
     </div>
@@ -284,7 +288,7 @@ export function CampaignNew() {
   const aiLocked = !all.some(n => n.status === 'active' && n.access?.aiCampaigns);
   const { data: au, reload: reloadAudio } = useApi('/audio');
   // Contacts → "Start a campaign" opens this page with ?list=<id>.
-  const [f, setF] = useState(() => ({ name: '', callerId: params.get('callerId') || '', showAs: '', audioId: '', voicemailAudioId: '', vmMode: 'main', leads: '', source: params.get('list') ? 'list' : 'numbers', listId: params.get('list') || '', mode: 'report_only', transferNumber: '', transferBackups: '', activeKeys: ['1'], menu: [], concurrency: 20, scheduledFor: '', holdMusic: false, agentId: '', repeat: '', dailyLimit: '' }));
+  const [f, setF] = useState(() => ({ name: '', callerId: params.get('callerId') || '', showAs: '', audioId: '', voicemailAudioId: '', vmMode: 'main', leads: '', source: params.get('list') ? 'list' : 'numbers', listId: params.get('list') || '', mode: 'report_only', transferNumber: '', transferBackups: '', activeKeys: ['1'], menu: [], concurrency: 20, scheduledFor: '', holdMusic: false, agentId: '', repeat: '', dailyLimit: '', noPress: null, onVoicemail: null }));
   const [script, setScript] = useState(null);
   const [vmScript, setVmScript] = useState({ text: '' });
   const [madeTexts, setMadeTexts] = useState({}); // audioId → script text, so the voicemail can start from it after the voice is made
@@ -313,7 +317,8 @@ export function CampaignNew() {
 
   const fromList = f.source === 'list';
   const audience = fromList ? { listId: f.listId, leads: '' } : { listId: undefined, leads: f.leads };
-  const estimate = async () => { setBusy('est'); try { setEst(await api('/campaigns/estimate', { method: 'POST', body: audience })); } catch (e) { toast.error(e.message); } finally { setBusy(''); } };
+  const keyRows = { menu: f.mode === 'menu' ? menuToApi(f.menu) : undefined, noPress: f.noPress || undefined, onVoicemail: f.onVoicemail || undefined };
+  const estimate = async () => { setBusy('est'); try { setEst(await api('/campaigns/estimate', { method: 'POST', body: { ...audience, ...keyRows } })); } catch (e) { toast.error(e.message); } finally { setBusy(''); } };
   // A written script whose "Make AI voice" was never pressed: make the voice now so Save just works.
   const scriptAudio = async (check) => {
     const text = fillScript(script.text, script.values).trim();
@@ -358,7 +363,7 @@ export function CampaignNew() {
       const scheduledFor = f.scheduledFor ? new Date(f.scheduledFor).toISOString() : null;
       const agentId = isAi ? await saveAgent() : f.agentId;
       const plan = { repeat: f.repeat || null, dailyLimit: f.dailyLimit === '' ? null : Number(f.dailyLimit), tz: TZ };
-      const base = { ...f, stopKey: f.mode === 'menu' ? undefined : (f.stopKey || undefined), ...audience, source: undefined, callerId, callerIds: f.callerIds?.length ? f.callerIds : undefined, showAs: f.showAs || undefined, menu: f.mode === 'menu' ? menuToApi(f.menu) : undefined, scheduledFor, ...plan };
+      const base = { ...f, stopKey: f.mode === 'menu' ? undefined : (f.stopKey || undefined), ...audience, source: undefined, callerId, callerIds: f.callerIds?.length ? f.callerIds : undefined, showAs: f.showAs || undefined, ...keyRows, scheduledFor, ...plan };
       const audioId = !isAi && !f.audioId && script ? await scriptAudio(() => api('/campaigns', { method: 'POST', body: { ...base, validateOnly: true, audioPending: true } })) : f.audioId;
       const body = isAi ? { mode: 'ai', name: f.name, agentId, callerId, callerIds: f.callerIds?.length ? f.callerIds : undefined, showAs: f.showAs || undefined, ...audience, concurrency: f.concurrency, scheduledFor, ...plan }
         : { ...base, vmMode: undefined, audioId, voicemailAudioId: f.vmMode === 'main' ? audioId : f.vmMode === 'other' ? f.voicemailAudioId : f.vmMode === 'script' ? vmScript.audioId : '' };
@@ -410,7 +415,13 @@ export function CampaignNew() {
           </Field>
           {f.mode === 'transfer' && <Field label="Transfer to"><input className="civr-input font-mono" value={f.transferNumber} onChange={set('transferNumber')} placeholder="+14155550199" data-testid="campaign-transfer-input" /></Field>}
           {f.mode === 'transfer' && <BackupsField value={f.transferBackups} onChange={set('transferBackups')} testid="campaign-backups-input" />}
-          {f.mode === 'menu' ? <MenuBuilder value={f.menu} onChange={set('menu')} testid="campaign-menu" /> : <><Field label="Keys that count"><KeyPicker value={f.activeKeys} onChange={set('activeKeys')} testid="campaign-keys" /></Field><Field label="Stop-calls key" hint="If someone presses it, they go on your do-not-call list and are told they won't be called again."><select className="civr-input" value={f.stopKey || ''} onChange={e => setF(x => ({ ...x, stopKey: e.target.value }))} data-testid="campaign-stop-key"><option value="">None</option>{['9', '8', '7', '6', '5', '4', '3', '2', '1', '0'].filter(k => k === f.stopKey || !(f.activeKeys || []).map(String).includes(k)).map(k => <option key={k} value={k}>Key {k}</option>)}</select></Field></>}
+          {f.mode === 'menu' ? <div className="space-y-3"><Recipes testid="campaign-recipe" onPick={(rows, text) => { setF(x => ({ ...x, menu: rows })); if (script && !String(script.text || '').trim()) setScript({ ...script, text }); }} /><MenuBuilder value={f.menu} onChange={set('menu')} testid="campaign-menu" /></div> : <><Field label="Keys that count"><KeyPicker value={f.activeKeys} onChange={set('activeKeys')} testid="campaign-keys" /></Field><Field label="Stop-calls key" hint="If someone presses it, they go on your do-not-call list and are told they won't be called again."><select className="civr-input" value={f.stopKey || ''} onChange={e => setF(x => ({ ...x, stopKey: e.target.value }))} data-testid="campaign-stop-key"><option value="">None</option>{['9', '8', '7', '6', '5', '4', '3', '2', '1', '0'].filter(k => k === f.stopKey || !(f.activeKeys || []).map(String).includes(k)).map(k => <option key={k} value={k}>Key {k}</option>)}</select></Field></>}
+          <div className="space-y-2" data-testid="campaign-rows">
+            <FallbackRow kind="none" value={f.noPress} onChange={(v) => setF(x => ({ ...x, noPress: v }))} testid="campaign-no-press" />
+            <FallbackRow kind="voicemail" value={f.onVoicemail} onChange={(v) => setF(x => ({ ...x, onVoicemail: v }))} testid="campaign-on-voicemail" />
+            {needsRecipientEmail(f.mode === 'menu' ? f.menu : [], f.noPress, f.onVoicemail) && <p className="text-xs text-[#a5b4fc]" data-testid="campaign-email-hint">Emails to people use the Email column of your list or file (e.g. +14155550100,Jane,jane@example.com). People without an email are skipped and shown in results.</p>}
+          </div>
+          <TestCall body={() => ({ ...f, ...keyRows, callerId, stopKey: f.mode === 'menu' ? undefined : (f.stopKey || undefined) })} audioId={f.audioId} needsEmail={needsRecipientEmail(f.mode === 'menu' ? f.menu : [], f.noPress, f.onVoicemail)} />
           </>}
           <ConcurrencyField ids={f.callerIds?.length ? f.callerIds.length + 1 : 0} value={f.concurrency} onChange={set('concurrency')} />
           <Field label="Schedule (optional)" hint={f.repeat ? 'First run. Leave empty to start it yourself — the next runs follow at the same time. You’re notified in Inbox when each run starts and when it finishes.' : 'Leave empty to start manually. Scheduled campaigns start by themselves — you’re notified in Inbox when calling starts and when it finishes.'}><DateTimePicker value={f.scheduledFor} onChange={set("scheduledFor")} minMinutes={2} testid="campaign-schedule" /></Field>
