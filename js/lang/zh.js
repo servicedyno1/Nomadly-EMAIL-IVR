@@ -864,9 +864,17 @@ ${CHAT_BOT_NAME}`,
 
  validatorSelectCountry: `请选择国家`,
  validatorPhoneNumber: `请粘贴您的号码或上传包含国家代码的文件。`,
- validatorSelectSmsVoice: n => `${n} 个电话号码找到。请选择短信或语音拨号的选项。`,
+ validatorSelectSmsVoice: n => `✅ <b>找到 ${n.toLocaleString()} 个号码。</b>
+
+您将如何联系他们？
+• <b>短信</b> — 仅保留有效手机号
+• <b>语音</b> — 保留有效手机号和座机
+
+价格相同：<b>每 1000 个 $${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}</b>。机主姓名<b>免费</b>（美国）。`,
  validatorSelectCarrier: `请选择运营商`,
- validatorSelectCnam: `需要验证后的线索附带<b>电话号码机主姓名</b>吗？\n\n知道对方是谁，您就能个性化您的消息——人们会回应自己的名字。每 1,000 条 $15，物超所值。`,
+ validatorSelectCnam: `👤 为每个验证号码添加<b>机主姓名</b>？
+
+<b>免费</b> — 已包含在 $${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}/1000 的验证价格中。`,
  validatorSelectAmount: (min, max) => `您想验证多少个电话号码？选择或输入一个数量。最小值为 ${min} 最大值为 ${max}`,
 
  validatorSelectFormat: `选择格式，例如本地 (212) 或国际 (+1212)`,
@@ -2315,7 +2323,7 @@ const buyLeadsSelectAmount = ['1000', '2000', '3000', '4000', '5000']
 const buyLeadsSelectFormat = ['本地格式', '国际格式']
 
 const validatorSelectCountry = Object.keys(areasOfCountry)
-const validatorSelectSmsVoice = [`短信 — 仅手机 (价格为 ${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}$/1000)`, `语音 — 手机 + 座机 (价格为 ${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}$/1000)`]
+const validatorSelectSmsVoice = [`📲 短信 — 仅手机 · $${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}/1000`, `📞 语音 — 手机 + 座机 · $${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}/1000`]
 const validatorSelectCarrier = country => carriersOf[country]
 const validatorSelectCnam = yesNo
 const validatorSelectAmount = ['ALL', '1000', '2000', '3000', '4000', '5000']

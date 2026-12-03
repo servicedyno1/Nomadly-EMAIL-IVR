@@ -12788,7 +12788,7 @@ Enter new value:`), bc)
 
       let cc = countryCodeOf[info?.country]
       let country = info?.country
-      let cnam = info?.country === 'USA' ? true : false
+      let cnam = info?.country === 'USA' && info?.cnam !== false
 
       const format = info?.format
       const l = format === validatorSelectFormat[0]
@@ -12839,7 +12839,7 @@ Enter new value:`), bc)
       const freeRemaining = (await get(freeValidationsAvailableFor, chatId)) || 0
       const totalAmount = info?.amount
       const paidAmount = totalAmount - freeRemaining
-      const cnam = info?.country === 'USA' ? true : false
+      const cnam = info?.country === 'USA' && info?.cnam !== false
       const paidPrice = paidAmount * RATE_LEAD_VALIDATOR + (cnam ? paidAmount * RATE_CNAM_VALIDATOR : 0)
 
       // Save partial info for the wallet flow to use
@@ -15292,7 +15292,7 @@ All verified numbers generated during sourcing.`))
 
       let cc = countryCodeOf[info?.country]
       let country = info?.country
-      let cnam = info?.country === 'USA' ? true : false
+      let cnam = info?.country === 'USA' && info?.cnam !== false
 
       const format = info?.format
       const l = format === validatorSelectFormat[0]
@@ -36840,15 +36840,8 @@ Select a category:`), k.of(catBtns))
       return goto.validatorSelectFormat()
     }
     if (!['USA'].includes(info?.country)) return goto.validatorSelectAmount()
-    // CNAM (phone owner name) is always included for USA — skip opt-in
-    saveInfo('cnam', true)
-    if (info?.phones.length < 2000) {
-      const cnam = true
-      const price = info?.amount * RATE_LEAD_VALIDATOR + (cnam ? info?.amount * RATE_CNAM_VALIDATOR : 0)
-      saveInfo('price', price)
-      return goto.validatorSelectFormat()
-    }
-    return goto.validatorSelectAmount()
+    // USA: owner names are optional and free — ask
+    return goto.validatorSelectCnam()
   }
   if (action === a.validatorSelectCnam) {
     if (isBackPress(message)) return goBack()
@@ -36858,7 +36851,7 @@ Select a category:`), k.of(catBtns))
     saveInfo('history', [...(info?.history || []), a.validatorSelectCnam])
 
     if (info?.phones.length < 2000) {
-      let cnam = info?.country === 'USA' ? true : false
+      const cnam = info?.country === 'USA' && isYesPress(message)
       const price = info?.amount * RATE_LEAD_VALIDATOR + (cnam ? info?.amount * RATE_CNAM_VALIDATOR : 0)
       saveInfo('price', price)
 

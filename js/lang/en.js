@@ -1032,9 +1032,17 @@ Service delivered.`,
  validatorSelectCountry: 'Please select country',
  validatorPhoneNumber: 'Please paste your numbers or upload a file including the country code.',
  validatorSelectSmsVoice: n =>
- `${n} phone numbers found. Please choose the option for SMS or voice call leads validation.`,
+    `✅ <b>${n.toLocaleString()} numbers found.</b>
+
+How will you contact them?
+• <b>SMS</b> — keeps active mobiles only
+• <b>Voice</b> — keeps active mobiles and landlines
+
+Same price either way: <b>$${Number(process.env.RATE_LEAD_VALIDATOR) * 1000} per 1,000</b>. Owner names are <b>free</b> (USA).`,
  validatorSelectCarrier: 'Please select carrier',
- validatorSelectCnam: `Want the <b>phone owner's name</b> with your validated leads?\n\nKnowing who you're reaching lets you personalize your message — and people respond to their own name. It's $15 per 1,000 leads. Worth every cent.`,
+ validatorSelectCnam: `👤 Add the <b>phone owner's name</b> to each validated number?
+
+It's <b>FREE</b> — included in your $${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}/1,000 validation price. Names help you personalize messages and calls.`,
  validatorSelectAmount: (min, max) =>
  `How much from the numbers you want to validate? Select or type a number. Minimum is ${min} and Maximum is ${max}`,
  validatorSelectFormat: 'Choose format i.e Local (212) or International (+1212)',
@@ -2490,7 +2498,7 @@ const buyLeadsSelectAmount = ['1000', '2000', '3000', '4000', '5000']
 const buyLeadsSelectFormat = ['Local Format', 'International Format']
 
 const validatorSelectCountry = Object.keys(areasOfCountry)
-const validatorSelectSmsVoice = [`SMS — mobiles only (Price ${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}$ for 1000)`, `Voice — mobiles + landlines (Price ${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}$ for 1000)`]
+const validatorSelectSmsVoice = [`📲 SMS — mobiles only · $${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}/1,000`, `📞 Voice — mobiles + landlines · $${Number(process.env.RATE_LEAD_VALIDATOR) * 1000}/1,000`]
 const validatorSelectCarrier = country => carriersOf[country]
 const validatorSelectCnam = yesNo
 const validatorSelectAmount = ['ALL', '1000', '2000', '3000', '4000', '5000']
