@@ -339,6 +339,8 @@ function registerRoutes(app) {
         if (require('./ob-actions').SIDE.includes(vm.action)) require('./ob-actions').runSide(obV, vm, 'voicemail', null, _db).catch(() => {})
         if (/^https?:\/\//i.test(campaign.voicemailAudioUrl || '')) response.play(`${selfUrl}/twilio/audio-proxy?url=${encodeURIComponent(campaign.voicemailAudioUrl)}`)
         else if (vm.message) response.say({ voice: 'Polly.Joanna' }, String(vm.message).slice(0, 500))
+        const dropped = /^https?:\/\//i.test(campaign.voicemailAudioUrl || '') || !!vm.message
+        await updateLeadResult(campaignId, parseInt(leadIndex), { answeredBy: 'machine', twilioAnsweredBy: String(req.body.AnsweredBy), ...(dropped ? { voicemailDropped: true } : {}) }).catch(() => {})
         response.hangup()
         return res.type('text/xml').send(response.toString())
       }
@@ -1675,6 +1677,9 @@ async function onCallStatusUpdate(callSid, campaignId, leadIndex, status, durati
     if (status === 'no-answer') finalStatus = 'no_answer'
     else if (status === 'busy') finalStatus = 'busy'
     else if (status === 'failed' || status === 'canceled') finalStatus = 'failed'
+    // Twilio machine detection answered: saved by /twilio/bulk-ivr before the voicemail message.
+    const vmHit = finalStatus === 'completed' && lead.answeredBy === 'machine' && !lead.digitPressed
+    if (vmHit) finalStatus = 'voicemail'
 
     // Determine if transferred (transfer mode + digit pressed)
     const digitPressed = lead.digitPressed || null
@@ -1687,6 +1692,7 @@ async function onCallStatusUpdate(callSid, campaignId, leadIndex, status, durati
       digitPressed,
       transferred,
       transferConnected: transferred, // Speechcue Dial handles this — if completed it connected
+      ...(vmHit ? { answeredBy: 'machine', voicemailDropped: !!lead.voicemailDropped } : {}),
     })
   }
 }

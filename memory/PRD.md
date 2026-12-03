@@ -1065,3 +1065,9 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Pay key: Mollie payment on our account (Apple Pay, Google Pay, Pay by Bank, iDEAL/Bancontact etc., no card/PayPal/bank transfer) → credited to owner wallet (deposit kind 'ivrpay').
 - Twilio campaigns: voicemail row active (machineDetection). Save-time checks of texting/fax numbers & fax docs. Campaign detail shows key setup. Switching key action clears old fields.
 - Backlog: web domain shop (domains only buyable in Telegram bot now); Twilio DetectMessageEnd for voicemail drop; ivrPayLink org-token-only fallback; send currency explicitly / in-app min-amount message; move key setup list under campaign title.
+
+## 2026-12-03 — Domain shop, voicemail timing, payment receipts
+- Web domain shop inside the Email key (search 6 TLDs, buy from wallet, 1 year, auto-set as sending domain via Brevo). Routes /email-domain/search, /email-domain/buy. Registration is dry-run in preview. autoRenew false (renewal for web domains not built yet).
+- Twilio campaigns: machineDetection DetectMessageEnd → voicemail message starts after the beep; lead saved as voicemail (message left).
+- Paid keypad payment link → receipt text to caller from owner's Texting Number, owner email + push, "Payment" on campaign lead.
+- Backlog: header wallet refresh after domain buy; confirm step before buying; sync multiple Email keys after a buy; web domain renewals.

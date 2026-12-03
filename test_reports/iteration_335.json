@@ -1,0 +1,40 @@
+{
+  "summary": "Tested 3 features: Web Domain Shop (backend and UI), keypad payment receipt (unit level with stubs) and Twilio voicemail after the beep (unit level). All of them work. Backend: new pytest test_email_domain_shop_iter335.py passed 11/11 on the final run, after a nodejs restart. New node harness test_pay_receipt_twilio_vm_iter335.js passed 21/21. Regression: test_ob_actions_harness.js passed 20/20, and test_ob_key_actions.py plus test_ob_key_actions_iter334.py passed 39/40. The one failure, TestEmailDomain::test_get_no_domains, is caused by test data an earlier run left behind (see context). UI on Quick call > Route each key > Email: the domain shop shows for Them and for Both and is hidden for Me. A bad name shows a message. Search shows 6 TLDs with prices. One tap buys the domain (dry run) and the box changes to 'Emails go from hello@<domain> — checking the domain…'. Everything I bought was removed and the wallet was put back exactly (usdOut 1531.72).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "nodejs process (deploy note)", "issue": "Node has no hot reload. Supervisor nodejs started at about 15:14:48, but email-domain.js was changed at 15:15:23, so the server was running old code: the second buy returned the old 409 text 'This domain is already being bought'. After `sudo supervisorctl restart nodejs` it returns 'That domain is already taken'. Restart nodejs after every change to /app/js."},
+      {"endpoint": "/twilio/bulk-ivr voicemail branch", "issue": "Twilio path only: when AnsweredBy=machine_* plays the voicemail, nothing is saved on the lead (answeredBy / voicemailDropped / status 'voicemail'). /twilio/bulk-status does not read AnsweredBy either. Twilio voicemail leads probably show in reports and stats as answered or completed, not 'Voicemail — message left'. Line 1720 also checks answeredBy === 'machine', which never matches DetectMessageEnd values (machine_end_beep / machine_end_silence / machine_end_other). Not covered by the review request; please check."},
+      {"endpoint": "POST /email-domain/buy", "issue": "obEmailDomains is keyed by chatId, so buying a second domain replaces the current sending domain, even a verified one, with a new pending one. Emails to recipients then stop until the new domain verifies (senderOf returns null while pending). Consider changing the sending domain only when none is set or the current one is not verified."},
+      {"endpoint": "POST /email-domain/buy", "issue": "There is no rollback if a step fails after the debit and registration succeed (domainsOf / registeredDomains / transaction writes). The order stays 'buying' forever, so that domain is blocked with 409 'being bought right now'."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Header wallet balance", "issue": "After a domain purchase the header still shows the old balance ($174.63 before and after a $30 buy). The wallet is not refreshed after the buy.", "selector": "header wallet chip", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Quick call > Email key domain shop", "issues": ["Buy is a single tap with no confirmation, even for $244/yr .io. Consider a confirm step or show the wallet balance next to it.", "The success message '<domain> is yours…' never shows because the DomainShop unmounts right after the reload. Only the status line is seen (acceptable).", "If there are several Email keys, each one has its own useApi('/email-domain'). After a buy in one key, the other keys keep showing the shop until they are remounted."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_email_domain_shop_iter335.py", "/app/js/tests/test_pay_receipt_twilio_vm_iter335.js", "/app/test_reports/pytest/pytest_iter335.xml"],
+  "action_items": [
+    "Restart nodejs (supervisorctl restart nodejs) after editing /app/js files. The running process was on old code during this test.",
+    "Remove the test data your earlier run left for uxtest: domainsOf['5000000000000077']['zqxcloudivrtest@com'] and transactions TXN-20261203-C0A31 (domain-purchase $30). Also check whether the wallet was refunded. This breaks test_ob_key_actions_iter334.py::TestEmailDomain::test_get_no_domains and hides the domain shop in the UI.",
+    "Optional: save Twilio AnsweredBy / voicemail-left on the lead so reports show Voicemail — message left.",
+    "Optional: refresh the header wallet after a domain buy, and do not replace a verified sending domain when buying another one."
+  ],
+  "critical_code_review_comments": [
+    "email-domain.js buy(): order lock, debit, register, then credit back on a failed registration is sound. The 402 path removes the order lock (verified: nothing changed).",
+    "ivrPayLink: Number.isInteger(Number(null)) is true, so a missing leadIndex of null becomes 0. Harmless today because payReceipt also needs campaignId, but Number.isInteger(leadIndex) is safer.",
+    "payReceipt is called without await in settle (fire-and-forget, with .catch). This is fine, and settle stays idempotent through the molliePaid flip, so there is no double receipt."
+  ],
+  "updated_files": ["/app/backend/tests/test_email_domain_shop_iter335.py", "/app/js/tests/test_pay_receipt_twilio_vm_iter335.js"],
+  "success_rate": {"backend": "100% (feature tests 32/32; regression 59/60, the 1 failure is caused by leftover data)", "frontend": "100%"},
+  "seed_data_creation": "None kept. I bought tqxapjnfijbdcivr.com (pytest) and tqxuitmlivzqz.com (UI), both dry run at $30. Both were fully removed (obDomainOrders, registeredDomains, domainsOf key, obEmailDomains, domain-purchase transactions) and usdOut was reversed. The leftover domainsOf key zqxcloudivrtest@com, which I did not create, was set aside during the tests and put back exactly.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run pytest with REACT_APP_BACKEND_URL exported (from frontend/.env). The Quick call UI path is /cloudivr/app/quick-call: close the 'Got it' What's new modal, open fold-quick-toggle if it is closed, click quick-mode-menu, then quick-menu-add, and select quick-menu-key-0-action = email. The domain shop testids use the prefix quick-menu-key-0. Domain availability checks are real (OpenProvider), so random names come back available (.com $30, .io $244).",
+  "rca of the issue": "First-run 409 message mismatch: the nodejs supervisor process started before the last edit to email-domain.js, and node has no hot reload. After a restart the behaviour matches the code."
+}

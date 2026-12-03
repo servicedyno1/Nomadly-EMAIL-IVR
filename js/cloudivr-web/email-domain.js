@@ -90,10 +90,16 @@ async function buy(db, chatId, domain, local) {
   let r = await ds.registerDomain(domain, q.registrar, 'cloudflare', db, chatId).catch(e => ({ error: e.message }))
   if (!r?.success && q.expensiveRegistrar) r = await ds.registerDomain(domain, q.expensiveRegistrar, 'cloudflare', db, chatId).catch(e => ({ error: e.message }))
   if (!r?.success) { await w.credit(chatId, price); return fail(`We could not register ${domain}, and you were not charged. ${r?.error ? String(r.error).slice(0, 160) : ''}`.trim()) }
-  await db.collection('domainsOf').updateOne({ _id: chatId }, { $set: { [domain.replace(/\./g, '@')]: true } }, { upsert: true })
-  await db.collection('registeredDomains').updateOne({ _id: domain }, { $set: { val: { domain, provider: r.registrar, registrar: r.registrar, nameserverType: 'cloudflare', nameservers: r.nameservers || [], autoRenew: false, ownerChatId: chatId, status: 'registered', registeredAt: new Date(), linkedAt: new Date(), cfZoneId: r.cfZoneId || null, opDomainId: r.opDomainId || null, via: 'cloudivr-web', priceUsd: price, dryRun: !!r.dryRun } } }, { upsert: true })
-  await require('../transaction-id.js').logTransaction(db, { chatId, type: 'domain-purchase', amount: price, currency: 'USD', status: 'completed', metadata: { domain, registrar: r.registrar, via: 'web' } }).catch(() => {})
-  await orders.updateOne({ _id: domain }, { $set: { status: 'bought', priceUsd: price, boughtAt: new Date() } })
+  // After the registrar took it, the domain is theirs: a failed bookkeeping write must not leave the order locked.
+  try {
+    await db.collection('domainsOf').updateOne({ _id: chatId }, { $set: { [domain.replace(/\./g, '@')]: true } }, { upsert: true })
+    await db.collection('registeredDomains').updateOne({ _id: domain }, { $set: { val: { domain, provider: r.registrar, registrar: r.registrar, nameserverType: 'cloudflare', nameservers: r.nameservers || [], autoRenew: false, ownerChatId: chatId, status: 'registered', registeredAt: new Date(), linkedAt: new Date(), cfZoneId: r.cfZoneId || null, opDomainId: r.opDomainId || null, via: 'cloudivr-web', priceUsd: price, dryRun: !!r.dryRun } } }, { upsert: true })
+    await require('../transaction-id.js').logTransaction(db, { chatId, type: 'domain-purchase', amount: price, currency: 'USD', status: 'completed', metadata: { domain, registrar: r.registrar, via: 'web' } }).catch(() => {})
+    await orders.updateOne({ _id: domain }, { $set: { status: 'bought', priceUsd: price, boughtAt: new Date() } })
+  } catch (e) { await orders.updateOne({ _id: domain }, { $set: { status: 'bought', priceUsd: price, error: e.message } }).catch(() => {}); console.log(`[EmailDomain] ${domain} bought but saving failed: ${e.message}`) }
+  // Keep a verified sending domain; the new one is just added to their domains.
+  const cur = await col(db).findOne({ _id: String(chatId) })
+  if (cur?.status === 'verified') return { ...(await status(db, chatId)), bought: domain, price }
   if (r.dryRun) {
     await col(db).updateOne({ _id: String(chatId) }, { $set: { domain, local: String(local || 'hello').toLowerCase().replace(/[^a-z0-9._-]/g, '') || 'hello', status: 'pending', dryRun: true, updatedAt: new Date() } }, { upsert: true })
     return { ...(await status(db, chatId)), bought: domain, price, dryRun: true }
