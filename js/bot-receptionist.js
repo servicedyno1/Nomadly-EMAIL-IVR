@@ -8,7 +8,10 @@ const BTN = {
   menu: '🤖 AI Receptionist', on: '✅ Turn receptionist on', off: '⏸ Turn receptionist off', setup: '✨ Quick setup',
   hoursOn: '🕘 Hours: Mon–Fri 9:00–17:00', hoursOff: '🔁 Answer 24/7', afterMsg: '✉️ When closed: take a message', afterVm: '📼 When closed: voicemail',
   msgs: '📨 Messages', allDone: '✔️ Mark these done',
+  faq: '📝 FAQs & info', greet: '👋 Greeting', biz: '🏷 Business name',
+  faqAdd: '➕ Add to FAQs', faqSet: '✏️ Replace all FAQs', greetStd: '↩️ Use standard greeting',
 }
+const FAQ_MAX = 6000
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const DAYS_TEXT = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' }
 const hoursText = (h) => (!h?.enabled ? 'Answers 24/7' : `${Object.entries(h.days).filter(([, d]) => d.on).map(([k, d]) => `${DAYS_TEXT[k]} ${d.start}–${d.end}`).join(', ')} (${h.timezone})`)
@@ -41,9 +44,9 @@ async function screen(chatId, num) {
     `Messages to read: ${open}`,
     `💳 $${rate}/min from your wallet.`,
     '',
-    '<i>Edit the greeting, FAQs and calendar bookings in the CloudIVR web app.</i>',
+    '<i>Voice and calendar bookings: change them in the web app.</i>',
   ].filter(x => x !== '').join('\n')
-  const rows = [[on ? BTN.off : BTN.on], [h?.enabled ? BTN.hoursOff : BTN.hoursOn]]
+  const rows = [[on ? BTN.off : BTN.on], [BTN.faq, BTN.greet], [BTN.biz], [h?.enabled ? BTN.hoursOff : BTN.hoursOn]]
   if (h?.enabled) rows.push([h.afterHours === 'voicemail' ? BTN.afterMsg : BTN.afterVm])
   rows.push([BTN.msgs])
   return { text, rows }
@@ -84,4 +87,34 @@ async function messagesText(chatId) {
   return { text: `📨 <b>Receptionist messages</b> (${list.length} to read)\n\n${lines.join('\n\n')}`, ids: list.map(m => m.id) }
 }
 
-module.exports = { BTN, screen, agentOf, turnOn, createQuick, setHours, setAfter, messagesText }
+// FAQ text the receptionist answers from; Telegram caps a message at 4096 chars, so long FAQs are shortened on screen.
+function faqText(a) {
+  const k = String(a.knowledge || '').trim()
+  const shown = k.length > 3000 ? `${k.slice(0, 3000)}\n…` : k
+  return `📝 <b>FAQs & info</b> (${k.length}/${FAQ_MAX} characters)\n\nThe receptionist answers callers only from this:\n\n${k ? `<pre>${esc(shown)}</pre>` : '<i>Nothing yet.</i>'}\n\nTap <b>${BTN.faqAdd}</b> to add a question or fact, or <b>${BTN.faqSet}</b> to send a new full list.`
+}
+function greetText(a) {
+  const g = String(a.firstMessage || '').trim()
+  return `👋 <b>Greeting</b>\n\nWhat callers hear when it picks up:\n${g ? `“${esc(g)}”` : '<i>Standard greeting (thanks for calling, how can I help).</i>'}\n\nSend the new greeting. You can use {name} and {business}, e.g.\n<code>Thanks for calling {business}, this is {name}. How can I help?</code>`
+}
+const update = (chatId, a, patch) => ai.store.updateAgent(chatId, a.id, { ...a, ...patch })
+// → { error } or the saved agent
+async function saveFaq(chatId, a, text, add) {
+  const t = String(text || '').trim()
+  if (t.length < 3) return { error: 'Send the question and answer, e.g. <b>Q: Do you take walk-ins? A: Yes, until 4pm.</b>' }
+  const knowledge = add && a.knowledge ? `${String(a.knowledge).trim()}\n${t}` : t
+  if (knowledge.length > FAQ_MAX) return { error: `That makes ${knowledge.length} characters — the limit is ${FAQ_MAX}. Shorten it, or tap ${BTN.faqSet} and send a shorter list.` }
+  return update(chatId, a, { knowledge })
+}
+async function saveGreeting(chatId, a, text) {
+  const g = text === null ? '' : String(text || '').trim()
+  if (text !== null && (g.length < 5 || g.length > 500)) return { error: 'Send a greeting between 5 and 500 characters.' }
+  return update(chatId, a, { firstMessage: g })
+}
+async function saveBusiness(chatId, a, text) {
+  const b = String(text || '').trim()
+  if (b.length < 2 || b.length > 60) return { error: 'Type your business name (2–60 characters), e.g. <b>Sunrise Dental</b>.' }
+  return update(chatId, a, { businessName: b })
+}
+
+module.exports = { BTN, faqText, greetText, saveFaq, saveGreeting, saveBusiness, screen, agentOf, turnOn, createQuick, setHours, setAfter, messagesText }

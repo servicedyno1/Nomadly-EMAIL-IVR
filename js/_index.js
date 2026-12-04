@@ -10845,6 +10845,11 @@ bot?.on('message', msg => {
     cpAiReceptionist: 'cpAiReceptionist',
     cpAiRecBusiness: 'cpAiRecBusiness',
     cpAiRecInfo: 'cpAiRecInfo',
+    cpAiRecFaq: 'cpAiRecFaq',
+    cpAiRecFaqAdd: 'cpAiRecFaqAdd',
+    cpAiRecFaqSet: 'cpAiRecFaqSet',
+    cpAiRecGreet: 'cpAiRecGreet',
+    cpAiRecBiz: 'cpAiRecBiz',
     cpEnterForwardNumber: 'cpEnterForwardNumber',
     cpConfirmForward: 'cpConfirmForward',
     cpForwardBackups: 'cpForwardBackups',
@@ -32894,7 +32899,7 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
 
   // ━━━ CALL FORWARDING ━━━
   // ━━━ AI RECEPTIONIST (one number) ━━━
-  if (action === a.cpAiReceptionist || action === a.cpAiRecBusiness || action === a.cpAiRecInfo) {
+  if ([a.cpAiReceptionist, a.cpAiRecBusiness, a.cpAiRecInfo, a.cpAiRecFaq, a.cpAiRecFaqAdd, a.cpAiRecFaqSet, a.cpAiRecGreet, a.cpAiRecBiz].includes(action)) {
     const pc = phoneConfig.getBtn(info?.userLanguage || 'en')
     const num = info?.cpActiveNumber
     if (!num) return goto.submenu5()
@@ -32934,6 +32939,35 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
     }
     const ag = await botRec.agentOf(chatId, num)
     if (!ag) return show()
+    const faqScreen = async (prefix) => {
+      await set(state, chatId, 'action', a.cpAiRecFaq)
+      return send(chatId, `${prefix ? `${prefix}\n\n` : ''}${botRec.faqText(ag)}`, { parse_mode: 'HTML', ...k.of([[B.faqAdd], [B.faqSet], [pc.back]]) })
+    }
+    const saved = async (r, again) => (r?.error ? send(chatId, `⚠️ ${r.error}`, { parse_mode: 'HTML', ...k.of([[pc.back]]) }) : again(r))
+    if (action === a.cpAiRecFaqAdd || action === a.cpAiRecFaqSet) {
+      return saved(await botRec.saveFaq(chatId, ag, message, action === a.cpAiRecFaqAdd), (r) => { Object.assign(ag, r); return faqScreen('✅ FAQs saved — the receptionist uses them on the next call.') })
+    }
+    if (action === a.cpAiRecGreet) {
+      return saved(await botRec.saveGreeting(chatId, ag, message === B.greetStd ? null : message), () => show('✅ Greeting saved.'))
+    }
+    if (action === a.cpAiRecBiz) {
+      return saved(await botRec.saveBusiness(chatId, ag, message), () => show('✅ Business name saved.'))
+    }
+    if (message === B.faq) return faqScreen()
+    if (action === a.cpAiRecFaq && (message === B.faqAdd || message === B.faqSet)) {
+      await set(state, chatId, 'action', message === B.faqAdd ? a.cpAiRecFaqAdd : a.cpAiRecFaqSet)
+      return send(chatId, message === B.faqAdd
+        ? 'Send the question and answer (or a fact) to add, e.g.\n<code>Q: Do you take walk-ins? A: Yes, until 4pm.</code>'
+        : 'Send your full FAQ list in one message — it replaces what is there now. Include hours, prices, address and common questions.', { parse_mode: 'HTML', ...k.of([[pc.back]]) })
+    }
+    if (message === B.greet) {
+      await set(state, chatId, 'action', a.cpAiRecGreet)
+      return send(chatId, botRec.greetText(ag), { parse_mode: 'HTML', ...k.of([...(ag.firstMessage ? [[B.greetStd]] : []), [pc.back]]) })
+    }
+    if (message === B.biz) {
+      await set(state, chatId, 'action', a.cpAiRecBiz)
+      return send(chatId, `🏷 <b>Business name</b>\n\nNow: ${ag.businessName ? `<b>${escHtml(ag.businessName)}</b>` : '<i>not set</i>'}\n\nType the new name the receptionist should use.`, { parse_mode: 'HTML', ...k.of([[pc.back]]) })
+    }
     if (message === B.on) {
       const notes = await botRec.turnOn(chatId, num, ag.id, (f, v) => updatePhoneNumberFeature(phoneNumbersOf, chatId, num.phoneNumber, f, v))
       await saveInfo('cpActiveNumber', num)
