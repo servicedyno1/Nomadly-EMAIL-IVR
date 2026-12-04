@@ -1110,3 +1110,7 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - assist.js: OB_ACTS + fax; outbound pay = CloudIVR Mollie link (amount/currency/description) or own link; quick/campaign fields noPress/onVoicemail; OUTBOUND KEY ACTIONS knowledge (Texting Number US/CA, payment link → wallet, receipts, cash-out, email via bought domain + Email column, fax via Fax column, notify, stop, hangup); incoming email = owner lead alert to account email (never asks address); menu-mode stop key no longer stripped; keepLive keeps fileId/smsFrom on re-proposals; GAPS cover outbound rows (fax pick/upload, mollie amount, email domain unless context.emailDomain).
 - Campaigns.js: key-press choice as pills ("Route each key: text, pay, email, fax…") + hint link; Quick/Campaign pass noPress/onVoicemail + emailDomain context to Emily.
 - Live LLM checks (gpt-4.1-mini) on campaign/quick/ivr prompts proposed correct actions.
+
+## 2026-12-04 — Leads down for @Y0zhy (chat 8772077913): Alcazar key rejected
+- 4 lead orders 02:10–02:13 UTC failed (EARLY ABORT, 0 numbers, all refunded): Alcazar LRN returned "Fatal Error: Invalid API Key" for app-main's API_ALCAZAR (last good job Dec 2 16:00).
+- Owner topped up Alcazar; app-main key still invalid, but app-wl/proshop/voodoo key worked → app-main API_ALCAZAR switched to that key (backup backend.env.bak-alcazar-*), pm2 reload app-main-b; live test 40 numbers → 16 mobiles found. No code change.
