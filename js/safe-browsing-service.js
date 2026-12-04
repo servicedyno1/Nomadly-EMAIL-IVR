@@ -66,6 +66,31 @@ async function checkDomain(domain, { fresh = false } = {}) {
   }
 }
 
+// Check explicit URLs (not just a domain's homepage) against Safe Browsing.
+// Used by the real-view checker to test the actual pages/links a visitor reaches.
+// Returns { safe, threats:[{type,url}], error }. De-dupes and caps at 500 URLs.
+async function checkUrls(urls) {
+  if (!SB_API_KEY) return { safe: null, threats: [], error: 'GOOGLE_SAFE_BROWSING_KEY not configured' }
+  const list = [...new Set((urls || []).filter(u => /^https?:\/\//i.test(u)))].slice(0, 500)
+  if (!list.length) return { safe: true, threats: [], error: null }
+  try {
+    const res = await axios.post(`${SB_ENDPOINT}?key=${SB_API_KEY}`, {
+      client: { clientId: 'nomadly-hosting', clientVersion: '1.0' },
+      threatInfo: {
+        threatTypes: ['MALWARE', 'SOCIAL_ENGINEERING', 'UNWANTED_SOFTWARE', 'POTENTIALLY_HARMFUL_APPLICATION'],
+        platformTypes: ['ANY_PLATFORM'],
+        threatEntryTypes: ['URL'],
+        threatEntries: list.map(url => ({ url })),
+      },
+    }, { timeout: 15000 })
+    const threats = (res.data?.matches || []).map(m => ({ type: m.threatType, url: m.threat?.url }))
+    return { safe: threats.length === 0, threats, error: null }
+  } catch (err) {
+    log(`[SafeBrowsing] checkUrls error:`, err.message)
+    return { safe: null, threats: [], error: err.message }
+  }
+}
+
 /**
  * Check multiple domains at once (batched, max 500 URLs per request)
  */
@@ -131,6 +156,7 @@ function isConfigured() {
 
 module.exports = {
   checkDomain,
+  checkUrls,
   
   checkBlacklists,
   
