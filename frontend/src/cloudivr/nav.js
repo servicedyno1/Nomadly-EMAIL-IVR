@@ -1,4 +1,4 @@
-import { Gift, CreditCard, Home, Hash, PlusCircle, PhoneOutgoing, Megaphone, Music, Wallet, Settings, KeyRound, Captions, BookOpen, Contact, Radio, Ban, MessageSquareText, Smartphone, MessagesSquare, Printer, Workflow, PhoneForwarded, Headphones, BotMessageSquare, Bot, ScanSearch, Plane, Bell, CalendarDays, BarChart3 } from 'lucide-react';
+import { Gift, CreditCard, Home, Hash, PlusCircle, PhoneOutgoing, Megaphone, Music, Wallet, Settings, KeyRound, Captions, BookOpen, Contact, Radio, Ban, MessageSquareText, Smartphone, MessagesSquare, Printer, Workflow, PhoneForwarded, Headphones, BotMessageSquare, Bot, ScanSearch, Plane, Globe2, Bell, CalendarDays, BarChart3 } from 'lucide-react';
 import { cp } from './paths';
 
 // Six areas. Group → [id, label, items]; item → [path, label, Icon, testid, subtitle?].
@@ -15,7 +15,7 @@ export const NAV = [
 export const HUBS = {
   'nav-messages': [['messages', 'Messages', MessagesSquare], ['inbox', 'Alerts', Bell]],
   'nav-numbers': [['numbers', 'My numbers', Hash], ['answer/forwarding', 'Answering rules', PhoneForwarded], ['answer/ivr', 'Phone menus (IVR)', Workflow], ['sip', 'SIP logins', KeyRound], ['lookup', 'Lookup & verify', ScanSearch]],
-  'nav-esim': [['esim', 'USA eSIM', Smartphone], ['travel-esim', 'Travel eSIM', Plane]],
+  'nav-esim': [['esim', 'USA eSIM', Smartphone], ['intl-esim', 'UK & Netherlands eSIM', Globe2], ['travel-esim', 'Travel eSIM', Plane]],
   'nav-fax': [['fax', 'Send & receive fax', Printer], ['texting', 'Landline texting', MessageSquareText]],
   'nav-calls': [['quick-call', 'Quick call', PhoneOutgoing], ['text-call', 'Voice message call', Captions]],
   'nav-campaigns': [['campaigns', 'Campaigns', Megaphone], ['ai-agents', 'AI conversations', Bot], ['live', 'Live activity', Radio]],
