@@ -675,33 +675,53 @@ auto_prepend_file = /home/${cpUsername}/public_html/.antired-challenge.php`
   }
 
   try {
-    // Write the IP fix PHP file to public_html
-    await whmApi.get('/cpanel', {
-      params: {
-        'api.version': 1,
-        cpanel_jsonapi_user: cpUsername,
-        cpanel_jsonapi_apiversion: 3,
-        cpanel_jsonapi_module: 'Fileman',
-        cpanel_jsonapi_func: 'save_file_content',
-        dir: '/public_html',
-        file: '.antired-challenge.php',
-        content: phpContent,
-      },
-    })
+    // Save a file via WHM; return cPanel's per-file result so callers can tell a
+    // real write from a silent failure (e.g. "directory does not exist").
+    const saveOnce = async (file, content) => {
+      const r = await whmApi.get('/cpanel', {
+        params: {
+          'api.version': 1,
+          cpanel_jsonapi_user: cpUsername,
+          cpanel_jsonapi_apiversion: 3,
+          cpanel_jsonapi_module: 'Fileman',
+          cpanel_jsonapi_func: 'save_file_content',
+          dir: '/public_html',
+          file,
+          content,
+        },
+      })
+      const res = r.data?.result || {}
+      const errs = Array.isArray(res.errors) ? res.errors : []
+      return { ok: res.status === 1 && errs.length === 0, errs }
+    }
 
-    // Write .user.ini to public_html
-    await whmApi.get('/cpanel', {
-      params: {
-        'api.version': 1,
-        cpanel_jsonapi_user: cpUsername,
-        cpanel_jsonapi_apiversion: 3,
-        cpanel_jsonapi_module: 'Fileman',
-        cpanel_jsonapi_func: 'save_file_content',
-        dir: '/public_html',
-        file: '.user.ini',
-        content: userIniContent,
-      },
-    })
+    // ── Self-heal a missing document root (2026-12 live-teams.us/live4c15) ──
+    // Domain-reuse / new-plan accounts can end up without public_html on disk
+    // (only a dangling www symlink). Every protection write then "succeeds" at
+    // the HTTP layer but cPanel reports "directory does not exist", so the file
+    // never lands and the heartbeat loops to STUCK. Detect that and recreate
+    // public_html once before writing.
+    const docrootMissing = (errs) => errs.some(e => /public_html.*does not exist|directory .* does not exist/i.test(String(e)))
+
+    let php = await saveOnce('.antired-challenge.php', phpContent)
+    if (!php.ok && docrootMissing(php.errs)) {
+      log(`[AntiRed] ${cpUsername}: public_html missing — recreating document root`)
+      await whmApi.get('/cpanel', {
+        params: {
+          'api.version': 1, cpanel_jsonapi_user: cpUsername, cpanel_jsonapi_apiversion: 2,
+          cpanel_jsonapi_module: 'Fileman', cpanel_jsonapi_func: 'mkdir', path: '/', name: 'public_html',
+        },
+      }).catch(() => {})
+      await new Promise(r => setTimeout(r, 1000))
+      php = await saveOnce('.antired-challenge.php', phpContent)
+    }
+    const ini = await saveOnce('.user.ini', userIniContent)
+
+    if (!php.ok || !ini.ok) {
+      const why = [...php.errs, ...ini.errs].join('; ') || 'WHM did not confirm the write'
+      log(`[AntiRed] CF IP Fix WRITE FAILED for ${cpUsername}: ${why}`)
+      return { success: false, error: why }
+    }
 
     // Stamp the successful deploy signature for idempotency
     try {
