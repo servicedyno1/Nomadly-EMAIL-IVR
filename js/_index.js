@@ -15751,6 +15751,7 @@ All verified numbers generated during sourcing.`))
       shortener: () => _synthMenuTap(user.urlShortenerMain),
       bulksms: () => _synthMenuTap(user.bulkSmsNew),
       esim: () => _synthMenuTap(user.esimMain),
+      bizmail: () => _synthMenuTap(user.businessEmail),
       emailval: () => _synthMenuTap(user.emailValidation),
       emailblast: () => _synthMenuTap(user.emailBlast),
       refer: () => _synthMenuTap(user.referEarn),

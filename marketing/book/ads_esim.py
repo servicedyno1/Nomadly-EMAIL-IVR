@@ -12,6 +12,10 @@ for key, title, sub, body, cta in ADS:
     p = {'id': f'esim-{key}', 'img': f'esim_{key}', 'en': {'title': title, 'sub': sub, 'body': body, 'cta': cta}}
     page(bg, top, ph, p, 'en').save(f'/app/js/channel-ads-src/book-esim-{key}.jpg', quality=88)
     print('ok', key)
+# Business email (Nomadly bot only → @Hostbay)
+p = {'id': 'bizmail', 'img': 'bizmail', 'en': {'title': ['BUSINESS', 'EMAIL'], 'sub': 'one inbox catches all', 'body': 'hello@, sales@, anything@ your domain lands in one inbox in Telegram. Reply as any name.', 'cta': '$20 a month'}}
+page(bg, top, ph, p, 'en').save('/app/js/channel-ads-src/book-bizmail.jpg', quality=88)
 from PIL import Image
-for key, *_ in ADS:
+for key in [a[0] for a in ADS]:
     Image.open(f'/app/js/channel-ads-src/book-esim-{key}.jpg').resize((270, 480)).save(f'/app/js/channel-ads-src/book-esim-{key}-thumb.jpg', quality=55)
+Image.open('/app/js/channel-ads-src/book-bizmail.jpg').resize((270, 480)).save('/app/js/channel-ads-src/book-bizmail-thumb.jpg', quality=55)
