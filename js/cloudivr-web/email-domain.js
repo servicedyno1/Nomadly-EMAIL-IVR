@@ -3,7 +3,7 @@
 // its DKIM / Brevo code / DMARC records are written into the domain's Cloudflare DNS, then Brevo verifies it.
 const axios = require('axios')
 const BREVO = 'https://api.brevo.com/v3'
-const brevo = (method, path, data) => axios({ method, url: `${BREVO}${path}`, data, timeout: 20000, headers: { 'api-key': String(process.env.BREVO_API_KEY || ''), accept: 'application/json' } }).then(r => r.data)
+const brevo = (method, path, data) => axios({ method, url: `${BREVO}${path}`, data, timeout: 20000, headers: { 'api-key': String(process.env.CLOUDIVR_BREVO_API_KEY || ''), accept: 'application/json' } }).then(r => r.data)
 const ids = (chatId) => [String(chatId), ...(/^\d+$/.test(String(chatId)) ? [Number(chatId)] : [])]
 const col = (db) => db.collection('obEmailDomains')
 
@@ -35,7 +35,7 @@ async function connect(db, chatId, domain, local) {
   domain = String(domain || '').toLowerCase().trim()
   local = String(local || 'hello').toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 40) || 'hello'
   if (!(await owned(db, chatId)).includes(domain)) throw new Error('Pick a domain you bought from us.')
-  if (!process.env.BREVO_API_KEY) throw new Error('Email sending is not set up yet. Please contact support.')
+  if (!process.env.CLOUDIVR_BREVO_API_KEY) throw new Error('Email sending is not set up yet. Please contact support.')
   let created = null
   try { created = await brevo('post', '/senders/domains', { name: domain }) } catch (e) { if (e.response?.status !== 400) throw new Error('Our email service did not answer. Try again in a minute.') }
   const recs = Object.values(created?.dns_records || {}).filter(r => r && r.value)
