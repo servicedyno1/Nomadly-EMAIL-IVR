@@ -172,6 +172,7 @@ async function buy(chatId, { planId, imei, zipcode, email, autoRenew, source, la
   const doc = { _id, chatId: String(chatId), planId, price: plan.price, imei: im || null, zipcode: zip || null, simId: plan.simId, qrEmail: qrEmail || null, autoRenew: autoRenew !== false, status: later ? 'awaiting_imei' : 'provisioning', callsTo: 'device', ...(bot ? { source: 'telegram', lang: ['en', 'fr', 'hi', 'zh', 'fa'].includes(lang) ? lang : 'en' } : {}), createdAt: new Date(), updatedAt: new Date() }
   await S.col.insertOne(doc)
   await txn(chatId, 'esim-purchase', plan.price, { planId, lineId: _id })
+  adminNote(doc, '🛒 New paid', later ? '\n⏳ Waiting for the customer’s IMEI' : '\n⚙️ Sent to Spenza for setup').catch(() => {})
   if (later) return { item: pub(doc), awaitingImei: true }
   return provision(doc)
 }
@@ -189,6 +190,9 @@ async function createAtSpenza(doc, key = doc._id) {
 const RETRY_MS = 5 * 60000
 const what = (d) => (d.kind === 'mobile' ? 'Texting Number' : 'USA eSIM')
 const who = (d) => `${d.chatId}${isBot(d.chatId) ? ' (bot)' : ' (web)'}`
+// Admin Telegram note for a paid order and for its activation.
+const acctOf = async (chatId) => (await S.db.collection('webAccounts').findOne({ _id: { $in: [String(chatId), Number(chatId)] } }, { projection: { email: 1 } }).catch(() => null))?.email
+const adminNote = async (d, head, extra = '') => { const email = await acctOf(d.chatId); require('./provider-health').notifyAdmin(`${head} ${what(d)} — ${d._id}\n👤 ${who(d)}${email ? ` · ${email}` : ''}\n💵 $${d.price} (wallet)${d.zipcode ? ` · ZIP ${d.zipcode}` : ''}${extra}`) }
 // Admin Telegram + email whenever a paid order fails at Spenza.
 const failAlert = (d, reason, txId = d.transactionId) => require('./provider-health').alert(`🔴 ${what(d)} order failed — ${d._id} for ${who(d)}, $${d.price}${d.zipcode ? `, ZIP ${d.zipcode}` : ''}\nSpenza: ${reason || 'no reason given'}${txId ? `\nRequest ID: ${txId}` : ''}\nThe customer was refunded.`)
 // Provider-side failure (5xx, timeout, INTERNAL_ERROR): keep the payment and resubmit once a few minutes later.
@@ -398,6 +402,7 @@ async function pollOne(d) {
     const x = r.result || {}
     await S.col.updateOne({ _id: d._id }, { $set: { status: 'active', iccid: x.iccid || null, phoneNumber: x.mdn ? (String(x.mdn).startsWith('+') ? x.mdn : '+1' + String(x.mdn).replace(/\D/g, '').slice(-10)) : null, qrCode: x.qrCode || null, orderId: x.orderId || null, providerResult: x, ...period((x.iccid && await subEnd(x.iccid, d._id)) || new Date(Date.now() + MONTH_MS)), updatedAt: new Date() } })
     resaleNumber(d._id, x.mdn ? (String(x.mdn).startsWith('+') ? x.mdn : '+1' + String(x.mdn).replace(/\D/g, '').slice(-10)) : null)
+    adminNote(d, '✅ Activated', x.mdn ? `\n📱 Number: +1${String(x.mdn).replace(/\D/g, '').slice(-10)}` : '').catch(() => {})
     if (d.kind === 'mobile') return ready(d, x.mdn ? '+1' + String(x.mdn).replace(/\D/g, '').slice(-10) : null)
     if (isBot(d.chatId)) return botReady({ ...d, phoneNumber: x.mdn ? '+1' + String(x.mdn).replace(/\D/g, '').slice(-10) : null })
     const sent = await emailQr({ ...d, phoneNumber: x.mdn || null })
