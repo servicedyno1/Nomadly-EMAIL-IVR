@@ -81,9 +81,11 @@ const btns = cs => cs.flatMap(c => c.buttons || [])
     check('5.order delivered + qrFileId + phone', o2.status === 'delivered' && o2.qrFileId === 'QRBIG' && o2.phoneNumber === '+447700900123', JSON.stringify(o2))
     // USA eSIM: buy goes straight to payment
     await db.collection('state').updateOne({ _id: U }, { $set: { action: 'submenu6' } })
-    cs = await say(U, (require('../lang/en').en || require('../lang/en')).t?.dpEsim || '📱 USA T-Mobile eSIM — $50/month', 3000)
+    cs = await say(U, '📱 eSIM', 3000)
+    check('6.📱 eSIM → picker lists USA, UK, Netherlands', btns(cs).some(b => /^🇺🇸 USA eSIM — \$\d+\/month$/.test(b)) && btns(cs).includes('🇬🇧 UK eSIM — $100') && btns(cs).includes('🇳🇱 Netherlands eSIM — $100') && /Pick a country/.test(txt(cs)), JSON.stringify(btns(cs)) + txt(cs))
+    cs = await say(U, btns(cs).find(b => /^🇺🇸 /.test(b)), 3000)
     const buy = btns(cs).find(b => /^🛒 Buy eSIM/.test(b))
-    check('6.USA home shows UK/NL buttons too', btns(cs).includes('🇬🇧 UK eSIM — $100') && btns(cs).includes('🇳🇱 Netherlands eSIM — $100'), JSON.stringify(btns(cs)))
+    check('6b.USA → USA eSIM home', !!buy && !btns(cs).includes('🇬🇧 UK eSIM — $100'), JSON.stringify(btns(cs)))
     cs = await say(U, buy, 3000)
     check('7.USA buy → straight to payment (no ZIP/email/renew)', /Select payment method/.test(txt(cs)) && !/ZIP/.test(txt(cs)) && !/Email/.test(txt(cs)) && /Auto-renew: on/.test(txt(cs)), txt(cs))
   } catch (e) { check('crash', false, e.stack) } finally {
