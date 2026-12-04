@@ -59,7 +59,7 @@ async function buyWeb(db, chatId, key, { walletOps, notifyAdmin }) {
   const orderId = require('crypto').randomBytes(4).toString('hex').toUpperCase()
   const acc = await db.collection('webAccounts').findOne({ _id: Number(chatId) }, { projection: { email: 1, name: 1 } }).catch(() => null)
   const order = { orderId, chatId: String(chatId), username: '', name: acc?.name || acc?.email || '', email: acc?.email || '', product: productName(key), productKey: key, price: PRICE, currency: 'USD', paymentMethod: 'wallet_usd', source: 'web', status: 'pending', createdAt: new Date(), deliveredAt: null }
-  await db.collection('digitalOrders').insertOne(order)
+  try { await db.collection('digitalOrders').insertOne(order) } catch (e) { await w.credit(chatId, PRICE); throw e }
   await require('./transaction-id.js').logTransaction(db, { chatId, type: 'esim-intl', amount: PRICE, currency: 'USD', status: 'completed', metadata: { orderId, product: order.product, via: 'web' } }).catch(() => {})
   const text = `${P[key].flag} <b>New ${order.product} order (CloudIVR web)</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 ${esc(acc?.email || chatId)} (${chatId})\n💵 Paid: <b>$${PRICE}</b> (wallet)\n\n${adminLine(orderId)}`
   if (bot && process.env.TELEGRAM_ADMIN_CHAT_ID) bot.sendMessage(process.env.TELEGRAM_ADMIN_CHAT_ID, text, { parse_mode: 'HTML', reply_markup: { inline_keyboard: [[qrButton(orderId)]] } }).catch(() => notifyAdmin?.(text))
@@ -78,10 +78,15 @@ async function deliverQr(db, orderId, fileId, note) {
   if (!KEYS.includes(order.productKey)) return { error: `Order ${orderId} is not a UK/Netherlands eSIM.` }
   if (order.status === 'delivered') return { error: `Order ${orderId} was already delivered.` }
   if (order.status !== 'pending') return { error: `Order ${orderId} is ${order.status}, not paid.` }
+  // Claim the order first so two admins (Telegram + dashboard) can't both deliver it.
+  const claimed = await col.findOneAndUpdate({ orderId, status: 'pending' }, { $set: { status: 'delivering', deliveringAt: new Date() } })
+  if (!(claimed?.value !== undefined ? claimed.value : claimed)) return { error: `Order ${orderId} is already being delivered.` }
+  try {
   const lang = (await db.collection('state').findOne({ _id: String(order.chatId) }, { projection: { userLanguage: 1 } }).catch(() => null))?.userLanguage || 'en'
   const caption = s(isWeb(order.chatId) ? 'en' : lang).ready(order.productKey, orderId, esc(note))
   if (isWeb(order.chatId)) await require('./cloudivr-web/notify').push(order.chatId, caption.replace('Save this image: it installs your line.', 'Open eSIM → UK & Netherlands in CloudIVR to see and download the QR code.'), null, { kind: 'system' })
   else await bot.sendPhoto(order.chatId, fileId, { caption, parse_mode: 'HTML' })
+  } catch (e) { await col.updateOne({ orderId, status: 'delivering' }, { $set: { status: 'pending' } }); throw e }
   await col.updateOne({ orderId }, { $set: { status: 'delivered', deliveredAt: new Date(), qrFileId: fileId, deliveryContent: note || 'QR code' } })
   return { ok: true, order }
 }
@@ -90,7 +95,7 @@ async function qrImage(db, chatId, orderId) {
   const o = await db.collection('digitalOrders').findOne({ orderId, chatId: String(chatId), productKey: { $in: KEYS } })
   if (!o?.qrFileId || !bot) return null
   const r = await axios.get(await bot.getFileLink(o.qrFileId), { responseType: 'arraybuffer', timeout: 20000 })
-  return { data: Buffer.from(r.data), type: r.headers['content-type'] || 'image/jpeg' }
+  return { data: Buffer.from(r.data), type: /^image\//.test(r.headers['content-type'] || '') ? r.headers['content-type'] : /\.png$/i.test(o.qrFileId) ? 'image/png' : 'image/jpeg' }
 }
 
 // Dashboard upload: the image is stored by sending it to the admin Telegram chat (one file_id for bot + web buyers).
