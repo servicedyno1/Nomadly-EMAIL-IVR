@@ -1155,3 +1155,15 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Added simportar.com to Resend (sending + receiving), Resend id 939e3590-afcc-4ae4-9e93-df72bcbd88a4. DNS (DKIM/SPF MX+TXT+CNAME, receiving MX @) created in CF zone 041d0d6a6ef370ac106d10013dd2fd2e; website A records untouched. Domain VERIFIED.
 - bizEmailDomains doc: _id=simportar.com, local=hello, chatId=5590563715 (admin), status=ready. Catch-all: any name@simportar.com → admin Telegram inbox; admin can send/reply as hello@simportar.com.
 - E2E tested: sent hello@→hello@ (arrived in inbox), admin reply received. Send + receive confirmed live.
+
+
+## 2026-12-04 eSIM QR code display bug fix
+- **Root cause**: Spenza provider returns QR codes as S3 image URLs (https://esim-activation-code.s3.amazonaws.com/...) instead of LPA strings (LPA:1$...). The `qr()` function in js/spenza.js only recognized LPA format, returning `{ qrCode: null }` for URL-format codes → frontend showed "The QR code isn't ready yet." and QR emails failed to send.
+- **Affected**: ALL 5 active eSIM lines across 4 users (3 web, 1 bot). Two lines never received their QR email.
+- **Fix** (commit 6df8ee8d7, deployed): `qr()` now checks for URL-format codes from the Spenza API response (qrCodeUrl field, qrCode-as-URL), and falls back to the stored S3 URL when the Spenza API is down. URL images are fetched and returned as base64 `{ image: 'data:...' }`.
+- **Credits issued**: $5 wallet credit to each affected user (4 users total):
+  - 5000000000000143 (businessintelusa@gmail.com) → $93.07
+  - 5000000000000213 (bettydiggs1971@gmail.com) → $5.00
+  - 5000000000000232 (updatedatallc@gmail.com) → $76.00
+  - 5293894154 (bot user) → $11.99
+- **Notifications**: In-app wallet notification to 3 web users + Telegram message to 1 bot user, all with apology and instructions.
