@@ -509,6 +509,9 @@ async function checkAndRepair(cpUsername) {
       // cache MUST NOT skip the write or we'd be stuck in a repair loop
       // (3 fake repairs → STUCK alert → 6h pause while the site stays down).
       const result = await antiRed.deployCFIPFix(cpUsername, { force: true })
+      if (result && result.success === false) {
+        log(`[ProtectionHeartbeat] ${cpUsername} — deploy write did not confirm: ${result.error || 'unknown'}`)
+      }
       // If we already merged .user.ini above, re-merge to restore our directives
       // (deployCFIPFix overwrites .user.ini)
       if (userIni && !iniOk) {
