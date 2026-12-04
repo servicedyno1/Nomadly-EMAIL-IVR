@@ -1,0 +1,44 @@
+{
+  "summary": "Tested UK & Netherlands eSIM on CloudIVR web: the customer page, buying from the wallet, the admin dashboard delivery and the API. Ran 15 pytest API tests and 4 Playwright UI flows. Everything requested works: the catalog shows UK and NL at $100; picking UK and paying shows the toast 'Paid $100. Your UK eSIM QR code arrives within 10 minutes.'; the wallet drops by exactly $100; the order card says 'Setting up · your QR code arrives here within 10 minutes'; the page never mentions manual delivery or 10 minutes before payment. A bad key returns 400 bad_product; a $0 account returns 402 with a $100 message. In the admin tab 'UK/NL eSIM orders' the order is listed with the CloudIVR web pill, buyer email and $100.00. The Send button stays disabled until a file is picked. A .txt upload is refused with 'Upload the QR code as an image (PNG or JPG).' A JPG plus a note delivers the order: it moves to the Delivered tab with the note, and the photo is sent to the admin TG chat through the dev bot. Sending a second time returns 400. The customer then sees 'Ready to install', the note, a working Show/Hide QR toggle and the QR image loading from /api/cloudivr-web/intl-esim/<id>/qr (Telegram file link). The inbox shows 'Your UK eSIM is ready!'. Another user gets 404 on the QR. The USA eSIM page and the admin Cash-outs tab still load. IMPORTANT: at first the admin endpoints returned 401 not_signed_in because the nodejs process (started 03:05:55) was running old code; esim-intl.js and index.js were saved at 03:07:40 and the Node app does not hot-reload. I ran `sudo supervisorctl restart nodejs`, which fixed it.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/cloudivr-web/intl-esim/:id/qr", "issue": "Content-Type is application/octet-stream instead of image/jpeg. Telegram's file link sends octet-stream and qrImage() passes it through (r.headers['content-type'] || 'image/jpeg'). The <img> still renders through content sniffing, but the type should be forced to image/* (use image/jpeg when the header is octet-stream or missing). This is the one failing pytest."},
+      {"endpoint": "order-id.js receipt sweep", "issue": "There is no NAMES entry for transaction type 'esim-intl', so the web receipt and the admin TG line read 'Receipt — Esim intl $100.00 · Order ID ORD-XXXX-XXXX'. Add 'esim-intl': 'UK / Netherlands eSIM'. The receipt order ID (ORD-…) also differs from the eSIM order ID shown on the page and in the admin tab (e.g. 4A753EE3), which can confuse support."},
+      {"endpoint": "deliverQr (js/esim-intl.js)", "issue": "Race: the status is read with findOne and then updated with updateOne({orderId}) without a status:'pending' filter. Two admins, or the TG and web paths delivering at the same moment, can both notify the buyer twice. Use findOneAndUpdate({orderId, status:'pending'}) before sending."},
+      {"endpoint": "buyWeb (js/esim-intl.js)", "issue": "The wallet is debited before digitalOrders.insertOne, with no rollback. If the insert throws, the customer loses $100 and gets no order. Wrap it in try/catch and credit the money back on failure."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "IntlEsim Order card - Download QR link", "issue": "On preview the 'Download QR code' link is invisible (display:none, 0 height). public/index.html line 69 has the rule `#emergent-badge, a[href*=\"emergent\"] {display:none !important}`, and apiUrl() builds an absolute href on *.preview.emergentagent.com. This happens only on preview; production domains without 'emergent' are unaffected. Fix: narrow the selector (e.g. a[href*=\"emergent.sh\"]) or use a relative href for the link.", "selector": "[data-testid^=intl-esim-qr-download-]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "IntlEsim page", "issues": ["The card subtitle reads 'A Netherlands mobile number'; 'A Dutch mobile number' would match the header text.", "The footer line 'Need a USA number instead? See USA eSIM.' is plain text, not a link to /cloudivr/app/esim.", "The white QR frame (bg-white p-3) is invisible on the light theme; a border would help."]},
+      {"screen": "Admin UK/NL eSIM orders", "issues": ["The count label is lower-cased to '2 waiting for qr'; it should say 'QR'.", "The file input is the browser's default 'Choose File' control on the dark theme (low polish).", "I could not catch the success toast after delivery: it was gone by the time I checked 5 s later. The delivery itself was confirmed by the row moving to Delivered."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_intl_esim_web.py", "/app/test_reports/pytest/intl_esim.xml"],
+  "action_items": [
+    "Restart nodejs after editing js/*.js (it does not hot-reload). Before the restart the admin intl-esim routes returned 401.",
+    "Force an image/* Content-Type in qrImage() for the /intl-esim/:id/qr response.",
+    "Add the 'esim-intl' label to the NAMES map in js/order-id.js.",
+    "Make deliverQr atomic (findOneAndUpdate with status:'pending').",
+    "Refund the wallet in buyWeb if the order insert fails.",
+    "Optional: narrow the a[href*=\"emergent\"] hide rule in public/index.html so the Download QR link shows on preview."
+  ],
+  "critical_code_review_comments": [
+    "deliverQr: read-then-write race allows double delivery and double notification.",
+    "buyWeb: debit before insert with no compensation.",
+    "qrImage: fetches from Telegram on every request and caches nothing on the server; Cache-Control is overridden to no-store upstream, so every view and download round-trips to Telegram.",
+    "IntlEsim page: one click on 'Pay $100 from wallet' charges $100 without a confirm step. This matches the WalletPay pattern, but note it for a $100 product."
+  ],
+  "updated_files": ["/app/backend/tests/test_intl_esim_web.py"],
+  "success_rate": {"backend": "93% (14/15; failing: QR content-type is octet-stream)", "frontend": "95% (all flows pass; Download link hidden on preview only)"},
+  "seed_data_creation": "Credited civr.uxtest@example.com +$300 through the admin wallet endpoint (reason 'TEST_ QA top-up…') because the wallet held only $74.63, not the ~$1000 in the briefing. Spent: 3 x $100 orders (7DAC8820 NL, 2EE46BEB NL, 4A753EE3 UK), all delivered with TEST_ notes; balance is now $74.63. Left behind: these 3 delivered orders and their esim-intl transactions, receipts and inbox notices, plus about 5 throwaway accounts test_intl_poor_<ts>@example.com (name 'TEST_ poor', web chatIds 5000000000000174-178, $0) from the 402 test. There is no delete endpoint, so they were not removed. Waiting queue is now 0.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run with: REACT_APP_BACKEND_URL=... pytest backend/tests/test_intl_esim_web.py -n0 (sequential; the tests share module state). Each run spends $100 from the civr.uxtest wallet; top it up with POST /api/cloudivr-web/admin/users/5000000000000077/wallet {amount, reason} as admin. Admin login: POST /admin/login then /admin/verify with devCode (cookie civr_admin). The 'What's new' modal (Got it) and the cookie banner must be dismissed in the customer UI. The node app is the 'nodejs' supervisor program; restart it after JS changes.",
+  "rca of the issue": "Admin 401 at first: stale Node process (no hot reload). Restarting nodejs fixed it. Hidden Download link: the global CSS rule a[href*=\"emergent\"] in public/index.html matches the preview domain."
+}

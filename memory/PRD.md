@@ -1114,3 +1114,13 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 ## 2026-12-04 — Leads down for @Y0zhy (chat 8772077913): Alcazar key rejected
 - 4 lead orders 02:10–02:13 UTC failed (EARLY ABORT, 0 numbers, all refunded): Alcazar LRN returned "Fatal Error: Invalid API Key" for app-main's API_ALCAZAR (last good job Dec 2 16:00).
 - Owner topped up Alcazar; app-main key still invalid, but app-wl/proshop/voodoo key worked → app-main API_ALCAZAR switched to that key (backup backend.env.bak-alcazar-*), pm2 reload app-main-b; live test 40 numbers → 16 mobiles found. No code change.
+
+## 2026-12-04 — UK & Netherlands eSIM + eSIM picker + eSIM channel posters (acbc0ea0, cbbeb973 — deployed app-main + WL)
+- js/esim-intl.js: esim_uk / esim_nl, $100 one-time (ESIM_INTL_PRICE), unlimited calls/texts/data. Orders in digitalOrders (status pending → delivering → delivered, qrFileId = Telegram file_id, phoneNumber).
+- Bot: '📱 eSIM' (main menu esimMain + Digital Products dpEsim, all langs) → 'esim-pick' (🇺🇸 USA $50/mo, 🇬🇧 UK, 🇳🇱 NL). UK/NL → digital-product-pay (all payment methods). After pay: "QR code within 10 minutes" (nothing manual said before pay). USA eSIM: no ZIP/email/auto-renew questions before pay (auto-renew on by default).
+- Admin: alert has 📷 Send QR (aQR:) → photo with number as caption (or bot asks for number, /skip) → buyer gets photo + number; dashboard tab "UK/NL eSIM orders" (number required + image upload; image stored by sending it to the admin TG chat). No refund option (owner's choice).
+- Web: /app/intl-esim (wallet pay, order list, number + QR + download), emails on order and on delivery (number + QR attached); receipt name 'UK / Netherlands eSIM'.
+- Channel ads: BOOK_ADS (js/channel-ads-src/book-esim-{usa,uk,nl}.jpg, rendered by marketing/book/ads_esim.py) — one in every 4 posts per channel; @Hostbay → t.me/Nomadlybot?start=open_esim, @CloudIVRNet → /app/esim or /app/intl-esim.
+- Tests: js/tests/bot_esim_intl_uk_nl.js (16/16, needs mock TG :5099 + TELEGRAM_API_BASE_URL temporarily). Testing agent iteration_338 (web) passed; fixed delivery race, debit rollback, QR content-type.
+- Open (from iter 338, not fixed): Download QR link hidden on preview only (index.html hides a[href*=emergent]); light-theme QR frame border; footer "See USA eSIM" not a link; admin count says "qr" lower-case.
+- Note: posters say "instant QR code" (owner's wording) while UK/NL QR is sent by admin within 10 minutes.
