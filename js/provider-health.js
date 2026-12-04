@@ -155,4 +155,4 @@ function numbersFull(p, count, phone) {
   if (once(`${p}-numbers-full`, 6 * 3600000)) alert(`🚨 [Providers] ${p} refused to sell ${phone}: the account is at its maximum of phone numbers (${count} held). The customer was refunded and ${p} numbers are hidden from search for 2 hours. Ask ${p} support to raise the number limit, or release unused numbers.`)
 }
 
-module.exports = { start, tick, isDown, isLow, snapshot, buyWithBackup, alert, numbersFull, LOW, STOP, _check: check, _setNotify: (fn) => { notify = fn } }
+module.exports = { notifyAdmin: (t) => { try { notify(t) } catch (_) {} }, start, tick, isDown, isLow, snapshot, buyWithBackup, alert, numbersFull, LOW, STOP, _check: check, _setNotify: (fn) => { notify = fn } }
