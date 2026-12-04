@@ -20957,7 +20957,16 @@ ${message.replace(/\n/g, '<br>')}
       const imei = esimBot.parseImei(message)
       if (!imei) return send(chatId, es.badImei)
       const r = await esimBot.submitImei(db, chatId, info?.esimPendingLine, imei, lang)
+      if (r.needEmail) { await saveInfo('esimPendingImei', imei); await set(state, chatId, 'action', 'esim-bot-imei-email'); return send(chatId, r.text, esimBot.backKb) }
       await saveInfo('esimPendingLine', null)
+      await set(state, chatId, 'action', 'none')
+      return send(chatId, r.text, trans('o'))
+    }
+    if (action === 'esim-bot-imei-email') {
+      if (isBackPress(message) || isMainMenuPress(message)) return goto['esim-bot-home']()
+      const r = await esimBot.submitEmail(db, chatId, info?.esimPendingLine, info?.esimPendingImei, message, lang)
+      if (r.retry) return send(chatId, r.text)
+      await saveInfo('esimPendingLine', null); await saveInfo('esimPendingImei', null)
       await set(state, chatId, 'action', 'none')
       return send(chatId, r.text, trans('o'))
     }
