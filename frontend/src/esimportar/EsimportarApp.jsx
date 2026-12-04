@@ -50,6 +50,26 @@ const Landing = () => {
 };
 
 export default function EsimportarApp() {
+  useEffect(() => {
+    const B = '/esimportar';
+    const links = [
+      ['icon', `${B}/favicon.svg`, 'image/svg+xml'],
+      ['icon', `${B}/favicon.ico`, 'image/x-icon'],
+      ['apple-touch-icon', `${B}/apple-touch-icon.png`, null],
+      ['manifest', `${B}/site.webmanifest`, null],
+    ];
+    const added = [];
+    links.forEach(([rel, href, type]) => {
+      document.querySelectorAll(`link[rel="${rel}"]`).forEach((l) => l.remove());
+      const l = document.createElement('link');
+      l.rel = rel; l.href = href; if (type) l.type = type;
+      document.head.appendChild(l); added.push(l);
+    });
+    let theme = document.querySelector('meta[name="theme-color"]');
+    const prevTheme = theme?.getAttribute('content');
+    if (theme) theme.setAttribute('content', '#080c18');
+    return () => { added.forEach((l) => l.remove()); if (theme && prevTheme) theme.setAttribute('content', prevTheme); };
+  }, []);
   return (
     <div className="esp" data-testid="esimportar-site">
       <Routes>
