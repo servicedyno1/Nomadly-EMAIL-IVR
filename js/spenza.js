@@ -111,32 +111,25 @@ async function list(chatId, kind = 'esim') { return (await S.col.find({ chatId: 
 async function mine(chatId, id) { return S.col.findOne({ _id: String(id), chatId: String(chatId) }) }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
-// Each CloudIVR buyer is a Spenza user (end user) holding their lines. Spenza needs an email: the account's,
-// or a private CloudIVR address for phone-only accounts (swapped for the real one once they add it).
-// Stable made-up Gmail per customer (never our own domain): HMAC(chatId) → e.g. "lena.ortiz.k7q2x9@gmail.com".
-const FIRST = ['alex', 'sam', 'jordan', 'taylor', 'casey', 'morgan', 'riley', 'jamie', 'drew', 'quinn', 'avery', 'blake', 'reese', 'lena', 'nico', 'maya', 'eli', 'tess', 'owen', 'iris']
-const LAST = ['reyes', 'ortiz', 'hayes', 'bennett', 'carter', 'brooks', 'foster', 'griffin', 'hughes', 'jensen', 'kemp', 'lowell', 'marsh', 'nolan', 'pierce', 'quill', 'rowan', 'shaw', 'turner', 'walsh']
-const privateEmail = (chatId) => {
-  const h = require('crypto').createHmac('sha256', String(process.env.SPENZA_API_KEY)).update(`spenza-user:${chatId}`).digest()
-  const tail = h.subarray(2, 8).toString('base64').replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 6)
-  return `${FIRST[h[0] % FIRST.length]}.${LAST[h[1] % LAST.length]}.${tail}@gmail.com`
-}
+// Each CloudIVR buyer is a Spenza user (end user) holding their lines, under their REAL email:
+// the web account's email, else the email given with the order (bot buyers). Made-up addresses are only for the BulkSMS pool.
+const realEmail = (...xs) => xs.map(e => String(e || '').trim().toLowerCase()).find(e => EMAIL_RE.test(e) && !/@(cloudivr\.local|example\.com)$/.test(e)) || null
 // Bot buyers have no web account: the email they gave at checkout (if any) is their Spenza user email.
 async function spenzaUser(chatId, botEmail) {
   const acc = await S.db.collection('webAccounts').findOne({ _id: { $in: [String(chatId), Number(chatId)] } }, { projection: { email: 1, name: 1, phone: 1, legalProfile: 1 } })
-  // Always a private address: the provider never gets the customer's real email, so it can't mail them directly.
-  const email = privateEmail(chatId)
+  const email = realEmail(acc?.email, botEmail)
   // Legal holder from the customer's profile (business name or full legal name); US street address when it is in the USA.
   const lp = acc?.legalProfile?.completedAt ? acc.legalProfile : null
   const holder = lp ? String(lp.type === 'business' ? lp.companyName : lp.fullName || '').trim() : ''
   const a = lp?.address?.countryCode === 'US' ? lp.address : null
   const addr = a ? { address: [a.line1, a.line2].filter(Boolean).join(', '), city: a.city, ...(a.region ? { state: a.region } : {}) } : {}
-  return { email, name: holder || String(acc?.name || '').trim() || 'CloudIVR customer', private: true, ...(acc?.phone ? { phoneNumber: acc.phone.replace(/^\+1/, '').replace(/\D/g, '') } : {}), addr }
+  return { email, name: holder || String(acc?.name || '').trim() || 'CloudIVR customer', private: false, ...(acc?.phone ? { phoneNumber: acc.phone.replace(/^\+1/, '').replace(/\D/g, '') } : {}), addr }
 }
-const botEmailOf = (d) => d.source === 'telegram' ? d.qrEmail || null : null
+const botEmailOf = (d) => d.qrEmail || null
 // Assign one line's SIM to its owner's Spenza user (creates the user if new). Recorded on the line and the account.
 async function linkUser(d) {
   const u = await spenzaUser(d.chatId, botEmailOf(d))
+  if (!u.email) return false
   if (d.spenzaUser?.email === u.email && d.spenzaUser?.linkedAt) return true
   if (real(d)) await call('post', `/api/v1.1/sims/${encodeURIComponent(d.iccid)}/assign`, { email: u.email, name: u.name })
   const rec = { email: u.email, private: u.private, linkedAt: new Date() }
@@ -188,7 +181,8 @@ const orderRefunded = (lineId) => S.db.collection('digitalOrders').updateOne({ e
 // Spenza create request for a paid line (eSIM or Texting Number); `key` keeps a resubmit idempotent.
 async function createAtSpenza(doc, key = doc._id) {
   const { chatId, simId, planId, imei: im, zipcode: zip } = doc
-  const u = await spenzaUser(chatId, doc.kind !== 'mobile' && doc.source === 'telegram' ? doc.qrEmail || null : null)
+  const u = await spenzaUser(chatId, doc.qrEmail || null)
+  if (!u.email) throw Object.assign(new Error('No customer email for the Spenza account'), { code: 'NO_EMAIL' })
   const r = await call('post', '/api/v1.1/esim', { imei: im, simId, planId, activateNow: true, email: u.email, user: { name: u.name, email: u.email, ...(u.phoneNumber ? { phoneNumber: u.phoneNumber } : {}), ...u.addr, ...(zip ? { zipcode: zip } : {}) }, ...(zip ? { zipcode: zip } : {}) }, { 'Idempotency-Key': key })
   await S.col.updateOne({ _id: doc._id }, { $set: { transactionId: r?.data?.transactionId || r?.transactionId, spenzaUser: { email: u.email, private: u.private } } })
 }
@@ -266,6 +260,13 @@ async function retryAwaitingFunds() {
 }
 
 // IMEI sent after payment: claim the waiting line once, then create the eSIM.
+async function setLineEmail(chatId, lineId, email) {
+  const e = realEmail(email)
+  if (!e) return { error: 'Send a valid email address.' }
+  const r = await S.col.updateOne({ _id: lineId, chatId: String(chatId), status: 'awaiting_imei' }, { $set: { qrEmail: e, updatedAt: new Date() } })
+  return r.matchedCount ? { ok: true } : { error: 'This eSIM order is no longer waiting for details.' }
+}
+const lineNeedsEmail = async (chatId, lineId) => { const d = await S.col.findOne({ _id: lineId, chatId: String(chatId) }); return !!d && !(await spenzaUser(chatId, d.qrEmail)).email }
 async function submitImei(chatId, lineId, imei) {
   const im = String(imei || '').replace(/\D/g, '')
   if (im.length !== 15 || !luhn(im)) return { error: 'Enter your phone’s 15-digit IMEI (dial *#06# to see it).' }
@@ -326,6 +327,7 @@ async function profileZip(chatId) {
   return a?.countryCode === 'US' ? String(a.postalCode || '').slice(0, 5) : ''
 }
 async function buyMobile(chatId, { zipcode, autoRenew, charge = MOBILE_PRICE }) {
+  if (!(await spenzaUser(chatId)).email) return { error: 'Add an email address to your account (Settings) before ordering a Texting Number.', code: 'email_required' }
   const zip = String(zipcode || '').trim() || await profileZip(chatId)
   if (!/^\d{5}$/.test(zip)) return { error: 'Enter a 5-digit USA ZIP code so we can ask for a number near it.' }
   const im = await mobileImei()
@@ -805,5 +807,5 @@ function init({ db, log = console.log, tell }) {
 }
 
 const api = { retryAwaitingFunds, init, setBot, sendBotQr, tick, syncUser, syncProfile, linkUser, receiptsOf, MOBILE_PRICE, bundlePrice, mobileOffer, buyMobile, mobileSip, resendQr, emailQr, replaceNumber, REPLACE_PRICE, setAutoRenew, catalog, setPlan, forSale, plansForCustomers, fleet, usage, linkSim, list, buy, submitImei, imeiChase, qr, lineUsage, renew, cancel, sendSms, messages, onWebhook, registerWebhook, setCallsTo, syncSip, TEXT_PRICE, MOBILE_TEXT_PRICE, creditBalance }
-api.privateEmail = privateEmail
+Object.assign(api, { setLineEmail, lineNeedsEmail, realEmail })
 module.exports = api

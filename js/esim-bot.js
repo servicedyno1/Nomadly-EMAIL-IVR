@@ -31,6 +31,7 @@ const T = {
     sendImeiPaid: '📟 Send IMEI for my paid eSIM',
     waitingNote: '📟 <b>Your paid eSIM is waiting for your IMEI.</b> Tap “📟 Send IMEI for my paid eSIM” below, or type /imei any time.',
     noneWaiting: 'You have no paid eSIM waiting for an IMEI.',
+    needEmail: '📧 Last step: send your <b>email address</b>. Your eSIM account is created with it, and we email you a copy of your QR code.',
     placed: (p, bal) => `✅ <b>Paid $${p}.</b> Your eSIM is being set up — usually a few minutes, sometimes longer.\n\nWe’ll send the QR code here as soon as it’s ready.\n👛 Wallet balance: $${bal}`,
     failed: (m) => `⚠️ ${m}`,
     toWallet: (p) => `💵 Your $${p} crypto payment was added to your wallet.`,
@@ -65,6 +66,7 @@ const T = {
     sendImeiPaid: '📟 Envoyer l’IMEI de mon eSIM payée',
     waitingNote: '📟 <b>Votre eSIM payée attend votre IMEI.</b> Touchez « 📟 Envoyer l’IMEI de mon eSIM payée » ci-dessous, ou tapez /imei à tout moment.',
     noneWaiting: 'Aucune eSIM payée n’attend d’IMEI.',
+    needEmail: '📧 Dernière étape : envoyez votre <b>adresse e-mail</b>. Votre compte eSIM est créé avec elle, et nous vous envoyons une copie du QR code.',
     placed: (p, bal) => `✅ <b>${p} $ payés.</b> Votre eSIM est en cours de création — en général quelques minutes, parfois plus.\n\nNous enverrons le QR code ici dès qu’il sera prêt.\n👛 Solde du portefeuille : ${bal} $`,
     failed: (m) => `⚠️ ${m}`,
     toWallet: (p) => `💵 Votre paiement crypto de ${p} $ a été ajouté à votre portefeuille.`,
@@ -99,6 +101,7 @@ const T = {
     sendImeiPaid: '📟 मेरे भुगतान किए eSIM का IMEI भेजें',
     waitingNote: '📟 <b>आपका भुगतान किया हुआ eSIM आपके IMEI का इंतज़ार कर रहा है।</b> नीचे “📟 मेरे भुगतान किए eSIM का IMEI भेजें” दबाएँ, या कभी भी /imei लिखें।',
     noneWaiting: 'आपका कोई भुगतान किया हुआ eSIM IMEI का इंतज़ार नहीं कर रहा।',
+    needEmail: '📧 आख़िरी कदम: अपना <b>ईमेल पता</b> भेजें। आपका eSIM अकाउंट इसी से बनता है, और हम आपको QR कोड की कॉपी ईमेल करते हैं।',
     placed: (p, bal) => `✅ <b>$${p} का भुगतान हुआ।</b> आपका eSIM बन रहा है — आमतौर पर कुछ मिनट, कभी-कभी ज़्यादा।\n\nतैयार होते ही QR कोड यहीं भेजेंगे।\n👛 वॉलेट बैलेंस: $${bal}`,
     failed: (m) => `⚠️ ${m}`,
     toWallet: (p) => `💵 आपका $${p} क्रिप्टो भुगतान वॉलेट में जोड़ दिया गया।`,
@@ -133,6 +136,7 @@ const T = {
     sendImeiPaid: '📟 为已付款的 eSIM 发送 IMEI',
     waitingNote: '📟 <b>您已付款的 eSIM 正在等待 IMEI。</b>点击下方“📟 为已付款的 eSIM 发送 IMEI”，或随时输入 /imei。',
     noneWaiting: '您没有等待 IMEI 的已付款 eSIM。',
+    needEmail: '📧 最后一步：请发送您的<b>邮箱地址</b>。您的 eSIM 账户将使用该邮箱创建，我们也会将二维码副本发送到该邮箱。',
     placed: (p, bal) => `✅ <b>已支付 $${p}。</b>您的 eSIM 正在开通 — 通常几分钟，有时更久。\n\n准备好后我们会在这里发送二维码。\n👛 钱包余额：$${bal}`,
     failed: (m) => `⚠️ ${m}`,
     toWallet: (p) => `💵 您的 $${p} 加密货币付款已存入钱包。`,
@@ -243,6 +247,7 @@ async function fulfillPaid(db, chatId, order, price, lang) {
 
 // IMEI sent after payment for a waiting line.
 async function submitImei(db, chatId, lineId, imei, lang) {
+  if (await ES.lineNeedsEmail(chatId, lineId)) return { ok: false, needEmail: true, text: s(lang).needEmail }
   const r = await ES.submitImei(chatId, lineId, imei)
   if (r.error) return { ok: false, text: s(lang).failed(r.error) }
   await db.collection('digitalOrders').updateOne({ esimLineId: lineId }, { $set: { status: 'delivered', deliveredAt: new Date() } }).catch(() => {})
@@ -257,4 +262,10 @@ async function afterCryptoPay(state, set, chatId, r) {
   await set(state, chatId, 'action', 'esim-bot-imei')
 }
 
-module.exports = { includes, notice, PRODUCT_KEY, PRODUCT_NAME, PRICE, s, parseImei, parseZip, parseEmail, plan, lines, lineLabel, lineFromLabel, fulfill, fulfillPaid, submitImei, afterCryptoPay, backKb, ES }
+async function submitEmail(db, chatId, lineId, imei, email, lang) {
+  const r = await ES.setLineEmail(chatId, lineId, email)
+  if (r.error) return { ok: false, retry: true, text: `⚠️ ${r.error}` }
+  return submitImei(db, chatId, lineId, imei, lang)
+}
+
+module.exports = { submitEmail, includes, notice, PRODUCT_KEY, PRODUCT_NAME, PRICE, s, parseImei, parseZip, parseEmail, plan, lines, lineLabel, lineFromLabel, fulfill, fulfillPaid, submitImei, afterCryptoPay, backKb, ES }
