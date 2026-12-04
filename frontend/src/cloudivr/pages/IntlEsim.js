@@ -19,6 +19,7 @@ function Order({ o }) {
         <span className="font-mono text-xs text-[var(--c-muted)]" data-no-translate>{`#${o.id}`}</span>
         <span className={`text-sm ml-auto ${o.status === 'delivered' ? 'text-[#34d399]' : 'text-[#fbbf24]'}`} data-testid={`intl-esim-status-${o.id}`}>{o.status === 'delivered' ? 'Ready to install' : 'Setting up · your QR code arrives here within 10 minutes'}</span>
       </div>
+      {o.phoneNumber && <p className="text-sm" data-testid={`intl-esim-number-${o.id}`}>Your number: <span className="font-mono text-base font-semibold" data-no-translate>{o.phoneNumber}</span></p>}
       {o.note && <p className="text-sm whitespace-pre-line" data-testid={`intl-esim-note-${o.id}`}>{o.note}</p>}
       {o.hasQr && <>
         <button type="button" onClick={() => setOpen(!open)} className="civr-btn civr-btn-ghost civr-btn-sm" data-testid={`intl-esim-qr-toggle-${o.id}`}><QrCode className="w-4 h-4" />{open ? 'Hide install QR' : 'Show install QR'}</button>

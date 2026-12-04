@@ -8387,7 +8387,7 @@ bot?.on('callback_query', async (query) => {
       if (order.status !== 'pending') { await ackPopup(`Order is ${order.status}`); return }
       await set(state, adminId, 'awaitingAdminAction', { type: 'deliverQr', orderId, ts: Date.now() })
       await ackPopup('Send the QR photo…')
-      send(adminId, `📷 <b>Send QR</b> for order <code>${orderId}</code> (${order.product}).\nSend the QR code as a <b>photo</b>. Caption is optional (e.g. the phone number) and is shown to the buyer.\n<i>Send /cancel to abort.</i>`, { parse_mode: 'HTML' })
+      send(adminId, `📷 <b>Send QR</b> for order <code>${orderId}</code> (${order.product}).\nSend the QR code as a <b>photo</b> with the <b>eSIM phone number</b> as the caption (e.g. +44 7700 900123). Anything else in the caption is shown to the buyer as a note.\n<i>Send /cancel to abort.</i>`, { parse_mode: 'HTML' })
       return
     }
 
@@ -8634,6 +8634,12 @@ bot?.on('message', msg => {
       } else if (message.trim() === '/cancel' || message.trim().toLowerCase() === 'cancel') {
         await set(state, chatId, 'awaitingAdminAction', null)
         return send(chatId, '✖️ Quick action cancelled.')
+      } else if (pending.type === 'deliverQrNumber') {
+        const phone = message.trim() === '/skip' ? null : esimIntl.parsePhone(message)
+        if (!phone && message.trim() !== '/skip') return send(chatId, '⚠️ That doesn’t look like a phone number. Send it with the country code (e.g. +44 7700 900123), /skip or /cancel.')
+        await set(state, chatId, 'awaitingAdminAction', null)
+        const r = await esimIntl.deliverQr(db, pending.orderId, pending.fileId, pending.note, phone).catch(e => ({ error: e.message }))
+        return send(chatId, r.error ? `⚠️ ${r.error}` : `✅ QR${phone ? ` + number ${phone}` : ''} sent — order <code>${pending.orderId}</code> (${r.order.product}) delivered to ${escHtml(r.order.name || r.order.chatId)} (${r.order.chatId}).`, { parse_mode: 'HTML' })
       } else if (message.startsWith('/')) {
         // If admin types a different command, abandon the pending action and let it fall through
         await set(state, chatId, 'awaitingAdminAction', null)
@@ -8758,10 +8764,16 @@ bot?.on('message', msg => {
     }
     const _qrFile = msg?.photo ? msg.photo[msg.photo.length - 1].file_id : /^image\//.test(msg?.document?.mime_type || '') ? msg.document.file_id : null
     if (_adminPending?.type === 'deliverQr' && _qrFile && !(_adminPending.ts && Date.now() - _adminPending.ts > 30 * 60 * 1000)) {
+      const _qrPhone = esimIntl.parsePhone(_adminCaption)
+      if (!_qrPhone) {
+        await set(state, chatId, 'awaitingAdminAction', { type: 'deliverQrNumber', orderId: _adminPending.orderId, fileId: _qrFile, note: _adminCaption.trim(), ts: Date.now() })
+        return send(chatId, `📞 Got the QR. Now send the <b>eSIM phone number</b> for order <code>${_adminPending.orderId}</code> (with country code, e.g. +44 7700 900123), or /skip to deliver without it.`, { parse_mode: 'HTML' })
+      }
       await set(state, chatId, 'awaitingAdminAction', null)
-      const r = await esimIntl.deliverQr(db, _adminPending.orderId, _qrFile, _adminCaption.trim()).catch(e => ({ error: e.message }))
+      const _qrNote = _adminCaption.replace(/\+?\d[\d\s().-]{6,18}\d/, '').replace(/^[\s:,-]*(number|phone|tel|num)?[\s:,-]*/i, '').trim()
+      const r = await esimIntl.deliverQr(db, _adminPending.orderId, _qrFile, _qrNote, _qrPhone).catch(e => ({ error: e.message }))
       log(`[EsimIntl] QR for ${_adminPending.orderId}: ${r.error || 'delivered'}`)
-      return send(chatId, r.error ? `⚠️ ${r.error}` : `✅ QR sent — order <code>${_adminPending.orderId}</code> (${r.order.product}) delivered to ${escHtml(r.order.name || r.order.chatId)} (${r.order.chatId}).`, { parse_mode: 'HTML' })
+      return send(chatId, r.error ? `⚠️ ${r.error}` : `✅ QR + number ${_qrPhone} sent — order <code>${_adminPending.orderId}</code> (${r.order.product}) delivered to ${escHtml(r.order.name || r.order.chatId)} (${r.order.chatId}).`, { parse_mode: 'HTML' })
     }
     const _mediaReply = classifyAdminMediaReply(_adminCaption, _hasMedia, _adminPending, Date.now())
     if (_mediaReply.mode !== 'none') {

@@ -8,11 +8,13 @@ const TABS = [['pending', 'Waiting for QR'], ['delivered', 'Delivered']];
 function SendQr({ o, done }) {
   const [file, setFile] = useState(null);
   const [note, setNote] = useState('');
+  const [phone, setPhone] = useState('');
+  const phoneOk = phone.replace(/\D/g, '').length >= 8;
   const [busy, setBusy] = useState(false);
   const go = async () => {
     setBusy(true);
     try {
-      const form = new FormData(); form.append('file', file); form.append('note', note.trim());
+      const form = new FormData(); form.append('file', file); form.append('note', note.trim()); form.append('phone', phone.trim());
       await api(`/admin/intl-esim/${o.id}/qr`, { method: 'POST', form });
       toast.success(`QR sent — order ${o.id} delivered`); done();
     } catch (e) { toast.error(e.message); }
@@ -21,8 +23,9 @@ function SendQr({ o, done }) {
   return (
     <div className="flex flex-wrap items-center gap-2 w-full" data-testid={`admin-intl-esim-send-${o.id}`}>
       <input type="file" accept="image/*" onChange={e => setFile(e.target.files?.[0] || null)} className="text-xs max-w-[15rem]" data-testid={`admin-intl-esim-file-${o.id}`} />
-      <input className="civr-input !py-1.5 text-sm flex-1 min-w-[12rem]" value={note} onChange={e => setNote(e.target.value)} placeholder="Note for the buyer (optional, e.g. the phone number)" data-testid={`admin-intl-esim-note-${o.id}`} />
-      <button type="button" className="civr-btn civr-btn-primary civr-btn-sm" disabled={busy || !file} onClick={go} data-testid={`admin-intl-esim-deliver-${o.id}`}>{busy ? 'Sending…' : 'Send QR & mark delivered'}</button>
+      <input className="civr-input !py-1.5 text-sm font-mono w-[12rem]" inputMode="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="eSIM number, e.g. +44 7700 900123" data-testid={`admin-intl-esim-phone-${o.id}`} />
+      <input className="civr-input !py-1.5 text-sm flex-1 min-w-[12rem]" value={note} onChange={e => setNote(e.target.value)} placeholder="Note for the buyer (optional)" data-testid={`admin-intl-esim-note-${o.id}`} />
+      <button type="button" className="civr-btn civr-btn-primary civr-btn-sm" disabled={busy || !file || !phoneOk} onClick={go} data-testid={`admin-intl-esim-deliver-${o.id}`}>{busy ? 'Sending…' : 'Send QR & mark delivered'}</button>
     </div>
   );
 }
@@ -32,7 +35,7 @@ export default function IntlEsimAdmin() {
   const [tick, setTick] = useState(0);
   return (
     <div className="space-y-4" data-testid="admin-intl-esim">
-      <p className="text-sm text-[#a1a1aa]">UK and Netherlands eSIM orders ($100 one-time) from CloudIVR web and the bots. Upload the QR code image: the buyer gets it right away (web: on their eSIM page and inbox · bot: in their chat) and the order is marked delivered. You can also deliver from Telegram with the 📷 Send QR button on the order alert.</p>
+      <p className="text-sm text-[#a1a1aa]">UK and Netherlands eSIM orders ($100 one-time) from CloudIVR web and the bots. Enter the eSIM phone number and upload the QR code image: the buyer gets both right away (web buyers also by email) (web: on their eSIM page and inbox · bot: in their chat) and the order is marked delivered. You can also deliver from Telegram with the 📷 Send QR button on the order alert (photo with the number as caption).</p>
       <div className="flex flex-wrap gap-1.5">
         {TABS.map(([v, l]) => <button key={v} type="button" onClick={() => setStatus(v)} className={`civr-pill cursor-pointer !normal-case !tracking-normal ${status === v ? 'civr-pill-on' : ''}`} data-testid={`admin-intl-esim-tab-${v}`}>{l}</button>)}
       </div>
@@ -49,6 +52,7 @@ export default function IntlEsimAdmin() {
                 </div>
                 <div className="font-mono">{fmt(o.price)}</div>
               </div>
+              {o.phoneNumber && <div className="text-xs">Number: <span className="font-mono">{o.phoneNumber}</span></div>}
               {o.note && <div className="text-xs">Note: {o.note}</div>}
               {status === 'pending' && <SendQr o={o} done={() => setTick(t => t + 1)} />}
             </div>

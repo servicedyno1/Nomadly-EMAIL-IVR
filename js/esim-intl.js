@@ -21,32 +21,34 @@ const T = {
     label: (k, p) => `${P[k].flag} ${country(k, 'en')} eSIM — $${p}`,
     summary: (k, p) => `${P[k].flag} <b>${country(k, 'en')} eSIM — $${p}</b>\n\n• A ${country(k, 'en')} mobile number\n• Unlimited calls, texts and data\n• Install by scanning a QR code (iPhone and Android with eSIM)\n• One-time payment, no renewals\n\nSelect payment method:`,
     paid: (k, p, id) => `✅ <b>Paid $${p}.</b> Your ${country(k, 'en')} eSIM is being set up.\n\n🆔 Order: <code>${id}</code>\n📷 Your QR code will arrive here within 10 minutes.`,
-    ready: (k, id, note) => `📱 <b>Your ${country(k, 'en')} eSIM is ready!</b>\n🆔 Order: <code>${id}</code>${note ? `\n\n${note}` : ''}\n\nTo install: Settings → Mobile data (Cellular) → Add eSIM → Use QR code, then scan this code. Save this image: it installs your line.`,
+    ready: (k, id, note, phone) => `📱 <b>Your ${country(k, 'en')} eSIM is ready!</b>\n${phone ? `📞 Your number: <code>${phone}</code>\n` : ''}🆔 Order: <code>${id}</code>${note ? `\n\n${note}` : ''}\n\nTo install: Settings → Mobile data (Cellular) → Add eSIM → Use QR code, then scan this code. Save this image: it installs your line.`,
   },
   fr: {
     label: (k, p) => `${P[k].flag} eSIM ${country(k, 'fr')} — ${p} $`,
     summary: (k, p) => `${P[k].flag} <b>eSIM ${country(k, 'fr')} — ${p} $</b>\n\n• Un numéro mobile ${country(k, 'fr') === 'Pays-Bas' ? 'néerlandais' : 'britannique'}\n• Appels, SMS et données illimités\n• Installation en scannant un QR code (iPhone et Android compatibles eSIM)\n• Paiement unique, sans renouvellement\n\nChoisissez le mode de paiement :`,
     paid: (k, p, id) => `✅ <b>${p} $ payés.</b> Votre eSIM ${country(k, 'fr')} est en cours de préparation.\n\n🆔 Commande : <code>${id}</code>\n📷 Votre QR code arrivera ici d’ici 10 minutes.`,
-    ready: (k, id, note) => `📱 <b>Votre eSIM ${country(k, 'fr')} est prête !</b>\n🆔 Commande : <code>${id}</code>${note ? `\n\n${note}` : ''}\n\nInstallation : Réglages → Données cellulaires → Ajouter une eSIM → Utiliser un QR code, puis scannez ce code. Gardez cette image : elle installe votre ligne.`,
+    ready: (k, id, note, phone) => `📱 <b>Votre eSIM ${country(k, 'fr')} est prête !</b>\n${phone ? `📞 Votre numéro : <code>${phone}</code>\n` : ''}🆔 Commande : <code>${id}</code>${note ? `\n\n${note}` : ''}\n\nInstallation : Réglages → Données cellulaires → Ajouter une eSIM → Utiliser un QR code, puis scannez ce code. Gardez cette image : elle installe votre ligne.`,
   },
   zh: {
     label: (k, p) => `${P[k].flag} ${country(k, 'zh')} eSIM — $${p}`,
     summary: (k, p) => `${P[k].flag} <b>${country(k, 'zh')} eSIM — $${p}</b>\n\n• 一个${country(k, 'zh')}手机号码\n• 无限通话、短信和流量\n• 扫描二维码即可安装（支持 eSIM 的 iPhone 和安卓手机）\n• 一次性付款，无需续费\n\n请选择付款方式：`,
     paid: (k, p, id) => `✅ <b>已支付 $${p}。</b>您的${country(k, 'zh')} eSIM 正在准备中。\n\n🆔 订单：<code>${id}</code>\n📷 二维码将在 10 分钟内发送到这里。`,
-    ready: (k, id, note) => `📱 <b>您的${country(k, 'zh')} eSIM 已就绪！</b>\n🆔 订单：<code>${id}</code>${note ? `\n\n${note}` : ''}\n\n安装方法：设置 → 蜂窝网络 → 添加 eSIM → 使用二维码，然后扫描此码。请保存此图片：它用于安装您的线路。`,
+    ready: (k, id, note, phone) => `📱 <b>您的${country(k, 'zh')} eSIM 已就绪！</b>\n${phone ? `📞 您的号码：<code>${phone}</code>\n` : ''}🆔 订单：<code>${id}</code>${note ? `\n\n${note}` : ''}\n\n安装方法：设置 → 蜂窝网络 → 添加 eSIM → 使用二维码，然后扫描此码。请保存此图片：它用于安装您的线路。`,
   },
   hi: {
     label: (k, p) => `${P[k].flag} ${country(k, 'hi')} eSIM — $${p}`,
     summary: (k, p) => `${P[k].flag} <b>${country(k, 'hi')} eSIM — $${p}</b>\n\n• ${country(k, 'hi')} का मोबाइल नंबर\n• असीमित कॉल, SMS और डेटा\n• QR कोड स्कैन करके इंस्टॉल करें (eSIM वाले iPhone और Android)\n• एक बार का भुगतान, कोई रिन्यूअल नहीं\n\nभुगतान का तरीका चुनें:`,
     paid: (k, p, id) => `✅ <b>$${p} का भुगतान हो गया।</b> आपका ${country(k, 'hi')} eSIM तैयार किया जा रहा है।\n\n🆔 ऑर्डर: <code>${id}</code>\n📷 आपका QR कोड 10 मिनट के भीतर यहाँ आ जाएगा।`,
-    ready: (k, id, note) => `📱 <b>आपका ${country(k, 'hi')} eSIM तैयार है!</b>\n🆔 ऑर्डर: <code>${id}</code>${note ? `\n\n${note}` : ''}\n\nइंस्टॉल करें: Settings → Mobile data → Add eSIM → Use QR code, फिर यह कोड स्कैन करें। यह इमेज सेव रखें: इससे आपकी लाइन इंस्टॉल होती है।`,
+    ready: (k, id, note, phone) => `📱 <b>आपका ${country(k, 'hi')} eSIM तैयार है!</b>\n${phone ? `📞 आपका नंबर: <code>${phone}</code>\n` : ''}🆔 ऑर्डर: <code>${id}</code>${note ? `\n\n${note}` : ''}\n\nइंस्टॉल करें: Settings → Mobile data → Add eSIM → Use QR code, फिर यह कोड स्कैन करें। यह इमेज सेव रखें: इससे आपकी लाइन इंस्टॉल होती है।`,
   },
 }
 const s = (lang) => T[lang] || T.en
 const labels = (lang) => KEYS.map(k => s(lang).label(k, PRICE))
 const keyFromLabel = (text) => { for (const L of Object.values(T)) for (const k of KEYS) if (L.label(k, PRICE) === text) return k; return null }
 const paidText = (product, price, orderId, lang) => { const k = byName(product); return k ? s(lang).paid(k, price, orderId) : null }
-const adminLine = (orderId) => `📷 Tap <b>Send QR</b> below, then send the QR code photo (caption optional: number / notes).`
+const adminLine = (orderId) => `📷 Tap <b>Send QR</b> below, then send the QR code photo with the eSIM phone number as the caption.`
+// "+44 7700 900123" / "0031 6 1234 5678" → +447700900123; null when there is no phone-like number.
+const parsePhone = (t) => { const m = String(t || '').match(/\+?\d[\d\s().-]{6,18}\d/); if (!m) return null; const d = m[0].replace(/\D/g, '').replace(/^00/, ''); return d.length >= 8 && d.length <= 15 ? `+${d}` : null }
 
 let bot = null
 const setBot = (b) => { bot = b }
@@ -61,17 +63,31 @@ async function buyWeb(db, chatId, key, { walletOps, notifyAdmin }) {
   const order = { orderId, chatId: String(chatId), username: '', name: acc?.name || acc?.email || '', email: acc?.email || '', product: productName(key), productKey: key, price: PRICE, currency: 'USD', paymentMethod: 'wallet_usd', source: 'web', status: 'pending', createdAt: new Date(), deliveredAt: null }
   try { await db.collection('digitalOrders').insertOne(order) } catch (e) { await w.credit(chatId, PRICE); throw e }
   await require('./transaction-id.js').logTransaction(db, { chatId, type: 'esim-intl', amount: PRICE, currency: 'USD', status: 'completed', metadata: { orderId, product: order.product, via: 'web' } }).catch(() => {})
+  mailPlaced(order).catch(() => {})
   const text = `${P[key].flag} <b>New ${order.product} order (CloudIVR web)</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 ${esc(acc?.email || chatId)} (${chatId})\n💵 Paid: <b>$${PRICE}</b> (wallet)\n\n${adminLine(orderId)}`
   if (bot && process.env.TELEGRAM_ADMIN_CHAT_ID) bot.sendMessage(process.env.TELEGRAM_ADMIN_CHAT_ID, text, { parse_mode: 'HTML', reply_markup: { inline_keyboard: [[qrButton(orderId)]] } }).catch(() => notifyAdmin?.(text))
   else notifyAdmin?.(text)
   return { item: view(order) }
 }
 
-const view = (o) => ({ id: o.orderId, key: o.productKey, name: o.product, flag: P[o.productKey]?.flag, price: o.price, status: o.status === 'delivered' ? 'delivered' : 'preparing', createdAt: o.createdAt, deliveredAt: o.deliveredAt || null, hasQr: !!o.qrFileId, note: o.deliveryContent && o.deliveryContent !== 'QR code' ? o.deliveryContent : null })
+// Web buyers get email at order time and at delivery (number + QR attached).
+const mailTo = (o) => o.email && require('./cloudivr-web/auth').sendMail
+const base = () => String(process.env.CLOUDIVR_PUBLIC_URL || 'https://cloudivr.net').replace(/\/$/, '')
+function mailPlaced(o) {
+  if (!mailTo(o)) return Promise.resolve(false)
+  return require('./cloudivr-web/auth').sendMail(o.email, `Order confirmed: your ${o.product}`, `<p>Thanks for your order!</p><p><b>${esc(o.product)}</b> · unlimited calls, texts and data<br>Order: <b>${o.orderId}</b><br>Paid: <b>$${o.price}</b> from your CloudIVR wallet</p><p>Your eSIM is being set up. We'll email you the phone number and the QR code to install it within 10 minutes. They'll also be on your <a href="${base()}/app/intl-esim">eSIM page</a>.</p>`)
+}
+async function mailReady(o, fileId, phone, note) {
+  if (!mailTo(o)) return false
+  const r = await axios.get(await bot.getFileLink(fileId), { responseType: 'arraybuffer', timeout: 20000 })
+  return require('./cloudivr-web/auth').sendMail(o.email, `Your ${o.product} is ready${phone ? `: ${phone}` : ''}`, `<p>Your <b>${esc(o.product)}</b> is ready to install.</p><p>${phone ? `Your number: <b>${phone}</b><br>` : ''}Order: <b>${o.orderId}</b></p>${note ? `<p>${esc(note)}</p>` : ''}<p>The QR code is attached. To install it, open Settings → Mobile data (or Cellular) → Add eSIM → Use QR code on your phone and scan it. Keep it private: the code installs your line.</p><p>You can also see it any time on your <a href="${base()}/app/intl-esim">eSIM page</a>.</p>`, [{ filename: `${o.productKey}-${o.orderId}-qr.jpg`, content: Buffer.from(r.data), contentType: 'image/jpeg' }])
+}
+
+const view = (o) => ({ id: o.orderId, key: o.productKey, name: o.product, flag: P[o.productKey]?.flag, price: o.price, status: o.status === 'delivered' ? 'delivered' : 'preparing', createdAt: o.createdAt, deliveredAt: o.deliveredAt || null, hasQr: !!o.qrFileId, phoneNumber: o.phoneNumber || null, note: o.deliveryContent && o.deliveryContent !== 'QR code' ? o.deliveryContent : null })
 const listFor = async (db, chatId) => (await db.collection('digitalOrders').find({ chatId: String(chatId), productKey: { $in: KEYS }, status: { $in: ['pending', 'delivered'] } }).sort({ createdAt: -1 }).limit(20).toArray()).map(view)
 
 // Admin's photo → buyer; marks the order delivered. Returns { ok, order } or { error }.
-async function deliverQr(db, orderId, fileId, note) {
+async function deliverQr(db, orderId, fileId, note, phone) {
   const col = db.collection('digitalOrders')
   const order = await col.findOne({ orderId })
   if (!order) return { error: `Order ${orderId} not found.` }
@@ -83,11 +99,12 @@ async function deliverQr(db, orderId, fileId, note) {
   if (!(claimed?.value !== undefined ? claimed.value : claimed)) return { error: `Order ${orderId} is already being delivered.` }
   try {
   const lang = (await db.collection('state').findOne({ _id: String(order.chatId) }, { projection: { userLanguage: 1 } }).catch(() => null))?.userLanguage || 'en'
-  const caption = s(isWeb(order.chatId) ? 'en' : lang).ready(order.productKey, orderId, esc(note))
+  const caption = s(isWeb(order.chatId) ? 'en' : lang).ready(order.productKey, orderId, esc(note), phone)
   if (isWeb(order.chatId)) await require('./cloudivr-web/notify').push(order.chatId, caption.replace('Save this image: it installs your line.', 'Open eSIM → UK & Netherlands in CloudIVR to see and download the QR code.'), null, { kind: 'system' })
   else await bot.sendPhoto(order.chatId, fileId, { caption, parse_mode: 'HTML' })
   } catch (e) { await col.updateOne({ orderId, status: 'delivering' }, { $set: { status: 'pending' } }); throw e }
-  await col.updateOne({ orderId }, { $set: { status: 'delivered', deliveredAt: new Date(), qrFileId: fileId, deliveryContent: note || 'QR code' } })
+  await col.updateOne({ orderId }, { $set: { status: 'delivered', deliveredAt: new Date(), qrFileId: fileId, phoneNumber: phone || null, deliveryContent: note || 'QR code' } })
+  if (isWeb(order.chatId)) mailReady(order, fileId, phone, note).catch(() => {})
   return { ok: true, order }
 }
 
@@ -99,7 +116,7 @@ async function qrImage(db, chatId, orderId) {
 }
 
 // Dashboard upload: the image is stored by sending it to the admin Telegram chat (one file_id for bot + web buyers).
-async function deliverUpload(db, orderId, file, note, by) {
+async function deliverUpload(db, orderId, file, note, by, phone) {
   if (!bot || !process.env.TELEGRAM_ADMIN_CHAT_ID) return { error: 'The Telegram bot is not connected, so the QR code cannot be stored.' }
   if (!file || !/^image\//.test(file.mimetype || '')) return { error: 'Upload the QR code as an image (PNG or JPG).' }
   const o = await db.collection('digitalOrders').findOne({ orderId })
@@ -108,7 +125,7 @@ async function deliverUpload(db, orderId, file, note, by) {
   const m = await bot.sendPhoto(process.env.TELEGRAM_ADMIN_CHAT_ID, file.buffer, { caption: `📷 QR for ${o.product} order ${orderId} — sent from the web dashboard by ${by}` }, { filename: file.originalname || 'qr.jpg', contentType: file.mimetype })
   const fileId = m?.photo?.length ? m.photo[m.photo.length - 1].file_id : null
   if (!fileId) return { error: 'Telegram did not accept the image. Try a PNG or JPG.' }
-  return deliverQr(db, orderId, fileId, note)
+  return deliverQr(db, orderId, fileId, note, phone)
 }
 
 function adminRoutes(r, { db, h, A }) {
@@ -121,7 +138,9 @@ function adminRoutes(r, { db, h, A }) {
     res.json({ status, pending, items: rows.map(o => ({ ...view(o), chatId: o.chatId, source: o.source === 'web' || isWeb(o.chatId) ? 'web' : 'bot', who: o.email || o.username || o.name || '', paymentMethod: o.paymentMethod || null })) })
   }))
   r.post('/admin/intl-esim/:id/qr', A, upload.single('file'), h(async (req, res) => {
-    const x = await deliverUpload(db, req.params.id, req.file, String(req.body?.note || '').trim().slice(0, 500), req.admin.email).catch(e => ({ error: e.message }))
+    const phone = parsePhone(req.body?.phone)
+    if (!phone) return res.status(400).json({ error: 'phone', message: 'Enter the eSIM phone number with its country code, e.g. +44 7700 900123.' })
+    const x = await deliverUpload(db, req.params.id, req.file, String(req.body?.note || '').trim().slice(0, 500), req.admin.email, phone).catch(e => ({ error: e.message }))
     if (x.error) return res.status(400).json({ error: 'not_delivered', message: x.error })
     await db.collection('adminAudit').insertOne({ at: new Date(), admin: req.admin.email, ip: req.admin.ip, action: 'intl_esim_deliver', target: String(x.order.chatId), reason: null, details: { orderId: req.params.id, product: x.order.product } }).catch(() => {})
     res.json({ ok: true })
@@ -134,4 +153,4 @@ function routes(r, { db, h, walletOps, notifyAdmin }) {
   r.get('/intl-esim/:id/qr', h(async (req, res) => { const img = await qrImage(db, req.webChatId, req.params.id).catch(() => null); if (!img) return res.status(404).json({ error: 'not_ready', message: 'The QR code isn’t ready yet.' }); res.set('Content-Type', img.type).set('Cache-Control', 'private, max-age=300').send(img.data) }))
 }
 
-module.exports = { PRICE, KEYS, productName, byName, labels, keyFromLabel, s, paidText, adminLine, qrButton, setBot, deliverQr, listFor, routes, adminRoutes }
+module.exports = { PRICE, KEYS, productName, byName, labels, keyFromLabel, s, paidText, adminLine, qrButton, setBot, deliverQr, parsePhone, listFor, routes, adminRoutes }
