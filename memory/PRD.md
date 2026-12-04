@@ -1124,3 +1124,4 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Tests: js/tests/bot_esim_intl_uk_nl.js (16/16, needs mock TG :5099 + TELEGRAM_API_BASE_URL temporarily). Testing agent iteration_338 (web) passed; fixed delivery race, debit rollback, QR content-type.
 - Open (from iter 338, not fixed): Download QR link hidden on preview only (index.html hides a[href*=emergent]); light-theme QR frame border; footer "See USA eSIM" not a link; admin count says "qr" lower-case.
 - Note: posters say "instant QR code" (owner's wording) while UK/NL QR is sent by admin within 10 minutes.
+- 2026-12-04 (d7d3d6be): Business Email picture-book poster (book-bizmail, `only: '@Hostbay'`, link t.me/Nomadlybot?start=open_bizmail — new hub). postNow(chat, slot, { book: id }) posts a chosen poster. Posted now: @CloudIVRNet #99–101 (USA, UK, NL eSIM), @Hostbay #1680–1683 (USA, UK, NL eSIM + Business Email).
