@@ -1,0 +1,90 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;1,600&display=swap');
+
+.esp {
+  --esp-bg: #080c18;
+  --esp-card: #0f1629;
+  --esp-border: #1e2b4d;
+  --esp-blue: #5d7bf8;
+  --esp-blue-lt: #8ba1ff;
+  --esp-gold: #fbbf24;
+  --esp-sage: #2dd4bf;
+  --esp-text: #f8fafc;
+  --esp-body: #94a3b8;
+  --esp-muted: #64748b;
+  background: var(--esp-bg);
+  color: var(--esp-text);
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  min-height: 100vh;
+  overflow-x: hidden;
+  position: relative;
+}
+.esp ::selection { background: rgba(93, 123, 248, 0.45); color: #fff; }
+.esp-serif { font-family: 'Playfair Display', serif; font-style: italic; font-weight: 600; }
+
+/* paper grain over the whole page */
+.esp::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  opacity: 0.06;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* soft watercolor pools */
+.esp-bloom {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(90px);
+  pointer-events: none;
+  opacity: 0.16;
+}
+
+/* card with hand-tinted edge */
+.esp-card {
+  background: rgba(15, 22, 41, 0.82);
+  border: 1px solid var(--esp-border);
+  border-radius: 1.25rem;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(14px);
+  transition: border-color 0.25s ease, transform 0.25s ease, box-shadow 0.25s ease;
+}
+.esp-card:hover { border-color: rgba(93, 123, 248, 0.55); transform: translateY(-4px); box-shadow: 0 14px 40px rgba(93, 123, 248, 0.14); }
+
+/* painted frame for artwork */
+.esp-frame {
+  position: relative;
+  border-radius: 1.5rem;
+  overflow: hidden;
+  border: 1px solid rgba(139, 161, 255, 0.25);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5), 0 0 0 8px rgba(15, 22, 41, 0.7);
+}
+.esp-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+/* brush underline for accent words */
+.esp-brush {
+  background-image: linear-gradient(100deg, rgba(93, 123, 248, 0) 2%, rgba(93, 123, 248, 0.55) 8%, rgba(139, 161, 255, 0.4) 90%, rgba(93, 123, 248, 0) 98%);
+  background-repeat: no-repeat;
+  background-size: 100% 0.32em;
+  background-position: 0 88%;
+  padding: 0 0.08em;
+}
+
+.esp-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  padding: 0.85rem 1.5rem; border-radius: 9999px; font-weight: 700; font-size: 0.95rem;
+  transition: background-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.esp-btn:active { transform: scale(0.97); }
+.esp-btn-primary { background: var(--esp-blue); color: #fff; box-shadow: 0 6px 24px rgba(93, 123, 248, 0.35); }
+.esp-btn-primary:hover { background: #6d8aff; box-shadow: 0 8px 30px rgba(93, 123, 248, 0.5); }
+.esp-btn-ghost { border: 1px solid var(--esp-border); color: var(--esp-text); background: rgba(15, 22, 41, 0.6); }
+.esp-btn-ghost:hover { border-color: rgba(93, 123, 248, 0.6); background: #16203c; }
+
+@keyframes esp-rise { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: none; } }
+.esp-rise { opacity: 0; animation: esp-rise 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) forwards; }
+@keyframes esp-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+.esp-float { animation: esp-float 7s ease-in-out infinite; }
+
+.esp-label { font-size: 11px; font-weight: 800; letter-spacing: 0.22em; text-transform: uppercase; color: var(--esp-blue-lt); }

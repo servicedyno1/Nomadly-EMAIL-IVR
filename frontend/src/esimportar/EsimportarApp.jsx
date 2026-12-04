@@ -1,0 +1,48 @@
+import React, { useEffect, useState } from 'react';
+import { Mail } from 'lucide-react';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../components/ui/dialog';
+import './esimportar.css';
+import { BRAND } from './content';
+import { Header } from './sections/Header';
+import { Hero } from './sections/Hero';
+import { Plans } from './sections/Plans';
+import { Steps, Why } from './sections/Steps';
+import { Faq, Cta, Footer } from './sections/Faq';
+
+// Online checkout arrives in phase 2; until then a plan pick leads to contact.
+const PlanDialog = ({ plan, onClose }) => (
+  <Dialog open={!!plan} onOpenChange={(o) => !o && onClose()}>
+    <DialogContent style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }} className="border-[#1e2b4d] bg-[#0f1629] text-white sm:max-w-md" data-testid="esp-plan-dialog">
+      {plan && (
+        <>
+          <DialogHeader>
+            <DialogTitle className="text-2xl font-extrabold" data-testid="esp-plan-dialog-title">{plan.name}</DialogTitle>
+            <DialogDescription className="text-[#94a3b8]">${plan.price} / {plan.per}</DialogDescription>
+          </DialogHeader>
+          <p className="text-sm leading-relaxed text-[#cbd5e1]">Online checkout is opening soon. Send us a note and we'll set this plan up for you.</p>
+          <a href={`mailto:${BRAND.email}?subject=${encodeURIComponent(`${plan.name} eSIM plan`)}`} className="esp-btn esp-btn-primary w-full" data-testid="esp-plan-dialog-email"><Mail size={17} /> Email us about {plan.name}</a>
+        </>
+      )}
+    </DialogContent>
+  </Dialog>
+);
+
+export default function EsimportarApp() {
+  const [plan, setPlan] = useState(null);
+  useEffect(() => { document.title = `${BRAND.name} — Your mobile plan, as an eSIM`; }, []);
+  return (
+    <div className="esp" data-testid="esimportar-site">
+      <Header />
+      <main>
+        <Hero />
+        <Plans onSelect={setPlan} />
+        <Steps />
+        <Why />
+        <Faq />
+        <Cta />
+      </main>
+      <Footer />
+      <PlanDialog plan={plan} onClose={() => setPlan(null)} />
+    </div>
+  );
+}
