@@ -30,6 +30,7 @@ const dns = require('dns').promises
 const { log: clog } = require('console')
 
 const sbService = require('./safe-browsing-service')
+const realView = require('./real-view-check')
 const webhooks = require('./reseller-webhooks')
 const { distinctValues } = require('./db')
 
@@ -294,6 +295,13 @@ async function runSweep(db, { enforce = false, sb = sbService, emit = webhooks.e
 
   let checked = 0, flagged = 0
   const flaggedList = []
+  // Real-view: open a few domains in a real browser each sweep and check the pages/links a
+  // visitor actually reaches (not just the homepage). Capped — a browser render is heavy.
+  const realViewOn = realView && process.env.SB_REALVIEW !== '0' && (!process.env.BROWSER_WS_ENDPOINT ? true : true)
+  const rvCap = Math.max(0, Number(process.env.SB_REALVIEW_CAP) || 4)
+  const rvMs = (Number(process.env.SB_REALVIEW_HOURS) || 24) * 3600000
+  let rvDone = 0
+  const rvDue = (d) => { const r = existingMap.get(d); return !r || !r.realViewAt || (Date.now() - new Date(r.realViewAt).getTime()) > rvMs }
   for (const item of items) {
     checked++
     let res
@@ -303,10 +311,29 @@ async function runSweep(db, { enforce = false, sb = sbService, emit = webhooks.e
       flaggedList.push(item.domain)
       await handleFlagged(db, item, { enforce, threats: res.threats, emit, actions, log })
     } else if (res && res.safe === true) {
-      // Clean: record lastCheckedAt (drives the recheck rotation above). Never touch a
-      // flagged record — reactivation after a flag is a deliberate action, not automatic.
+      // Clean on the homepage list check. Before trusting it, open the site in a real
+      // browser and check the real pages/links too — this is where cloaked flags hide.
+      let rvFlagged = false
+      if (realViewOn && rvDone < rvCap && rvDue(item.domain)) {
+        rvDone++
+        const rv = await realView.checkDomain(item.domain).catch(e => ({ error: e.message }))
+        await db.collection(COLLECTION).updateOne(
+          { _id: item.domain },
+          { $set: { realViewAt: new Date(), realView: rv.error ? { error: rv.error } : { finalHost: rv.finalHost, probeCloaked: rv.probeCloaked, offDomainFormHosts: rv.offDomainFormHosts, checkedUrlCount: rv.checkedUrlCount, flagged: rv.flagged, threats: rv.threats } } },
+          { upsert: true }
+        ).catch(() => {})
+        if (rv && rv.flagged) {
+          rvFlagged = true
+          flagged++
+          flaggedList.push(item.domain + '(real-view)')
+          log(`[SafeBrowsingMonitor] REAL-VIEW flag ${item.domain}: ${rv.threats.map(t => `${t.type}@${t.url}`).join(', ')}`)
+          try { require('./admin-mail').adminMail(`🚨 Real-view flag: ${item.domain}`, `<p>A real browser reached a page/link Google flags, though the homepage check was clear.</p><p><b>${item.domain}</b> (${item.product})<br>Final page: ${rv.finalUrl}<br>Threats: ${rv.threats.map(t => `${t.type} → ${t.url}`).join('<br>')}</p><p>This is the blind spot that let partytimeinvite.com through. Review the site and, if it is legitimate, submit a Google review request for the domain.</p>`) } catch (_) {}
+          await handleFlagged(db, item, { enforce, threats: rv.threats, emit, actions, log })
+        }
+      }
+      // Record lastCheckedAt (recheck rotation). Never touch an already-flagged record.
       const ex = existingMap.get(item.domain)
-      if (!ex || ex.flagged !== true) {
+      if (!rvFlagged && (!ex || ex.flagged !== true)) {
         await db.collection(COLLECTION).updateOne(
           { _id: item.domain },
           { $set: { domain: item.domain, product: item.product, resourceId: item.resourceId, chatId: item.chatId, flagged: false, status: 'clear', lastCheckedAt: new Date() } },
@@ -464,6 +491,24 @@ function start({ getDb, log = clog } = {}) {
   return t
 }
 
+// On-demand real-view check (support: run when a customer reports a red warning).
+// Renders the domain in a real browser, checks the real pages/links, records + returns the verdict.
+async function realViewCheck(db, domain, { escalate = false, enforce = false } = {}) {
+  const rv = await realView.checkDomain(domain)
+  if (db && !rv.error) {
+    await db.collection(COLLECTION).updateOne(
+      { _id: rv.domain },
+      { $set: { realViewAt: new Date(), realView: { finalHost: rv.finalHost, probeCloaked: rv.probeCloaked, offDomainFormHosts: rv.offDomainFormHosts, checkedUrlCount: rv.checkedUrlCount, flagged: rv.flagged, threats: rv.threats } } },
+      { upsert: true }
+    ).catch(() => {})
+    if (escalate && rv.flagged) {
+      const existing = await db.collection(COLLECTION).findOne({ _id: rv.domain }).catch(() => null)
+      if (existing) await handleFlagged(db, { domain: rv.domain, product: existing.product, resourceId: existing.resourceId, chatId: existing.chatId }, { enforce, threats: rv.threats }).catch(() => {})
+    }
+  }
+  return rv
+}
+
 module.exports = {
   COLLECTION,
   ensureIndexes,
@@ -471,6 +516,7 @@ module.exports = {
   enumerateLinkedDomains,
   handleFlagged,
   runSweep,
+  realViewCheck,
   getFlag,
   listFlags,
   domainResolvesTo,
