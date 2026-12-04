@@ -14,11 +14,15 @@ const DESC = 'Everyday mobile plans with talk, text and data, plus travel eSIM d
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 function brandIndex(html, apex) {
   const meta = `<meta name="description" content="${esc(DESC)}" />
+<link rel="icon" type="image/svg+xml" href="/esimportar/favicon.svg" /><link rel="icon" type="image/x-icon" href="/esimportar/favicon.ico" />
+<link rel="apple-touch-icon" href="/esimportar/apple-touch-icon.png" /><link rel="manifest" href="/esimportar/site.webmanifest" />
 <meta property="og:title" content="${esc(TITLE)}" /><meta property="og:description" content="${esc(DESC)}" />
+<meta property="og:image" content="https://${apex}/esimportar/icon-512.png" />
 <meta property="og:type" content="website" /><meta property="og:url" content="https://${apex}/" />
 <meta name="twitter:card" content="summary" /><link rel="canonical" href="https://${apex}/" />`
   return html
     .replace(/<title>[^<]*<\/title>/, `<title>${esc(TITLE)}</title>`)
+    .replace(/<meta name="theme-color"[^>]*>/, '<meta name="theme-color" content="#080c18" />')
     .replace(/<meta name="description"[^>]*>/, meta)
 }
 
