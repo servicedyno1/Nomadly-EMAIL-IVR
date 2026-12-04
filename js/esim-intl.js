@@ -19,24 +19,32 @@ const isWeb = (id) => require('./cloudivr-web/notify').isWebChatId(id)
 const T = {
   en: {
     label: (k, p) => `${P[k].flag} ${country(k, 'en')} eSIM — $${p}`,
+    usa: (p) => `🇺🇸 USA eSIM — $${p}/month`,
+    pick: '📱 <b>eSIM</b>\n\nA mobile number on your own phone with unlimited calls, texts and data. Install it by scanning a QR code.\n\nPick a country:',
     summary: (k, p) => `${P[k].flag} <b>${country(k, 'en')} eSIM — $${p}</b>\n\n• A ${country(k, 'en')} mobile number\n• Unlimited calls, texts and data\n• Install by scanning a QR code (iPhone and Android with eSIM)\n• One-time payment, no renewals\n\nSelect payment method:`,
     paid: (k, p, id) => `✅ <b>Paid $${p}.</b> Your ${country(k, 'en')} eSIM is being set up.\n\n🆔 Order: <code>${id}</code>\n📷 Your QR code will arrive here within 10 minutes.`,
     ready: (k, id, note, phone) => `📱 <b>Your ${country(k, 'en')} eSIM is ready!</b>\n${phone ? `📞 Your number: <code>${phone}</code>\n` : ''}🆔 Order: <code>${id}</code>${note ? `\n\n${note}` : ''}\n\nTo install: Settings → Mobile data (Cellular) → Add eSIM → Use QR code, then scan this code. Save this image: it installs your line.`,
   },
   fr: {
     label: (k, p) => `${P[k].flag} eSIM ${country(k, 'fr')} — ${p} $`,
+    usa: (p) => `🇺🇸 eSIM USA — ${p} $/mois`,
+    pick: '📱 <b>eSIM</b>\n\nUn numéro mobile sur votre propre téléphone, avec appels, SMS et données illimités. Installation en scannant un QR code.\n\nChoisissez un pays :',
     summary: (k, p) => `${P[k].flag} <b>eSIM ${country(k, 'fr')} — ${p} $</b>\n\n• Un numéro mobile ${country(k, 'fr') === 'Pays-Bas' ? 'néerlandais' : 'britannique'}\n• Appels, SMS et données illimités\n• Installation en scannant un QR code (iPhone et Android compatibles eSIM)\n• Paiement unique, sans renouvellement\n\nChoisissez le mode de paiement :`,
     paid: (k, p, id) => `✅ <b>${p} $ payés.</b> Votre eSIM ${country(k, 'fr')} est en cours de préparation.\n\n🆔 Commande : <code>${id}</code>\n📷 Votre QR code arrivera ici d’ici 10 minutes.`,
     ready: (k, id, note, phone) => `📱 <b>Votre eSIM ${country(k, 'fr')} est prête !</b>\n${phone ? `📞 Votre numéro : <code>${phone}</code>\n` : ''}🆔 Commande : <code>${id}</code>${note ? `\n\n${note}` : ''}\n\nInstallation : Réglages → Données cellulaires → Ajouter une eSIM → Utiliser un QR code, puis scannez ce code. Gardez cette image : elle installe votre ligne.`,
   },
   zh: {
     label: (k, p) => `${P[k].flag} ${country(k, 'zh')} eSIM — $${p}`,
+    usa: (p) => `🇺🇸 美国 eSIM — $${p}/月`,
+    pick: '📱 <b>eSIM</b>\n\n在您自己的手机上使用的手机号码，无限通话、短信和流量。扫描二维码即可安装。\n\n请选择国家：',
     summary: (k, p) => `${P[k].flag} <b>${country(k, 'zh')} eSIM — $${p}</b>\n\n• 一个${country(k, 'zh')}手机号码\n• 无限通话、短信和流量\n• 扫描二维码即可安装（支持 eSIM 的 iPhone 和安卓手机）\n• 一次性付款，无需续费\n\n请选择付款方式：`,
     paid: (k, p, id) => `✅ <b>已支付 $${p}。</b>您的${country(k, 'zh')} eSIM 正在准备中。\n\n🆔 订单：<code>${id}</code>\n📷 二维码将在 10 分钟内发送到这里。`,
     ready: (k, id, note, phone) => `📱 <b>您的${country(k, 'zh')} eSIM 已就绪！</b>\n${phone ? `📞 您的号码：<code>${phone}</code>\n` : ''}🆔 订单：<code>${id}</code>${note ? `\n\n${note}` : ''}\n\n安装方法：设置 → 蜂窝网络 → 添加 eSIM → 使用二维码，然后扫描此码。请保存此图片：它用于安装您的线路。`,
   },
   hi: {
     label: (k, p) => `${P[k].flag} ${country(k, 'hi')} eSIM — $${p}`,
+    usa: (p) => `🇺🇸 USA eSIM — $${p}/माह`,
+    pick: '📱 <b>eSIM</b>\n\nआपके अपने फ़ोन पर एक मोबाइल नंबर, असीमित कॉल, SMS और डेटा के साथ। QR कोड स्कैन करके इंस्टॉल करें।\n\nदेश चुनें:',
     summary: (k, p) => `${P[k].flag} <b>${country(k, 'hi')} eSIM — $${p}</b>\n\n• ${country(k, 'hi')} का मोबाइल नंबर\n• असीमित कॉल, SMS और डेटा\n• QR कोड स्कैन करके इंस्टॉल करें (eSIM वाले iPhone और Android)\n• एक बार का भुगतान, कोई रिन्यूअल नहीं\n\nभुगतान का तरीका चुनें:`,
     paid: (k, p, id) => `✅ <b>$${p} का भुगतान हो गया।</b> आपका ${country(k, 'hi')} eSIM तैयार किया जा रहा है।\n\n🆔 ऑर्डर: <code>${id}</code>\n📷 आपका QR कोड 10 मिनट के भीतर यहाँ आ जाएगा।`,
     ready: (k, id, note, phone) => `📱 <b>आपका ${country(k, 'hi')} eSIM तैयार है!</b>\n${phone ? `📞 आपका नंबर: <code>${phone}</code>\n` : ''}🆔 ऑर्डर: <code>${id}</code>${note ? `\n\n${note}` : ''}\n\nइंस्टॉल करें: Settings → Mobile data → Add eSIM → Use QR code, फिर यह कोड स्कैन करें। यह इमेज सेव रखें: इससे आपकी लाइन इंस्टॉल होती है।`,
@@ -44,6 +52,7 @@ const T = {
 }
 const s = (lang) => T[lang] || T.en
 const labels = (lang) => KEYS.map(k => s(lang).label(k, PRICE))
+
 const keyFromLabel = (text) => { for (const L of Object.values(T)) for (const k of KEYS) if (L.label(k, PRICE) === text) return k; return null }
 const paidText = (product, price, orderId, lang) => { const k = byName(product); return k ? s(lang).paid(k, price, orderId) : null }
 const adminLine = (orderId) => `📷 Tap <b>Send QR</b> below, then send the QR code photo with the eSIM phone number as the caption.`
