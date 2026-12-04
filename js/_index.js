@@ -141,6 +141,13 @@ earlyApp.get('/.well-known/apple-developer-merchantid-domain-association', (req,
     earlyApp.use(cloudIvrDomainGuard)
     console.log(`[Express] CloudIVR web domain active: ${process.env.CLOUDIVR_WEB_DOMAIN}`)
   }
+  const espGuard = require('./esimportar-domain-guard').createEsimportarDomainGuard({
+    buildIndex: require('path').join(__dirname, '..', 'frontend', 'build', 'index.html'),
+  })
+  if (espGuard) {
+    earlyApp.use(espGuard)
+    console.log(`[Express] ESIMPORTAR site domain active: ${process.env.ESIMPORTAR_WEB_DOMAIN}`)
+  }
 }
 
 earlyApp.use(cors())

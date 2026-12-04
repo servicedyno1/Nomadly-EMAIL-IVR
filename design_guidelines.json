@@ -1,251 +1,227 @@
 {
-  "target_page": "CloudIVR Web App - Bulk SMS (/app/frontend/src/cloudivr/pages/BulkSms.js)",
-  "app_type": "saas_app",
-  "design_system": {
-    "theme": "dark_primary_civr",
-    "css_classes": {
-      "card": "civr-card",
-      "button": "civr-btn",
-      "button_primary": "civr-btn civr-btn-primary",
-      "button_ghost": "civr-btn civr-btn-ghost",
-      "button_sm": "civr-btn-sm",
-      "input": "civr-input",
-      "pill": "civr-pill",
-      "pill_ok": "civr-pill civr-pill-ok",
-      "pill_warn": "civr-pill civr-pill-warn",
-      "pill_bad": "civr-pill civr-pill-bad",
-      "pill_on": "civr-pill civr-pill-on",
-      "label": "civr-label",
-      "rise_animation": "civr-rise",
-      "tabstrip": "civr-tabstrip"
+  "brand": {
+    "name": "ESIMPORTAR",
+    "legal_entity": "ESIMPORTAR LLC",
+    "address": "7901 4th St N, Ste 300, St. Petersburg, FL 33702",
+    "tagline": "Borderless Connectivity with Painterly Precision",
+    "essence": "A US licensed telecom reseller combining the reliability of carrier-grade eSIM networks (Voice, Text, 5G Data) with a bespoke, hand-crafted watercolor/gouache aesthetic that feels warm, human, and distinctly premium — never corporate gray, never childish crayon."
+  },
+  "aesthetic_fusion": {
+    "concept": "The Watercolor Cartographer meets Carrier-Grade Telecom",
+    "disciplines": [
+      "Traditional Gouache / Watercolor washes on archival cold-press paper",
+      "Cartographic Precision & Swiss Typography structure",
+      "Modern Web3/Fintech tactile card density with subtle rim lighting and frosted crystal layers"
+    ],
+    "mood": "Effortless global freedom, oceanic tranquility, tangible craft, trusted enterprise telecom stability."
+  },
+  "color_system": {
+    "theme_mode": "dual_with_dark_default",
+    "palette": {
+      "navy_abyss": "#080c18",
+      "navy_card": "#0f1629",
+      "navy_card_hover": "#16203c",
+      "navy_border": "#1e2b4d",
+      "periwinkle_primary": "#5d7bf8",
+      "periwinkle_light": "#8ba1ff",
+      "periwinkle_glow": "rgba(93, 123, 248, 0.28)",
+      "watercolor_sage": "#2dd4bf",
+      "watercolor_coral": "#f87171",
+      "gouache_gold": "#fbbf24",
+      "gouache_lavender": "#a78bfa",
+      "paper_wash": "rgba(255, 255, 255, 0.035)",
+      "paper_wash_light": "rgba(244, 246, 251, 0.95)",
+      "text_hero": "#f8fafc",
+      "text_body": "#94a3b8",
+      "text_muted": "#64748b",
+      "text_dark_heading": "#0f172a",
+      "text_dark_body": "#334155"
     },
     "tokens": {
-      "--c-bg": "#0a0a0a",
-      "--c-card": "#141414",
-      "--c-card-hover": "#1a1a1a",
-      "--c-border": "#262626",
-      "--c-border-hover": "#3a3a3a",
-      "--c-text": "#f3f4f6",
-      "--c-text-2": "#c4c4cc",
-      "--c-muted": "#a1a1aa",
-      "--c-accent": "#818cf8",
-      "--c-accent-strong": "#6366f1",
-      "--c-emerald": "#34d399",
-      "--c-amber": "#fbbf24",
-      "--c-rose": "#fb7185"
-    },
-    "fonts": {
-      "display": "'Barlow Condensed', sans-serif",
-      "body": "'DM Sans', sans-serif",
+      "bg_app": "bg-[#080c18] dark:bg-[#080c18]",
+      "card_bg": "bg-[#0f1629]/80 backdrop-blur-md border border-[#1e2b4d]",
+      "card_hover": "hover:border-[#5d7bf8]/60 hover:shadow-[0_8px_30px_rgba(93,123,248,0.15)]",
+      "btn_primary": "bg-gradient-to-r from-[#5d7bf8] to-[#4262ea] text-white hover:from-[#6d8aff] hover:to-[#4f6ff5] shadow-lg shadow-[#5d7bf8]/25",
+      "btn_outline": "border border-[#1e2b4d] text-[#f8fafc] hover:bg-[#16203c] hover:border-[#5d7bf8]/40",
+      "badge_popular": "bg-gradient-to-r from-[#fbbf24] to-[#f59e0b] text-[#080c18] font-bold"
+    }
+  },
+  "typography": {
+    "google_fonts_url": "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=JetBrains+Mono:wght@400;500;600&display=swap",
+    "font_families": {
+      "heading": "'Plus Jakarta Sans', sans-serif",
+      "editorial_accent": "'Playfair Display', serif",
+      "body": "'Plus Jakarta Sans', sans-serif",
       "mono": "'JetBrains Mono', monospace"
     },
-    "shared_components": [
-      "PageHeader",
-      "Spinner",
-      "ErrorNote",
-      "Empty",
-      "WalletPay",
-      "DateTimePicker",
-      "Toggle",
-      "ShortNote"
+    "scale": {
+      "h1": "text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.1]",
+      "h2": "text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight leading-snug",
+      "h3": "text-xl sm:text-2xl font-bold tracking-tight",
+      "h4": "text-lg sm:text-xl font-semibold",
+      "body_lg": "text-lg text-[#94a3b8] leading-relaxed",
+      "body": "text-base text-[#94a3b8] leading-relaxed",
+      "small": "text-xs sm:text-sm text-[#64748b]",
+      "label": "text-[11px] font-bold uppercase tracking-[0.2em]"
+    }
+  },
+  "painterly_textures_and_effects": {
+    "guidelines": "Do not use childish splatters or doodle stickers. Use soft watercolor pigments, grain texture overlays, gouache fluid gradients, and hand-tinted borders that evoke architectural travel journals and fine-art indigo printing.",
+    "techniques": [
+      {
+        "name": "Cold-Press Paper Grain Overlay",
+        "css_rule": "relative before:absolute before:inset-0 before:bg-[radial-gradient(circle_at_50%_0%,rgba(93,123,248,0.12),transparent_70%)] before:pointer-events-none"
+      },
+      {
+        "name": "Watercolor Bloom Ambient Lights",
+        "description": "Subtle blur-3xl organic pools of color (#2dd4bf, #5d7bf8, #a78bfa) fixed in the background at 12-18% opacity behind the hero and plan grids."
+      },
+      {
+        "name": "Gouache Stroke Badges",
+        "description": "Badges and taglines decorated with subtle 1px border gradient + 12px blur backdrop with smooth pill contours."
+      },
+      {
+        "name": "Paper Card Surface",
+        "description": "Cards styled with rgba(15, 22, 41, 0.85) background, 1px perimeter border tinted with subtle indigo, and 0.5px top inner highlight."
+      }
     ]
   },
-  "pricing_and_rules": {
-    "plain_sms_unit": "$0.10 / text",
-    "link_sms_unit": "Higher link tier ($0.12 - $0.14 dynamic from cfg)",
-    "min_volume": 500,
-    "max_volume": 50000,
-    "early_schedule_discount": "10% off when scheduled 24h+ in advance",
-    "replies_forwarding_fee": "$20 optional fee for incoming conversation sessions",
-    "single_sms_tier": "Initial free intro text; subsequently $1.00 each with $20 minimum wallet balance required",
-    "abuse_guard": "Single texts blocked until preceding single text is reviewed (arrived? + rating); repetitive single text usage prompts transition to bulk campaigns."
+  "image_assets": {
+    "hero_traveler_phone": {
+      "url": "https://images.unsplash.com/photo-1543754845-4cac43ebb305?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2MjJ8MHwxfHNlYXJjaHwyfHx0cmF2ZWxlciUyMHVzaW5nJTIwc21hcnRwaG9uZSUyMGFpcnBvcnR8ZW58MHx8fHwxNzk2MzkwNzAxfDA&ixlib=rb-4.1.0&q=85",
+      "description": "Traveler holding iPhone at airplane window with airplane wing, capturing international departure and seamless connection",
+      "section": "Hero Visual / Activation showcase"
+    },
+    "watercolor_fine_grain": {
+      "url": "https://images.unsplash.com/photo-1601662528567-526cd06f6582?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1OTV8MHwxfHNlYXJjaHwxfHx3YXRlcmNvbG9yJTIwcGFpbnRpbmclMjB0ZXh0dXJlJTIwcGFwZXJ8ZW58MHx8fHwxNzk2MzkwNzAxfDA&ixlib=rb-4.1.0&q=85",
+      "description": "Archival watercolor cold-press fine paper texture used as subtle tactile grain multiplier",
+      "section": "Backgrounds, card backgrounds, and invoice paper look"
+    },
+    "mountain_wanderlust": {
+      "url": "https://images.unsplash.com/photo-1615729947596-a598e5de0ab3?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2ODh8MHwxfHNlYXJjaHwzfHx3b3JsZCUyMHRyYXZlbGVyJTIwbGFuZHNjYXBlJTIwbW91bnRhaW58ZW58MHx8fHwxNzk2MzkwNzAxfDA&ixlib=rb-4.1.0&q=85",
+      "description": "Dramatic mountain peaks and alpine flora for Travel eSIM destination header",
+      "section": "Travel Data Plans banner and destination showcase"
+    }
   },
-  "page_layout": {
-    "header": {
-      "title": "Bulk SMS & Outreach",
-      "sub": "Broadcast compliant SMS across USA & Canada on our shared mobile number pool. Single testing, automated delivery verification, and campaign tracking.",
-      "actions": [
-        "Primary action: New Campaign (+ button) or Switch Tab",
-        "Live wallet balance display with quick top-up link"
+  "page_blueprints": {
+    "landing_page": {
+      "sections": [
+        {
+          "id": "header_nav",
+          "name": "Crystal Header & Global Navigation",
+          "blueprint": "Sticky top bar with backdrop-blur-xl bg-[#080c18]/85 border-b border-[#1e2b4d]/60. Left: ESIMPORTAR brand mark with indigo watercolor leaf insignia + 'ESIMPORTAR' in Plus Jakarta Sans 800 with dot badge. Center nav links: 'Everyday Plans', 'Travel eSIM', 'How it Works', 'Why ESIMPORTAR', 'FAQ'. Right: 'Customer Portal / Dialer' button and 'Cart' trigger with count badge. Fully visible on desktop, mobile slide drawer.",
+          "data_testid": "nav-main-header"
+        },
+        {
+          "id": "hero_section",
+          "name": "Hero with Voice · Text · Data · Travel Badge",
+          "blueprint": "Asymmetric hero. Left: Pill badge with soft gouache glow: 'VOICE · TEXT · HIGH-SPEED 5G · TRAVEL eSIM'. Bold H1: 'Cellular Freedom, Handcrafted for the Modern Nomad'. Subtitle explaining ESIMPORTAR LLC as a Florida-registered telecommunications reseller providing immediate eSIM profiles for US residents & global adventurers. CTAs: 'Explore Everyday Plans' and 'Browse Travel eSIMs'. Trust strip: 'Over 140,000+ Profiles Activated', '5-Minute Instant QR Delivery', 'No Contracts · Keep Your Number'. Right: Painterly framed card showcasing live phone mockup with active eSIM signal bars, US number badge, and glowing QR code.",
+          "data_testid": "hero-section"
+        },
+        {
+          "id": "plans_everyday",
+          "name": "Everyday Mobile Plans (Voice + Text + Data)",
+          "blueprint": "3 Plan Cards: Starter ($15/mo - 5GB 5G Data, Unlimited US Talk & Text, eSIM Delivery in 60s), Standard ($25/mo - MOST POPULAR badge with golden gouache ribbon, 20GB 5G Data, Unlimited Talk & Text, Hotspot included, Free US Phone Number with Companion Web Dialer), Unlimited ($40/mo - Unlimited High-Speed Data, Premium Network Priority, Worldwide SMS, Companion Web Dialer & SMS). Each card has quick 'Select Plan' button opening the checkout modal.",
+          "data_testid": "everyday-plans-section"
+        },
+        {
+          "id": "plans_travel",
+          "name": "Global Travel Data Plans (No Physical SIM Needed)",
+          "blueprint": "Tabbed travel section (Europe $9 / 7 days, USA $12 / 15 days, Asia $14 / 15 days, Global 130+ Countries $39 / 30 days). Includes disclaimer note: 'Sample pricing, confirmed at launch. Instant delivery worldwide.' Interactive country filter and currency toggle.",
+          "data_testid": "travel-plans-section"
+        },
+        {
+          "id": "how_it_works",
+          "name": "Connected in Three Steps",
+          "blueprint": "Tetris bento grid with numbered painterly tiles: Step 01 'Choose Your Plan' (Everyday US or International Travel), Step 02 'Scan the Watercolor QR' (Delivered in browser & email within 60 seconds), Step 03 'Turn On & Connect' (Automatic APN configuration, active in 90 seconds).",
+          "data_testid": "how-it-works-section"
+        },
+        {
+          "id": "why_choose_us",
+          "name": "Why Choose ESIMPORTAR",
+          "blueprint": "4 distinct feature cards: 1. 'Transparent Pricing' (Zero activation fees, zero roaming shock), 2. 'Instant QR Delivery' (Scan right from your screen or Apple/Google Wallet), 3. 'Your Number, Your Way' (Bring your current number or get a fresh US line with browser calling & SMS), 4. 'Friendly 24/7 Human Telecom Support' (Real US support engineers based in Florida).",
+          "data_testid": "why-choose-us-section"
+        },
+        {
+          "id": "faq_accordion",
+          "name": "Frequently Asked Questions",
+          "blueprint": "Shadcn Radix Accordion styled with deep navy background and smooth transitions. Covers: 'What is an eSIM and is my phone compatible?', 'How soon do I receive my QR code after checkout?', 'Can I use my number in the browser to text and call?', 'What are ESIMPORTAR LLC legal credentials?', 'How do I top up or cancel?'.",
+          "data_testid": "faq-accordion-section"
+        },
+        {
+          "id": "contact_cta",
+          "name": "Blue Contact & Support Card",
+          "blueprint": "High-impact painterly container featuring subtle indigo watercolor waves and glass finish. Heading: 'Need help picking your roaming or everyday plan?'. Includes direct inquiry form and instant email/phone link with Florida office details.",
+          "data_testid": "contact-cta-section"
+        },
+        {
+          "id": "footer",
+          "name": "Trust & Legal Telecom Footer",
+          "blueprint": "Substantial dark footer (py-16). Legal statement: 'ESIMPORTAR LLC, 7901 4th St N, Ste 300, St. Petersburg, FL 33702, United States'. Direct links to Privacy Policy, Terms of Reseller Service, Refund & Activation Guarantee, FCC Compliance, and Network Status.",
+          "data_testid": "main-footer"
+        }
       ]
     },
-    "tabs": [
-      {
-        "id": "campaigns",
-        "label": "Campaigns",
-        "description": "Active, scheduled, completed outreach batches with live delivery progress and metrics"
-      },
-      {
-        "id": "wizard",
-        "label": "New Campaign",
-        "description": "4-step guided campaign generator"
-      },
-      {
-        "id": "single",
-        "label": "Single Text",
-        "description": "One-off text with arrival verification and anti-abuse review workflow"
-      },
-      {
-        "id": "inbox",
-        "label": "Replies Inbox",
-        "description": "2-way conversations thread viewer and response console (for campaigns with replies enabled)"
-      },
-      {
-        "id": "lists",
-        "label": "Saved Lists",
-        "description": "Managed verified contact groups and audience sets"
-      }
-    ]
-  },
-  "wizard_stepper_flow": {
-    "step_1_numbers": {
-      "name": "Numbers & Contacts",
-      "input_methods": ["Paste raw numbers (textarea)", "Load CSV / XLSX / TXT file", "Pick from saved lists"],
-      "code_prompt": "When numbers lack country prefix: Prompt 'Add +1 to N numbers without country code?' or skip.",
-      "validation_summary_card": {
-        "display": "Grid of pills showing Sendable, Skipped Landlines, Invalid, Duplicates, and Opted-out counts",
-        "save_list_checkbox": "Optional 'Save as contact list' with name field"
-      },
-      "cta": "Proceed to Message Content"
-    },
-    "step_2_message": {
-      "name": "Message & Screening",
-      "fields": [
-        "Message textarea with live character counter, GSM-7 segment indicator, and live price estimation",
-        "Opt-out line switch: 'Reply STOP to opt out' (appends compliance text to segment calculations)",
-        "Link & scam detector: Instant inline screening displaying link fee elevation or flagging high-risk words",
-        "Consent confirmation checkbox: 'I confirm every recipient consented to receive SMS messages from our business' (Mandatory 428 gate)"
+    "checkout_store_flow": {
+      "steps": [
+        "Step 1: Plan Review & Device Compatibility Check (iPhone / Pixel / Samsung)",
+        "Step 2: Customer Details & Number Choice (Keep existing or Generate new US DID)",
+        "Step 3: Secure Payment (Credit Card / Google Pay / Apple Pay simulated flow with zero latency)",
+        "Step 4: Instant Activation Hub (Live QR code rendered with `qrcode.react`, ICCID, Activation Code, Manual SM-DP+ Address, and 1-click 'Open Web Companion')"
       ],
-      "cta": "Proceed to Test Text"
+      "data_testid": "checkout-modal-container"
     },
-    "step_3_test": {
-      "name": "Test & Deliverability",
-      "description": "Optional deliverability test text to personal mobile number (First test free, subsequent require wallet funds)",
-      "feedback_gate": {
-        "prompt": "Did your test text arrive?",
-        "options": ["Yes, arrived", "Arrived in spam folder", "Did not arrive"],
-        "smart_remediation": "If spam/no: query AI tips API to display highlighted risky words and generate 1-click 'Use safer rewrite' suggestion."
-      },
-      "cta": "Continue to Scheduling"
-    },
-    "step_4_schedule_and_pay": {
-      "name": "Schedule & Pay",
-      "options": [
-        "Send now (standard price)",
-        "Send later today (select next hour slot)",
-        "Schedule future date & time (calendar datepicker + hourly capacity slot selector; shows 10% discount badge when 24h+ ahead)"
-      ],
-      "forwarding_toggle": "Enable Replies Forwarding (+$20 fee): opens 2-way inbox thread with inbound notifications",
-      "booking_summary": {
-        "fields": ["Booking Code", "Scheduled Departure", "Estimated Completion Time", "Gross Total Price", "Hold Duration (minutes)"],
-        "payment": "WalletPay component with wallet debit, credit/card (Mollie), and crypto fallback."
-      }
+    "companion_dashboard": {
+      "title": "ESIMPORTAR Customer Account & Web Dialer Companion",
+      "blueprint": "A dedicated, fully cohesive interface sharing the exact same deep navy and watercolor aesthetic with 3 synchronized tabs:",
+      "tabs": [
+        {
+          "id": "my_esims",
+          "name": "My Active eSIMs",
+          "description": "Displays active cards with real-time data usage bars (e.g. 14.2 GB / 20 GB used), validity countdown, phone number (+1 727-555-0198), ICCID, 'View Installation QR', and 'Top-up Data' action.",
+          "data_testid": "tab-my-esims"
+        },
+        {
+          "id": "web_inbox",
+          "name": "Companion SMS Inbox",
+          "description": "Two-pane message messenger allowing customers who bought a number-plan to send and receive real-time SMS messages right from their browser using their purchased number.",
+          "data_testid": "tab-web-inbox"
+        },
+        {
+          "id": "web_dialer",
+          "name": "Browser Phone Dialer",
+          "description": "Tactile Gouache dialpad with tactile sound/visual feedback, live call timer, mute, speaker, keypad drawer, and mock outgoing/incoming call handler simulating Florida telecom routing.",
+          "data_testid": "tab-web-dialer"
+        }
+      ]
     }
   },
-  "single_text_and_review_ux": {
-    "composer": "To (+1 USA/Canada number) + message input + opt-out footer toggle",
-    "cost_badge": "Free test remaining OR $1.00 each (Requires min $20 wallet balance)",
-    "review_gate_card": {
-      "condition": "Triggered after single text delivery",
-      "title": "Did your text to [Number] arrive?",
-      "arrived_options": ["Yes", "In Spam", "No", "Not Sure"],
-      "rating": "1 to 5 stars selection + optional feedback comment",
-      "enforcement": "Further single texts remain blocked until review is submitted. High frequency usage displays a nudge advising bulk campaigns for cheaper rates."
+  "interactive_components": {
+    "buttons": {
+      "primary": "px-6 py-3 rounded-xl font-semibold bg-[#5d7bf8] hover:bg-[#4d6ee8] text-white shadow-[0_4px_20px_rgba(93,123,248,0.3)] transition duration-200 active:scale-95",
+      "pill": "px-5 py-2.5 rounded-full font-medium text-sm border border-[#1e2b4d] bg-[#0f1629]/90 text-white hover:border-[#5d7bf8] transition"
+    },
+    "plan_card_popular": {
+      "border": "border-2 border-[#5d7bf8] shadow-[0_0_35px_rgba(93,123,248,0.22)]",
+      "badge": "absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full text-xs uppercase tracking-wider font-extrabold bg-[#5d7bf8] text-white"
+    },
+    "qr_viewer": {
+      "container": "p-6 rounded-2xl bg-white text-slate-900 border-4 border-[#5d7bf8]/20 shadow-2xl flex flex-col items-center gap-3",
+      "instruction": "text-xs font-mono text-slate-500 uppercase tracking-wider"
     }
   },
-  "system_states": {
-    "empty": "Empty state with Megaphone / MessageSquare icon, helpful explanation of SMS pool, and 'Create First Campaign' CTA",
-    "loading": "SkeletonRows and SkeletonPage components matching CloudIVR theme",
-    "errors": "ErrorNote with inline retry button and 402 wallet deposit redirect",
-    "quiet_hours": "Banner notification: 'Quiet hours in effect (9:00 PM - 8:00 AM recipient local time). Messages will queue and resume at 8:00 AM.'",
-    "pool_unavailable": "Warning banner: 'SMS number pool is undergoing routine carrier sync. Scheduling remains open.'"
-  },
-  "data_testid_manifest": [
-    "bulksms-page",
-    "bulksms-header",
-    "bulksms-tab-campaigns",
-    "bulksms-tab-wizard",
-    "bulksms-tab-single",
-    "bulksms-tab-inbox",
-    "bulksms-tab-lists",
-    "bulksms-wallet-balance",
-    "bulksms-topup-btn",
-    "wizard-step-indicator",
-    "wizard-step-1-tab",
-    "wizard-step-2-tab",
-    "wizard-step-3-tab",
-    "wizard-step-4-tab",
-    "wizard-leads-input",
-    "wizard-file-upload-btn",
-    "wizard-list-select",
-    "wizard-plus1-prompt-btn",
-    "wizard-stat-sendable",
-    "wizard-stat-landlines",
-    "wizard-stat-invalid",
-    "wizard-stat-duplicates",
-    "wizard-stat-optedout",
-    "wizard-save-list-check",
-    "wizard-save-list-name",
-    "wizard-step1-next-btn",
-    "wizard-message-input",
-    "wizard-optout-toggle",
-    "wizard-char-counter",
-    "wizard-segment-counter",
-    "wizard-price-estimate",
-    "wizard-screening-warning",
-    "wizard-consent-check",
-    "wizard-step2-next-btn",
-    "wizard-test-phone-input",
-    "wizard-test-send-btn",
-    "wizard-test-feedback-modal",
-    "wizard-feedback-yes-btn",
-    "wizard-feedback-spam-btn",
-    "wizard-feedback-no-btn",
-    "wizard-ai-risky-words",
-    "wizard-ai-rewrite-btn",
-    "wizard-step3-next-btn",
-    "wizard-schedule-now-radio",
-    "wizard-schedule-later-radio",
-    "wizard-schedule-datepicker",
-    "wizard-schedule-hour-select",
-    "wizard-discount-badge",
-    "wizard-replies-toggle",
-    "wizard-summary-code",
-    "wizard-summary-total",
-    "wizard-wallet-pay-btn",
-    "campaign-row-status",
-    "campaign-row-progress-bar",
-    "campaign-row-cancel-btn",
-    "single-to-input",
-    "single-message-input",
-    "single-optout-toggle",
-    "single-send-btn",
-    "single-balance-warning",
-    "review-card-container",
-    "review-arrived-yes",
-    "review-arrived-spam",
-    "review-arrived-no",
-    "review-star-1",
-    "review-star-2",
-    "review-star-3",
-    "review-star-4",
-    "review-star-5",
-    "review-comment-input",
-    "review-submit-btn",
-    "inbox-conversation-list",
-    "inbox-thread-item",
-    "inbox-reply-input",
-    "inbox-reply-send-btn",
-    "state-empty-campaigns",
-    "state-loading-spinner",
-    "state-quiet-hours-banner",
-    "state-pool-unavailable-alert"
-  ],
   "instructions_to_main_agent": [
-    "Implement /app/frontend/src/cloudivr/pages/BulkSms.js matching existing CloudIVR theme tokens and civr-* styling exactly.",
-    "Wire frontend hooks directly to existing backend endpoints (/bulksms, /bulksms/contacts, /bulksms/content, /bulksms/campaigns, /bulksms/campaigns/:id/test, /bulksms/campaigns/:id/when, /bulksms/campaigns/:id/book, /bulksms/bookings/:id/pay, /bulksms/reviews/:id, /bulksms/send-one, /bulksms/conversations).",
-    "Adhere strictly to anti-abuse guidelines: gate single text continuation behind positive review completion, and display bulk redirection notice upon heavy single-text volume.",
-    "Do not introduce unstyled HTML select or input tags; use civr-input and consistent Lucide React icons.",
-    "Ensure every interactive button, input, tab, and card status element is assigned the matching data-testid from the data_testid_manifest."
-  ]
+    "Build the complete standalone ESIMPORTAR application featuring BOTH the public Landing Page & Store and the customer Companion Dashboard (My eSIMs, Web SMS Inbox, and Browser Dialer).",
+    "Integrate `qrcode.react` to render genuine, scannable LPA activation QR codes for purchased plans.",
+    "Do NOT use generic boring grey bootstrap cards. Use the deep navy palette (#080c18, #0f1629) with periwinkle-blue (#5d7bf8) glow and delicate watercolor paper washes.",
+    "Ensure the legal entity 'ESIMPORTAR LLC' and the St. Petersburg, FL address are prominently displayed in the footer and support areas to build enterprise telecom credibility.",
+    "Provide working tab switching between 'Store & Plans', 'Checkout / QR Activation Hub', and 'Customer Companion Portal' so any visitor can test the full lifecycle: Pick Plan -> Checkout -> Scan QR -> Send SMS & Make Calls from browser.",
+    "Every interactive button, tab, input, and modal trigger MUST feature clear `data-testid` attributes as specified."
+  ],
+  "UNIVERSAL GUIDELINES FOR MAIN AGENT": {
+    "anti_ai_slop": "Never use pure grayscale or boring uniform bootstrap grid. Tint every dark surface with deep oceanic navy (#080c18, #0f1629).",
+    "contrast": "Maintain AA standards: headers crisp white (#f8fafc), body soft slate (#94a3b8), never low-contrast dark-on-dark.",
+    "spacing": "Generous spacing philosophy: use p-6 to p-8 on cards and py-20 to py-28 on landing page sections.",
+    "transitions": "Specific transitions only (e.g. transition-colors duration-200, transition-transform duration-200), never transition: all."
+  }
 }
