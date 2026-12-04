@@ -1019,7 +1019,7 @@ const _BULK_ROT = {
   fa: { btn: '🔁 چرخش شناسه‌های تماس‌گیرنده', done: '✅ انجام شد', verified: 'تأییدشده', none: '🔁 هنوز شناسه تماس‌گیرنده دیگری ندارید — ابتدا شماره دیگری بخرید یا شناسه خود را تأیید کنید.', title: 'چرخش شناسه‌های تماس‌گیرنده', help: 'برای افزودن یا حذف، روی شماره‌ها بزنید. هر تماس در جریان از شناسه متفاوتی استفاده می‌کند تا همه حجم روی یک شماره نباشد.', sel: (n, cid) => `انتخاب‌شده: <b>${n}</b> (شامل ${cid}) ← ${n} تماس همزمان.`, rotating: (n) => `🔁 چرخش بین <b>${n}</b> شناسه — ${n} تماس همزمان.`, max: (n) => `🔁 حداکثر ${n} شناسه در هر کمپین.`, more: (m, n) => ` + ${m} مورد دیگر (🔁 چرخشی، ${n} تماس همزمان)` },
 }
 const _bulkRot = (lang) => _BULK_ROT[lang] || _BULK_ROT.en
-const _ESIM_MAIN_LABELS = new Set(['📱 USA eSIM', '📱 eSIM USA', '📱 美国 eSIM', '📱 eSIM آمریکا'])
+const _ESIM_MAIN_LABELS = new Set(['📱 eSIM', '📱 USA eSIM', '📱 eSIM USA', '📱 美国 eSIM', '📱 eSIM آمریکا'])
 const _CC_MISSING = {
   en: (n, ex) => `📞 <b>${n}</b> has no country code.\nAdd it in front and send it again — e.g. <code>${ex}</code> (USA/Canada) or <code>+44…</code> (UK).`,
   fr: (n, ex) => `📞 <b>${n}</b> n’a pas d’indicatif pays.\nAjoutez-le devant et renvoyez — ex. <code>${ex}</code> (USA/Canada) ou <code>+44…</code> (R.-U.).`,
@@ -11453,7 +11453,6 @@ bot?.on('message', msg => {
         [t.dpAwsMain, t.dpGcloudMain],
         [t.dpGworkspaceAged, t.dpZohoAged],
         [t.dpEsim],
-        esimIntl.labels(lang),
         [t.dpIonosSmtp],
         ['↩️ Back', '🏠 Main Menu'],
       ]))
@@ -11470,6 +11469,13 @@ bot?.on('message', msg => {
       if (esimIntl.KEYS.includes(info?.dpProductKey)) return checkoutScreen('digital-product-pay', () => esimIntl.s(lang).summary(info.dpProductKey, info.dpPrice), { extraRows: [['💬 Ask Question']] })
       return checkoutScreen('digital-product-pay', () => t.dpPaymentPrompt(info?.dpProductName, info?.dpPrice), { extraRows: [['💬 Ask Question']] })
     },
+    // 📱 eSIM → pick USA, UK or Netherlands.
+    'esim-pick': async () => {
+      await set(state, chatId, 'action', 'esim-pick')
+      const p = await esimBot.plan().catch(() => null)
+      const L = esimIntl.s(lang)
+      return send(chatId, L.pick, k.of([[L.usa(p?.price || esimBot.PRICE)], ...esimIntl.labels(lang).map(x => [x]), ['↩️ Back', '🏠 Main Menu']]))
+    },
     // UK / Netherlands eSIM: one-time digital product, QR sent by the admin after payment.
     'esim-intl-pick': async (key) => {
       await saveInfo('dpProductName', esimIntl.productName(key))
@@ -11485,7 +11491,7 @@ bot?.on('message', msg => {
       const [mine, p] = await Promise.all([esimBot.lines(chatId).catch(() => []), esimBot.plan()])
       const price = p?.price || esimBot.PRICE
       const waiting = mine.some(l => l.status === 'awaiting_imei')
-      return send(chatId, (waiting ? es.waitingNote + '\n\n' : '') + es.home(price, esimBot.includes(p, lang)), k.of([...(waiting ? [[es.sendImeiPaid]] : []), [es.buy(price)], ...(mine.length ? [[es.mine]] : []), esimIntl.labels(lang), ['↩️ Back', '🏠 Main Menu']]))
+      return send(chatId, (waiting ? es.waitingNote + '\n\n' : '') + es.home(price, esimBot.includes(p, lang)), k.of([...(waiting ? [[es.sendImeiPaid]] : []), [es.buy(price)], ...(mine.length ? [[es.mine]] : []), ['↩️ Back', '🏠 Main Menu']]))
     },
     // Paid eSIM still waiting for its IMEI: go straight to the IMEI prompt (or pick the line if there are several).
     'esim-bot-imei-start': async () => {
@@ -19353,7 +19359,7 @@ All verified numbers generated during sourcing.`))
   }
 
   // ━━━ Marketplace ━━━
-  if (_ESIM_MAIN_LABELS.has(message)) { await saveInfo('esimEntry', 'main'); return goto['esim-bot-home']() }
+  if (_ESIM_MAIN_LABELS.has(message)) { await saveInfo('esimEntry', 'main'); return goto['esim-pick']() }
   if (message === user.marketplace || message === '🏪 Marketplace' || message === '🏪 Marché' || message === '🏪 市场' || message === '🏪 मार्केटप्लेस') {
     return goto.marketplace()
   }
@@ -20888,7 +20894,7 @@ ${message.replace(/\n/g, '<br>')}
     if (isBackPress(message) || isCancelPress(message)) return goto.displayMainMenuButtons()
 
     // USA T-Mobile eSIM: automatic order (IMEI → ZIP → email → auto-renew → pay)
-    if (message === t.dpEsim) { await saveInfo('esimEntry', 'dp'); return goto['esim-bot-home']() }
+    if (message === t.dpEsim || _ESIM_MAIN_LABELS.has(message)) { await saveInfo('esimEntry', 'dp'); return goto['esim-pick']() }
     const intlKey = esimIntl.keyFromLabel(message)
     if (intlKey) return goto['esim-intl-pick'](intlKey)
 
@@ -20914,12 +20920,20 @@ ${message.replace(/\n/g, '<br>')}
   // Airvoice eSIMs are no longer sold: anyone left on the old picker goes back to Digital Products.
   if (action === a.airvoiceDuration) return goto.submenu6()
 
+  if (action === 'esim-pick') {
+    if (isBackPress(message)) return info?.esimEntry === 'main' ? goto.displayMainMenuButtons() : goto.submenu6()
+    if (isMainMenuPress(message)) return goto.displayMainMenuButtons()
+    const ik = esimIntl.keyFromLabel(message)
+    if (ik) return goto['esim-intl-pick'](ik)
+    if (/^🇺🇸 /.test(message || '')) return goto['esim-bot-home']()
+    return send(chatId, t.selectValidOption)
+  }
   // ━━━ USA T-Mobile eSIM order + management ━━━
   if (typeof action === 'string' && action.startsWith('esim-bot-')) {
     const es = esimBot.s(lang)
     const skipRow = k.of([[es.skip], ['↩️ Back']])
     if (action === 'esim-bot-home') {
-      if (isBackPress(message)) return info?.esimEntry === 'main' ? goto.displayMainMenuButtons() : goto.submenu6()
+      if (isBackPress(message)) return goto['esim-pick']()
       if (isMainMenuPress(message)) return goto.displayMainMenuButtons()
       if (message === es.mine) return goto['esim-bot-list']()
       if (message === es.sendImeiPaid) return goto['esim-bot-imei-start']()
