@@ -36,7 +36,7 @@ export const EVERYDAY = [
 export const TRAVEL = [
   { id: 'europe', name: 'Europe', flag: 'eu', price: 9, data: '3 GB', days: 15 },
   { id: 'usa', name: 'United States', flag: 'us', price: 12, data: '5 GB', days: 30 },
-  { id: 'asia', name: 'Asia', flag: null, price: 14, data: '5 GB', days: 30 },
+  { id: 'asia', name: 'Asia', flag: null, flags: ['jp', 'kr', 'sg', 'th'], price: 14, data: '5 GB', days: 30 },
   { id: 'global', name: 'Global', flag: null, price: 39, data: '10 GB', days: 30 },
 ];
 

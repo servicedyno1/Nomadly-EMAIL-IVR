@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { Routes, Route } from 'react-router-dom';
+import { LegalPage } from './sections/Legal';
 import { Mail } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../components/ui/dialog';
 import './esimportar.css';
@@ -27,11 +29,11 @@ const PlanDialog = ({ plan, onClose }) => (
   </Dialog>
 );
 
-export default function EsimportarApp() {
+const Landing = () => {
   const [plan, setPlan] = useState(null);
   useEffect(() => { document.title = `${BRAND.name} — Your mobile plan, as an eSIM`; }, []);
   return (
-    <div className="esp" data-testid="esimportar-site">
+    <>
       <Header />
       <main>
         <Hero />
@@ -43,6 +45,17 @@ export default function EsimportarApp() {
       </main>
       <Footer />
       <PlanDialog plan={plan} onClose={() => setPlan(null)} />
+    </>
+  );
+};
+
+export default function EsimportarApp() {
+  return (
+    <div className="esp" data-testid="esimportar-site">
+      <Routes>
+        {['privacy', 'terms', 'refund'].map((d) => <Route key={d} path={d} element={<LegalPage doc={d} />} />)}
+        <Route path="*" element={<Landing />} />
+      </Routes>
     </div>
   );
 }

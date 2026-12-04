@@ -2,6 +2,8 @@ import React from 'react';
 import { Mail } from 'lucide-react';
 import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from '../../components/ui/accordion';
 import { BRAND, FAQ } from '../content';
+import { Link } from 'react-router-dom';
+import { ESP_BASE } from '../paths';
 import { Logo } from './Header';
 
 export const Faq = () => (
@@ -50,9 +52,9 @@ export const Footer = () => (
       </div>
       <div className="flex flex-col gap-3 text-sm md:items-end">
         <nav className="flex flex-wrap gap-5 text-[#94a3b8]">
-          <a href="#privacy" className="hover:text-white" data-testid="esp-footer-privacy">Privacy Policy</a>
-          <a href="#terms" className="hover:text-white" data-testid="esp-footer-terms">Terms of Service</a>
-          <a href="#refund" className="hover:text-white" data-testid="esp-footer-refund">Refund Policy</a>
+          <Link to={`${ESP_BASE}/privacy`} className="hover:text-white" data-testid="esp-footer-privacy">Privacy Policy</Link>
+          <Link to={`${ESP_BASE}/terms`} className="hover:text-white" data-testid="esp-footer-terms">Terms of Service</Link>
+          <Link to={`${ESP_BASE}/refund`} className="hover:text-white" data-testid="esp-footer-refund">Refund Policy</Link>
         </nav>
         <p className="text-[#64748b]">© {new Date().getFullYear()} {BRAND.legal}. All rights reserved.</p>
       </div>

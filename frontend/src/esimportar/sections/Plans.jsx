@@ -21,7 +21,9 @@ const PlanCard = ({ plan, onSelect }) => (
 const TravelCard = ({ plan, onSelect }) => (
   <button onClick={() => onSelect({ ...plan, per: `${plan.days} days` })} className="esp-card group flex items-center gap-4 p-5 text-left" data-testid={`esp-travel-${plan.id}`}>
     <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#1e2b4d] bg-[#16203c]">
-      {plan.flag ? <span className={`fi fi-${plan.flag} fis !h-12 !w-12 scale-110`} /> : <Globe2 size={22} className="text-[#8ba1ff]" />}
+      {plan.flag ? <span className={`fi fi-${plan.flag} fis !h-12 !w-12 scale-110`} />
+        : plan.flags ? <span className="grid h-full w-full grid-cols-2" data-testid={`esp-travel-${plan.id}-flags`}>{plan.flags.map((f) => <span key={f} className={`fi fi-${f} fis !h-6 !w-6`} />)}</span>
+        : <Globe2 size={22} className="text-[#8ba1ff]" />}
     </span>
     <span className="flex-1">
       <span className="block font-bold">{plan.name}</span>
