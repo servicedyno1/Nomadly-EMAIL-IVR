@@ -181,9 +181,9 @@ const BOOK_ADS = [
   { id: 'book-bizmail', only: '@Hostbay', headline: 'Business email with a catch-all inbox', line: 'Your own address like hello@yourbrand.com. Mail to any name at your domain (sales@, info@, anything@) lands in one inbox in Telegram, and you can reply as any name. $20 a month + your domain.', hub: 'bizmail' },
 ]
 const SRC = require('path').join(__dirname, 'channel-ads-src')
-async function pickBook(chat) {
+async function pickBook(chat, any = false) {
   const recent = await col.find({ chat, status: { $in: ['posted', 'simulated', 'prepared'] } }).sort({ at: -1 }).limit(30).project({ topicId: 1 }).toArray()
-  if (recent.slice(0, 3).some(r => /^book-/.test(r.topicId || '')) || recent.length < 3) return null
+  if (!any && (recent.slice(0, 3).some(r => /^book-/.test(r.topicId || '')) || recent.length < 3)) return null
   const last = (id) => { const i = recent.findIndex(r => r.topicId === id); return i < 0 ? 999 : i }
   return BOOK_ADS.filter(a => !a.only || a.only.toLowerCase() === chat.toLowerCase()).sort((a, b) => last(b.id) - last(a.id))[0]
 }
@@ -226,7 +226,7 @@ async function postNow(chat = TARGETS()[0]?.chat, slotKey = `manual:${chat}:${Da
     const p = await plan(chat, brand)
     const cap = await caption(p.pillar, p.topic, p.extra, brand)
     for (let i = 0; i < 4; i++) {
-      media = await studio.make({ kind: p.kind, screen: p.screen, clip: p.clip, demo: p.demo, headline: cap.headline, sub: cap.line, scene: cap.scene, brand })
+      media = await makeRetry({ kind: p.kind, screen: p.screen, clip: p.clip, demo: p.demo, headline: cap.headline, sub: cap.line, scene: cap.scene, brand })
       if (media.type !== 'photo' || media.v.layout === 'art' || !p.recentSigs.has(sigOf(p.screen.id, media.v))) break
       fs.rmSync(media.file, { force: true })
     }
@@ -251,11 +251,33 @@ async function postNow(chat = TARGETS()[0]?.chat, slotKey = `manual:${chat}:${Da
     return { posted: true, chat, pillar: p.pillar, topicId, visual: rec.visual, messageId }
   } catch (e) {
     const msg = e.response?.data?.description || e.message
+    // The slot still goes out: a ready-made picture-book poster instead of the failed render.
+    const alt = !forceBook && media?.v?.layout !== 'book' ? await pickBook(chat, true).catch(() => null) : null
+    if (alt) {
+      log(`[ChannelAds] ${chat} render failed (${msg}) — posting poster ${alt.id} instead`)
+      const am = bookMedia(alt)
+      try {
+        const r = await postBook(chat, slotKey, alt, brand, am, prepare)
+        if (r.prepared) keep = true, media = am
+        else fs.rmSync(am.file, { force: true })
+        return r
+      } catch (e2) { fs.rmSync(am.file, { force: true }); log(`[ChannelAds] poster fallback failed: ${e2.message}`) }
+    }
     await col.updateOne({ _id: slotKey }, { $set: { status: 'failed', error: msg } }).catch(() => {})
     log(`[ChannelAds] post to ${chat} failed: ${msg}`)
     alertFail(chat, slotKey, msg)
     return { error: msg }
   } finally { if (!keep) for (const f of [media?.file, ...(media?.files || [])].filter(Boolean)) fs.rmSync(f, { force: true }) }
+}
+
+// Chrome sometimes dies mid-screenshot ("Session closed", "Target closed"): one fresh try before giving up.
+async function makeRetry(o) {
+  try { return await studio.make(o) } catch (e) {
+    if (!/session closed|target closed|protocol error|browser has disconnected|connection closed/i.test(e.message || '')) throw e
+    log(`[ChannelAds] render crashed (${e.message}) — retrying once`)
+    await new Promise(r => setTimeout(r, 3000))
+    return studio.make(o)
+  }
 }
 
 // Sends a prepared post; if its files are gone (e.g. server moved), it is rebuilt and sent now.
