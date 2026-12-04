@@ -1144,3 +1144,14 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Added /privacy, /terms, /refund pages (DRAFT text in esimportar/legal.js — owner should have it reviewed); Asia travel card shows JP/KR/SG/TH flags.
 - Backlog: P0 Phase 2 checkout (payment provider TBD: Stripe or Mollie) + eSIM fulfilment; P1 Phase 3 customer account (My eSIMs, QR); P1 Phase 4 web inbox + dialer for purchased numbers.
 - 2026-12-04: USA eSIM / Texting Number now alert the admin on Telegram when an order is paid (🛒) and when it activates (✅, with the number). Previously only failures alerted (js/spenza.js adminNote → provider-health.notifyAdmin). Incident: web acct 5000000000000143 (businessintelusa@gmail.com, "MAZE") paid $50 wallet 04:14 UTC, IMEI sent 14:01, active 14:02 as +16462070500 (line es_15a7342b0fb3).
+
+## 2026-12-04 Anti-Red STUCK fix (live-teams.us / live4c15)
+- Root cause: domain-reuse new-plan account had NO /home/live4c15/public_html directory on disk (only a dangling www symlink). Every protection write "succeeded" over HTTP but cPanel reported "directory does not exist", so .user.ini/.antired-challenge.php never landed → heartbeat looped to STUCK. Quota/docroot config were fine.
+- Prod fix (manual): recreated public_html via WHM; redeployed protection (files now 99B/1244B, persist); human UA 200 (real site), bot UA 403 (blocked); reset protectionRepairCount=0.
+- Code fix (commit 7a8025f1, pushed to main): deployCFIPFix now (a) checks WHM save result, (b) auto-recreates public_html when a write reports the docroot missing and retries, (c) returns success:false on a failed write; heartbeat logs the honest failure. Self-heals future domain-reuse accounts.
+
+## 2026-12-04 Admin business email → hello@simportar.com
+- Deleted old admin Resend domains: swiftesim.xyz (removed from Resend + bizEmailDomains) and getglobalconnect.click (already gone from Resend, removed from DB).
+- Added simportar.com to Resend (sending + receiving), Resend id 939e3590-afcc-4ae4-9e93-df72bcbd88a4. DNS (DKIM/SPF MX+TXT+CNAME, receiving MX @) created in CF zone 041d0d6a6ef370ac106d10013dd2fd2e; website A records untouched. Domain VERIFIED.
+- bizEmailDomains doc: _id=simportar.com, local=hello, chatId=5590563715 (admin), status=ready. Catch-all: any name@simportar.com → admin Telegram inbox; admin can send/reply as hello@simportar.com.
+- E2E tested: sent hello@→hello@ (arrived in inbox), admin reply received. Send + receive confirmed live.
