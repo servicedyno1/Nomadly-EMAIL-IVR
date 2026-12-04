@@ -24,8 +24,8 @@ export const Faq = () => (
 );
 
 export const Cta = () => (
-  <section className="px-5 pb-20 lg:px-10" data-testid="esp-cta">
-    <div className="relative mx-auto max-w-7xl overflow-hidden rounded-[1.75rem] bg-[#4262ea] px-8 py-14 sm:px-14">
+  <section className="mx-auto max-w-7xl px-5 pb-20 lg:px-10" data-testid="esp-cta">
+    <div className="relative overflow-hidden rounded-[1.75rem] bg-[#4262ea] px-8 py-14 sm:px-14">
       <div className="esp-bloom !opacity-40 h-[340px] w-[340px] bg-[#8ba1ff] -right-20 -top-24" />
       <div className="esp-bloom !opacity-30 h-[260px] w-[260px] bg-[#2dd4bf] left-1/3 -bottom-32" />
       <div className="relative flex flex-col gap-8 md:flex-row md:items-center md:justify-between">
@@ -40,8 +40,8 @@ export const Cta = () => (
 );
 
 export const Footer = () => (
-  <footer className="border-t border-[#1e2b4d] px-5 py-12 lg:px-10" data-testid="esp-footer">
-    <div className="mx-auto flex max-w-7xl flex-col gap-8 md:flex-row md:items-start md:justify-between">
+  <footer className="border-t border-[#1e2b4d] py-12" data-testid="esp-footer">
+    <div className="mx-auto flex max-w-7xl px-5 lg:px-10 flex-col gap-8 md:flex-row md:items-start md:justify-between">
       <div>
         <Logo />
         <address className="mt-4 not-italic text-sm leading-relaxed text-[#64748b]" data-testid="esp-footer-address">

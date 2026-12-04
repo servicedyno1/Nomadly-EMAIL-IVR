@@ -1,6 +1,6 @@
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;1,600&display=swap');
 
-.esp {
+.esp, .esp-vars {
   --esp-bg: #080c18;
   --esp-card: #0f1629;
   --esp-border: #1e2b4d;
@@ -11,6 +11,8 @@
   --esp-text: #f8fafc;
   --esp-body: #94a3b8;
   --esp-muted: #64748b;
+}
+.esp {
   background: var(--esp-bg);
   color: var(--esp-text);
   font-family: 'Plus Jakarta Sans', sans-serif;

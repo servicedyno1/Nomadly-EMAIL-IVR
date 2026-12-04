@@ -12,7 +12,7 @@ import { Faq, Cta, Footer } from './sections/Faq';
 // Online checkout arrives in phase 2; until then a plan pick leads to contact.
 const PlanDialog = ({ plan, onClose }) => (
   <Dialog open={!!plan} onOpenChange={(o) => !o && onClose()}>
-    <DialogContent style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }} className="border-[#1e2b4d] bg-[#0f1629] text-white sm:max-w-md" data-testid="esp-plan-dialog">
+    <DialogContent style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }} className="esp-vars border-[#1e2b4d] bg-[#0f1629] text-white sm:max-w-md" data-testid="esp-plan-dialog">
       {plan && (
         <>
           <DialogHeader>

@@ -1,0 +1,31 @@
+{
+  "summary": "Frontend-only test of the ESIMPORTAR landing page at /esimportar, on desktop (1920x1080) and mobile (390x844). Almost everything works. The header, nav links, smooth-scroll targets, hero, stats, the 3 everyday plans, the 4 travel cards, the plan dialog (title, price, mailto link, closing by Escape, X and overlay), 3 steps, 4 why cards, the 6-item FAQ accordion, the CTA mailto link, the footer address, the mobile hamburger menu and the 3 images all pass, with no JS errors and no horizontal overflow. One real UI bug: the primary 'Email us about {plan}' button in the plan dialog has a transparent background instead of brand blue, because the dialog renders in a portal outside .esp, where the --esp-* CSS variables don't exist.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "PlanDialog email button", "issue": "esp-btn-primary uses background: var(--esp-blue). Radix Dialog portals DialogContent to document.body, outside the .esp wrapper where the --esp-* vars are defined. Computed background is rgba(0,0,0,0), so the main CTA in the dialog shows as a dark ghost-like pill instead of blue (hero button is rgb(93,123,248)). Fix: define the variables at :root, on .esp and on a class added to DialogContent, or use hex values in .esp-btn-primary.", "selector": "[data-testid='esp-plan-dialog-email']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Footer", "issues": ["Privacy/Terms/Refund links point to #privacy, #terms and #refund, but those anchors don't exist. Clicking only changes the URL hash; the page stays put. Add placeholder sections or pages, or mark them 'coming soon'."]},
+      {"screen": "CTA + Footer alignment (desktop)", "issues": ["The CTA band and footer content start at x≈261px, while the header and section content start at x≈294px (the outer px-10 sits inside max-w-7xl for sections but outside it for the CTA and footer). This is a small 33px left-edge misalignment."]},
+      {"screen": "Travel cards", "issues": ["Asia and Global use the same Globe2 icon, so they can't be told apart by icon. Optional: use a different icon for Asia."]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Make the dialog's primary email button blue: the --esp-* CSS vars aren't available inside the Radix portal (define them at :root, on a class added to DialogContent, or use hex values in .esp-btn-primary)",
+    "Point the footer Privacy/Terms/Refund links at real targets, or show them as placeholders",
+    "(Optional) Align the CTA/footer left padding with the other sections"
+  ],
+  "critical_code_review_comments": [
+    "esimportar.css: brand variables are scoped to .esp, so anything portaled (Dialog, Toast, Popover) loses them. Scope them globally or add a portal class.",
+    "Header scroll listener has no passive:true; this is minor."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (skipped)", "frontend": "97% (all requested functional checks pass; 1 styling bug)"},
+  "seed_data_creation": "None",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "ESIMPORTAR is a static landing page at /esimportar with no backend calls. Verified results: nav scroll tops are 80px for #plans/#how/#faq and 96px for #travel. Dialog text format is '$price / per'. Travel 'per' = 'N days'. Mailto subject is '{name} eSIM plan'. On mobile the dialog renders as a bottom sheet. To check the email button fix, look at the computed backgroundColor of [data-testid=esp-plan-dialog-email]; it should be rgb(93,123,248)."
+}
