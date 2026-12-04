@@ -29,6 +29,7 @@ import Contacts from './pages/Contacts';
 import Texting from './pages/Texting';
 import NumberLookup from './pages/NumberLookup';
 import TravelEsim from './pages/TravelEsim';
+import IntlEsim from './pages/IntlEsim';
 import BulkSms from './pages/BulkSms';
 import Esim from './pages/Esim';
 import EsimLineDetail from './pages/esim/LineDetail';
@@ -232,6 +233,7 @@ export default function Shell() {
               <Route path="international-texting" element={<Navigate to={cp('/app/buy?purpose=texting')} replace />} />
               <Route path="lookup" element={<NumberLookup />} />
               <Route path="travel-esim" element={<TravelEsim />} />
+              <Route path="intl-esim" element={<IntlEsim />} />
               <Route path="bulk-sms" element={<BulkSms />} />
               <Route path="esim" element={<Esim />} />
               <Route path="esim/:id" element={<EsimLineDetail />} />

@@ -2000,6 +2000,7 @@ if (TELEGRAM_BOT_ON === 'true') {
 // CloudIVR web accounts (reserved chatId range): engine messages to them land in the web inbox, never Telegram.
 const cloudivrWeb = require('./cloudivr-web')
 const esimBot = require('./esim-bot')
+const esimIntl = require('./esim-intl')
 const bulkEsimBot = require('./bulk-esim/bot')
 // After validating or buying USA/Canada numbers: offer to text them with BulkSMS (after the files have gone out).
 function offerBulkSms(chatId, result, cc) {
@@ -2014,6 +2015,7 @@ function offerBulkSms(chatId, result, cc) {
   }, 6000)
 }
 cloudivrWeb.notify.attach(bot)
+esimIntl.setBot(bot)
 
 // Auto-detect when bot is added to or removed from groups
 bot?.on('my_chat_member', async update => {
@@ -3290,11 +3292,11 @@ const resolveCryptoCreditUsd = async (req, { chatId, coin, value, ticker, invoic
 //   • aRC:<chatId>:<usd>   → 💵 Refund $X.XX (confirm dialog, then refund)
 //   • aCONF:<encoded>      → confirmation for a destructive action
 //   • aCANCEL              → cancel a pending confirmation
-const buildAdminButtons = ({ chatId, orderId, refundUsd, supportSession } = {}) => {
+const buildAdminButtons = ({ chatId, orderId, refundUsd, supportSession, product } = {}) => {
   const rows = []
   if (orderId) {
     rows.push([
-      { text: '📩 Deliver', callback_data: `aD:${orderId}` },
+      product && esimIntl.byName(product) ? esimIntl.qrButton(orderId) : { text: '📩 Deliver', callback_data: `aD:${orderId}` },
       { text: '❌ Refund Order', callback_data: `aRO:${orderId}` },
     ])
   }
@@ -8376,6 +8378,19 @@ bot?.on('callback_query', async (query) => {
       return
     }
 
+    // ── 📷 Send QR ── aQR:<orderId> (UK / Netherlands eSIM)
+    if (data.startsWith('aQR:')) {
+      const orderId = data.slice(4)
+      const order = await digitalOrdersCol.findOne({ orderId })
+      if (!order) { await ackPopup('Order not found'); return }
+      if (order.status === 'delivered') { await ackPopup('Already delivered'); return }
+      if (order.status !== 'pending') { await ackPopup(`Order is ${order.status}`); return }
+      await set(state, adminId, 'awaitingAdminAction', { type: 'deliverQr', orderId, ts: Date.now() })
+      await ackPopup('Send the QR photo…')
+      send(adminId, `📷 <b>Send QR</b> for order <code>${orderId}</code> (${order.product}).\nSend the QR code as a <b>photo</b> with the <b>eSIM phone number</b> as the caption (e.g. +44 7700 900123). Anything else in the caption is shown to the buyer as a note.\n<i>Send /cancel to abort.</i>`, { parse_mode: 'HTML' })
+      return
+    }
+
     // ── ❌ Refund Order ── aRO:<orderId>
     if (data.startsWith('aRO:')) {
       const orderId = data.slice(4)
@@ -8619,6 +8634,12 @@ bot?.on('message', msg => {
       } else if (message.trim() === '/cancel' || message.trim().toLowerCase() === 'cancel') {
         await set(state, chatId, 'awaitingAdminAction', null)
         return send(chatId, '✖️ Quick action cancelled.')
+      } else if (pending.type === 'deliverQrNumber') {
+        const phone = message.trim() === '/skip' ? null : esimIntl.parsePhone(message)
+        if (!phone && message.trim() !== '/skip') return send(chatId, '⚠️ That doesn’t look like a phone number. Send it with the country code (e.g. +44 7700 900123), /skip or /cancel.')
+        await set(state, chatId, 'awaitingAdminAction', null)
+        const r = await esimIntl.deliverQr(db, pending.orderId, pending.fileId, pending.note, phone).catch(e => ({ error: e.message }))
+        return send(chatId, r.error ? `⚠️ ${r.error}` : `✅ QR${phone ? ` + number ${phone}` : ''} sent — order <code>${pending.orderId}</code> (${r.order.product}) delivered to ${escHtml(r.order.name || r.order.chatId)} (${r.order.chatId}).`, { parse_mode: 'HTML' })
       } else if (message.startsWith('/')) {
         // If admin types a different command, abandon the pending action and let it fall through
         await set(state, chatId, 'awaitingAdminAction', null)
@@ -8630,6 +8651,8 @@ bot?.on('message', msg => {
         await set(state, chatId, 'awaitingAdminAction', null)
         message = `/deliver ${pending.orderId} ${message}`
         log(`[AdminAction] Quick-deliver rewritten → ${message.substring(0, 80)}…`)
+      } else if (pending.type === 'deliverQr') {
+        return send(chatId, `📷 Send the QR code for order <code>${pending.orderId}</code> as a photo (caption optional), or /cancel.`, { parse_mode: 'HTML' })
       } else if (pending.type === 'payout' && await payoutAdmin.onText(chatId, pending, message)) {
         return
       }
@@ -8738,6 +8761,19 @@ bot?.on('message', msg => {
     if (_hasMedia && !_adminCaption.startsWith('/reply ')) {
       const _adminStateQR = await get(state, chatId)
       _adminPending = _adminStateQR?.awaitingAdminAction || null
+    }
+    const _qrFile = msg?.photo ? msg.photo[msg.photo.length - 1].file_id : /^image\//.test(msg?.document?.mime_type || '') ? msg.document.file_id : null
+    if (_adminPending?.type === 'deliverQr' && _qrFile && !(_adminPending.ts && Date.now() - _adminPending.ts > 30 * 60 * 1000)) {
+      const _qrPhone = esimIntl.parsePhone(_adminCaption)
+      if (!_qrPhone) {
+        await set(state, chatId, 'awaitingAdminAction', { type: 'deliverQrNumber', orderId: _adminPending.orderId, fileId: _qrFile, note: _adminCaption.trim(), ts: Date.now() })
+        return send(chatId, `📞 Got the QR. Now send the <b>eSIM phone number</b> for order <code>${_adminPending.orderId}</code> (with country code, e.g. +44 7700 900123), or /skip to deliver without it.`, { parse_mode: 'HTML' })
+      }
+      await set(state, chatId, 'awaitingAdminAction', null)
+      const _qrNote = _adminCaption.replace(/\+?\d[\d\s().-]{6,18}\d/, '').replace(/^[\s:,-]*(number|phone|tel|num)?[\s:,-]*/i, '').trim()
+      const r = await esimIntl.deliverQr(db, _adminPending.orderId, _qrFile, _qrNote, _qrPhone).catch(e => ({ error: e.message }))
+      log(`[EsimIntl] QR for ${_adminPending.orderId}: ${r.error || 'delivered'}`)
+      return send(chatId, r.error ? `⚠️ ${r.error}` : `✅ QR + number ${_qrPhone} sent — order <code>${_adminPending.orderId}</code> (${r.order.product}) delivered to ${escHtml(r.order.name || r.order.chatId)} (${r.order.chatId}).`, { parse_mode: 'HTML' })
     }
     const _mediaReply = classifyAdminMediaReply(_adminCaption, _hasMedia, _adminPending, Date.now())
     if (_mediaReply.mode !== 'none') {
@@ -11417,6 +11453,7 @@ bot?.on('message', msg => {
         [t.dpAwsMain, t.dpGcloudMain],
         [t.dpGworkspaceAged, t.dpZohoAged],
         [t.dpEsim],
+        esimIntl.labels(lang),
         [t.dpIonosSmtp],
         ['↩️ Back', '🏠 Main Menu'],
       ]))
@@ -11430,7 +11467,16 @@ bot?.on('message', msg => {
       await set(state, chatId, 'action', a.digitalProductPay)
       if (info?.dpProductKey === esimBot.PRODUCT_KEY && info?.esimOrder) return checkoutScreen('digital-product-pay', () => esimBot.s(lang).summary(info.esimOrder, info.dpPrice), { noBank: true })
       if (info?.dpProductKey === bulkEsimBot.PRODUCT_KEY && info?.bseSummary) return checkoutScreen('digital-product-pay', info.bseSummary)
+      if (esimIntl.KEYS.includes(info?.dpProductKey)) return checkoutScreen('digital-product-pay', () => esimIntl.s(lang).summary(info.dpProductKey, info.dpPrice), { extraRows: [['💬 Ask Question']] })
       return checkoutScreen('digital-product-pay', () => t.dpPaymentPrompt(info?.dpProductName, info?.dpPrice), { extraRows: [['💬 Ask Question']] })
+    },
+    // UK / Netherlands eSIM: one-time digital product, QR sent by the admin after payment.
+    'esim-intl-pick': async (key) => {
+      await saveInfo('dpProductName', esimIntl.productName(key))
+      await saveInfo('dpProductKey', key)
+      await saveInfo('dpPrice', esimIntl.PRICE)
+      await saveInfo('lastStep', a.digitalProductPay)
+      return goto['digital-product-pay']()
     },
     // ━━━ USA T-Mobile eSIM (automatic Spenza order, same as the web) ━━━
     'esim-bot-home': async () => {
@@ -11439,7 +11485,7 @@ bot?.on('message', msg => {
       const [mine, p] = await Promise.all([esimBot.lines(chatId).catch(() => []), esimBot.plan()])
       const price = p?.price || esimBot.PRICE
       const waiting = mine.some(l => l.status === 'awaiting_imei')
-      return send(chatId, (waiting ? es.waitingNote + '\n\n' : '') + es.home(price, esimBot.includes(p, lang)), k.of([...(waiting ? [[es.sendImeiPaid]] : []), [es.buy(price)], ...(mine.length ? [[es.mine]] : []), ['↩️ Back', '🏠 Main Menu']]))
+      return send(chatId, (waiting ? es.waitingNote + '\n\n' : '') + es.home(price, esimBot.includes(p, lang)), k.of([...(waiting ? [[es.sendImeiPaid]] : []), [es.buy(price)], ...(mine.length ? [[es.mine]] : []), esimIntl.labels(lang), ['↩️ Back', '🏠 Main Menu']]))
     },
     // Paid eSIM still waiting for its IMEI: go straight to the IMEI prompt (or pick the line if there are several).
     'esim-bot-imei-start': async () => {
@@ -14527,7 +14573,7 @@ Enter new value:`), bc)
       })
 
       const { usdBal: usd } = await getBalance(walletOf, chatId)
-      sendAndReact(chatId, t.dpOrderConfirmed(product, priceUsd, orderId) + `\n\n👛 ${t.showWallet(usd).replace(/\n+/g, ' ')}`, '🎉', trans('o'))
+      sendAndReact(chatId, (esimIntl.paidText(product, priceUsd, orderId, lang) || t.dpOrderConfirmed(product, priceUsd, orderId)) + `\n\n👛 ${t.showWallet(usd).replace(/\n+/g, ' ')}`, '🎉', trans('o'))
       checkAndNotifyTierUpgrade(preSpend)
 
       // Clear abandoned cart reminder flag (user completed purchase)
@@ -14536,7 +14582,7 @@ Enter new value:`), bc)
       notifyGroup(
         `🛒 <b>New Digital Product Order!</b>\n\n👤 User: ${maskName(name)}\n📦 Product: <b>${product}</b>\n💵 Paid: <b>$${priceUsd}</b>\n\n✅ Order placed successfully.`,
         `🛒 <b>New Digital Product Order!</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n📦 Product: <b>${product}</b>\n💵 Paid: <b>$${priceUsd}</b> (Wallet USD)\n\n📩 Deliver with:\n<code>/deliver ${orderId} [product details/credentials]</code>`,
-        buildAdminButtons({ chatId, orderId }), { service: 'digital-product', chatId: typeof chatId !== 'undefined' ? chatId : null }
+        buildAdminButtons({ chatId, orderId, product }), { service: 'digital-product', chatId: typeof chatId !== 'undefined' ? chatId : null }
       )
     },
     // ━━━ Virtual Card wallet payment ━━━
@@ -20843,6 +20889,8 @@ ${message.replace(/\n/g, '<br>')}
 
     // USA T-Mobile eSIM: automatic order (IMEI → ZIP → email → auto-renew → pay)
     if (message === t.dpEsim) { await saveInfo('esimEntry', 'dp'); return goto['esim-bot-home']() }
+    const intlKey = esimIntl.keyFromLabel(message)
+    if (intlKey) return goto['esim-intl-pick'](intlKey)
 
     const dpProducts = {
       [t.dpAwsMain]:        { name: 'AWS Main Account',               key: 'aws_main',         price: DP_PRICE_AWS_MAIN },
@@ -20875,12 +20923,18 @@ ${message.replace(/\n/g, '<br>')}
       if (isMainMenuPress(message)) return goto.displayMainMenuButtons()
       if (message === es.mine) return goto['esim-bot-list']()
       if (message === es.sendImeiPaid) return goto['esim-bot-imei-start']()
+      const intlKey = esimIntl.keyFromLabel(message)
+      if (intlKey) return goto['esim-intl-pick'](intlKey)
       const p = await esimBot.plan()
       if (message !== es.buy(p?.price || esimBot.PRICE)) return send(chatId, t.selectValidOption)
       if (!p) return send(chatId, es.unavailable)
-      await saveInfo('esimOrder', {})
-      await set(state, chatId, 'action', 'esim-bot-zip')
-      return send(chatId, es.askZip, skipRow)
+      // Nothing asked before payment: any ZIP, no email, auto-renew on (changeable under My eSIMs).
+      await saveInfo('esimOrder', { autoRenew: true, planId: p.planId })
+      await saveInfo('dpProductName', esimBot.PRODUCT_NAME)
+      await saveInfo('dpProductKey', esimBot.PRODUCT_KEY)
+      await saveInfo('dpPrice', p.price)
+      await saveInfo('lastStep', a.digitalProductPay)
+      return goto['digital-product-pay']()
     }
     // After payment: the IMEI for a paid line that is waiting for it.
     if (action === 'esim-bot-imei') {
@@ -41754,11 +41808,11 @@ const bankApis = {
     }
 
     await digitalOrdersCol.updateOne({ orderId }, { $set: { status: 'pending', paymentConfirmedAt: new Date() } })
-    send(chatId, translation('t.dpOrderConfirmed', lang, product, price, orderId), translation('o', lang))
+    send(chatId, (esimIntl.paidText(product, price, orderId, lang) || translation('t.dpOrderConfirmed', lang, product, price, orderId)), translation('o', lang))
     notifyGroup(
       `🛒 <b>Digital Product Paid!</b>\n\n👤 User: ${maskName(name)}\n📦 Product: <b>${product}</b>\n💵 Paid: <b>$${price}</b>\n\n✅ Payment confirmed.`,
       `🛒 <b>Digital Product Paid (Bank)</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n📦 Product: <b>${product}</b>\n💵 Paid: <b>$${price}</b> (₦${ngnIn})\n💳 Payment: Bank NGN\n\n📩 Deliver with:\n<code>/deliver ${orderId} [details]</code>`,
-      buildAdminButtons({ chatId, orderId }), { service: 'digital-product', chatId: typeof chatId !== 'undefined' ? chatId : null }
+      buildAdminButtons({ chatId, orderId, product }), { service: 'digital-product', chatId: typeof chatId !== 'undefined' ? chatId : null }
     )
     webhookTierCheck(chatId, preSpend, lang)
     if (cartRecovery) cartRecovery.recordPaymentCompleted(String(chatId))
@@ -42936,11 +42990,11 @@ app.get('/crypto-pay-digital-product', auth, async (req, res) => {
   await digitalOrdersCol.updateOne({ orderId }, { $set: { status: 'pending', paymentConfirmedAt: new Date() } })
   await auditCryptoTx(chatId, 'digital-product', price, { product, orderId, coin, value, ref }, 'blockbee')
 
-  send(chatId, translation('t.dpOrderConfirmed', lang, product, price, orderId), translation('o', lang))
+  send(chatId, (esimIntl.paidText(product, price, orderId, lang) || translation('t.dpOrderConfirmed', lang, product, price, orderId)), translation('o', lang))
   notifyGroup(
     `🛒 <b>Digital Product Paid!</b>\n\n👤 User: ${maskName(name)}\n📦 Product: <b>${product}</b>\n💵 Paid: <b>$${price}</b>\n\n✅ Payment confirmed.`,
     `🛒 <b>Digital Product Paid (Crypto BlockBee)</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n📦 Product: <b>${product}</b>\n💵 Paid: <b>$${price}</b> (${value} ${coin})\n💳 Payment: Crypto BlockBee\n\n📩 Deliver with:\n<code>/deliver ${orderId} [details]</code>`,
-    buildAdminButtons({ chatId, orderId }), { service: 'digital-product', chatId: typeof chatId !== 'undefined' ? chatId : null }
+    buildAdminButtons({ chatId, orderId, product }), { service: 'digital-product', chatId: typeof chatId !== 'undefined' ? chatId : null }
   )
   webhookTierCheck(chatId, preSpend, lang)
   if (cartRecovery) cartRecovery.recordPaymentCompleted(String(chatId))
@@ -48348,11 +48402,11 @@ app.post('/dynopay/crypto-pay-digital-product', authDyno, async (req, res) => {
   await digitalOrdersCol.updateOne({ orderId }, { $set: { status: 'pending', paymentConfirmedAt: new Date() } })
   await auditCryptoTx(chatId, 'digital-product', price, { product, orderId, coin, value, ref }, 'dynopay')
 
-  send(chatId, translation('t.dpOrderConfirmed', lang, product, price, orderId), translation('o', lang))
+  send(chatId, (esimIntl.paidText(product, price, orderId, lang) || translation('t.dpOrderConfirmed', lang, product, price, orderId)), translation('o', lang))
   notifyGroup(
     `🛒 <b>Digital Product Paid!</b>\n\n👤 User: ${maskName(name)}\n📦 Product: <b>${product}</b>\n💵 Paid: <b>$${price}</b>\n\n✅ Payment confirmed.`,
     `🛒 <b>Digital Product Paid (Crypto DynoPay)</b>\n\n🆔 Order: <code>${orderId}</code>\n👤 User: ${adminUserTag(name, chatId)}\n📦 Product: <b>${product}</b>\n💵 Paid: <b>$${price}</b> (${value} ${coin})\n💳 Payment: Crypto DynoPay\n\n📩 Deliver with:\n<code>/deliver ${orderId} [details]</code>`,
-    buildAdminButtons({ chatId, orderId }), { service: 'digital-product', chatId: typeof chatId !== 'undefined' ? chatId : null }
+    buildAdminButtons({ chatId, orderId, product }), { service: 'digital-product', chatId: typeof chatId !== 'undefined' ? chatId : null }
   )
   webhookTierCheck(chatId, preSpend, lang)
   if (cartRecovery) cartRecovery.recordPaymentCompleted(String(chatId))

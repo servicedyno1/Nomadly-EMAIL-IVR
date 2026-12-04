@@ -149,6 +149,7 @@ function createCloudIvrWeb(deps) {
     crmApi.publicRoutes(r, { h })
     const cashouts = require('./cashout').createCashouts({ db, h, adminRequire: adminAuth.require, coins: deps.coins || [], notifyAdmin: deps.notifyAdmin, log })
     cashouts.adminRoutes(r)
+    require('../esim-intl').adminRoutes(r, { db, h, A: adminAuth.require })
     mollie.giftRoutes(r, { h, adminRequire: adminAuth.require })
     r.use(auth.requireUser)
     // Checkout paid by card while the money is held for the ID check: save the order, run it once released.
@@ -220,6 +221,7 @@ function createCloudIvrWeb(deps) {
     tenDlc.routes(r)
     tollFree.routes(r)
     require('./lookup').createLookup({ db, h, walletOps: require('./wallet').walletOps, log }).routes(r)
+    require('../esim-intl').routes(r, { db, h, walletOps: require('./wallet').walletOps, notifyAdmin: deps.notifyAdmin })
     require('./travel-esim').createTravelEsim({ db, h, walletOps: require('./wallet').walletOps, notify: require('./notify'), notifyAdmin: deps.notifyAdmin, log }).routes(r)
     require('../active-slot').singletonInterval('cloudivr-number-docs', () => numberDocs.tick().catch(e => log(`[NumberDocs] tick: ${e.message}`)), 30 * 60000)
     Object.assign(numbersApi, numbers.routes(r, { ...deps, db, h, offers, legalProfile, numberDocs, compliance }))

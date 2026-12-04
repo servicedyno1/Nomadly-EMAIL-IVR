@@ -16,12 +16,13 @@ import AddonsAdmin from './AddonsAdmin';
 import Insights from './Insights';
 import InvoicesAdmin from './InvoicesAdmin';
 import CashoutsAdmin from './CashoutsAdmin';
+import IntlEsimAdmin from './IntlEsimAdmin';
 import GiftCardsAdmin from './GiftCardsAdmin';
 import FaxSales from './FaxSales';
 import Softphones from './Softphones';
 import MovePlan from './MovePlan';
 
-const TABS = [['overview', 'Overview', LayoutDashboard, Overview], ['card-checks', 'Card ID checks', CreditCard, CardChecks], ['cashouts', 'Cash-outs', Wallet2, CashoutsAdmin], ['gift-cards', 'Gift cards', Gift, GiftCardsAdmin], ['insights', 'Signup insights', LineChart, Insights], ['inbox', 'Inbox', Mail, InboxAdmin], ['users', 'Users & wallets', UsersIcon, Users], ['move-plan', 'Move bot plan', ArrowRightLeft, MovePlan], ['invoices', 'Invoices', FileText, InvoicesAdmin], ['fax-sales', 'Fax sales', Printer, FaxSales], ['compliance', 'Compliance', ShieldCheck, ComplianceAdmin], ['addons', 'Country prices', Globe2, AddonsAdmin], ['texting', 'Texting queue', MessageSquareText, Texting], ['esim', 'CloudIVR eSIM', Smartphone, EsimAdmin], ['cloudivr', 'CloudIVR', Phone, Cloud], ['caller-ids', 'Caller IDs', BadgeCheck, CallerIdsAdmin], ['softphones', 'Softphones', PhoneCall, Softphones], ['resellers', 'Resellers', Store, Resellers], ['log', 'Admin log', ScrollText, Audit]];
+const TABS = [['overview', 'Overview', LayoutDashboard, Overview], ['card-checks', 'Card ID checks', CreditCard, CardChecks], ['cashouts', 'Cash-outs', Wallet2, CashoutsAdmin], ['intl-esim', 'UK/NL eSIM orders', Smartphone, IntlEsimAdmin], ['gift-cards', 'Gift cards', Gift, GiftCardsAdmin], ['insights', 'Signup insights', LineChart, Insights], ['inbox', 'Inbox', Mail, InboxAdmin], ['users', 'Users & wallets', UsersIcon, Users], ['move-plan', 'Move bot plan', ArrowRightLeft, MovePlan], ['invoices', 'Invoices', FileText, InvoicesAdmin], ['fax-sales', 'Fax sales', Printer, FaxSales], ['compliance', 'Compliance', ShieldCheck, ComplianceAdmin], ['addons', 'Country prices', Globe2, AddonsAdmin], ['texting', 'Texting queue', MessageSquareText, Texting], ['esim', 'CloudIVR eSIM', Smartphone, EsimAdmin], ['cloudivr', 'CloudIVR', Phone, Cloud], ['caller-ids', 'Caller IDs', BadgeCheck, CallerIdsAdmin], ['softphones', 'Softphones', PhoneCall, Softphones], ['resellers', 'Resellers', Store, Resellers], ['log', 'Admin log', ScrollText, Audit]];
 
 // cloudivr.net/admin — the owner's dashboard (own sign-in; tabs live in ?tab=).
 export default function AdminApp() {
