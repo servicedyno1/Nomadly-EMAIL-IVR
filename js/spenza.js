@@ -468,9 +468,24 @@ async function qr(chatId, id) {
   const d = await mine(chatId, id)
   if (!d || d.kind === 'mobile') return { error: 'Not found.' }
   const lpa = (v) => (typeof v === 'string' && /^LPA:/i.test(v) ? v : null) // an image URL is never shown as a "code"
+  const isUrl = (v) => typeof v === 'string' && /^https?:\/\//i.test(v)
   if (lpa(d.qrCode) && (d.simulated || !d.iccid)) return { qrCode: d.qrCode }
   if (!d.iccid) return { error: 'The eSIM is still being created.' }
-  try { const r = await call('get', `/api/v1.1/esim/${encodeURIComponent(d.iccid)}/qr`); const q = lpa(r?.data?.activationCode) || lpa(r?.data?.qrCode); if (q) await S.col.updateOne({ _id: d._id }, { $set: { qrCode: q } }); if (q) return { qrCode: q }; const u = r?.data?.qrCodeUrl; if (!u) return { qrCode: null }; const img = await axios.get(u, { responseType: 'arraybuffer', timeout: 15000 }); return { image: `data:${img.headers['content-type'] || 'image/png'};base64,${Buffer.from(img.data).toString('base64')}` } } catch (e) { return errOf(e) }
+  // Fetch from Spenza when possible; fall back to the stored S3 image URL when the provider returns a URL instead of an LPA code.
+  const fetchImage = async (u) => { const img = await axios.get(u, { responseType: 'arraybuffer', timeout: 15000 }); return { image: `data:${img.headers['content-type'] || 'image/png'};base64,${Buffer.from(img.data).toString('base64')}` } }
+  try {
+    const r = await call('get', `/api/v1.1/esim/${encodeURIComponent(d.iccid)}/qr`)
+    const q = lpa(r?.data?.activationCode) || lpa(r?.data?.qrCode)
+    if (q) { await S.col.updateOne({ _id: d._id }, { $set: { qrCode: q } }); return { qrCode: q } }
+    // Provider may return a URL in qrCodeUrl, in qrCode itself, or we may already have one stored from provisioning.
+    const u = r?.data?.qrCodeUrl || (isUrl(r?.data?.qrCode) ? r.data.qrCode : null) || (isUrl(d.qrCode) ? d.qrCode : null)
+    if (u) return fetchImage(u)
+    return { qrCode: null }
+  } catch (e) {
+    // Spenza API down: use the stored URL as fallback so the customer still gets their QR.
+    if (isUrl(d.qrCode)) { try { return await fetchImage(d.qrCode) } catch (_) { /* stored URL also failed */ } }
+    return errOf(e)
+  }
 }
 async function lineUsage(chatId, id) { const d = await mine(chatId, id); if (!d?.iccid) return { usage: null }; return d.simulated ? { usage: { simulated: true } } : usage(d.iccid) }
 
