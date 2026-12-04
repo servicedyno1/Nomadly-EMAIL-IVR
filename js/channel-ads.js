@@ -175,44 +175,53 @@ const alertFail = (chat, slot, msg) => {
 
 // Picture-book eSIM posters (marketing/book/ads_esim.py): one in every 4 posts per channel, least recently used first.
 const BOOK_ADS = [
-  { id: 'book-esim-usa', headline: 'USA eSIM, instant QR code', line: 'A USA number on your own phone: unlimited calls, texts and data for $50 a month. Pay, scan, done.', web: '/app/esim' },
-  { id: 'book-esim-uk', headline: 'UK eSIM, instant QR code', line: 'A UK number on your own phone: unlimited calls, texts and data. $100 one time, no renewals.', web: '/app/intl-esim' },
-  { id: 'book-esim-nl', headline: 'Netherlands eSIM, instant QR code', line: 'A Dutch number on your own phone: unlimited calls, texts and data. $100 one time, no renewals.', web: '/app/intl-esim' },
+  { id: 'book-esim-usa', headline: 'USA eSIM, instant QR code', line: 'A USA number on your own phone: unlimited calls, texts and data for $50 a month. Pay, scan, done.', web: '/app/esim', hub: 'esim' },
+  { id: 'book-esim-uk', headline: 'UK eSIM, instant QR code', line: 'A UK number on your own phone: unlimited calls, texts and data. $100 one time, no renewals.', web: '/app/intl-esim', hub: 'esim' },
+  { id: 'book-esim-nl', headline: 'Netherlands eSIM, instant QR code', line: 'A Dutch number on your own phone: unlimited calls, texts and data. $100 one time, no renewals.', web: '/app/intl-esim', hub: 'esim' },
+  { id: 'book-bizmail', only: '@Hostbay', headline: 'Business email with a catch-all inbox', line: 'Your own address like hello@yourbrand.com. Mail to any name at your domain (sales@, info@, anything@) lands in one inbox in Telegram, and you can reply as any name. $20 a month + your domain.', hub: 'bizmail' },
 ]
 const SRC = require('path').join(__dirname, 'channel-ads-src')
 async function pickBook(chat) {
   const recent = await col.find({ chat, status: { $in: ['posted', 'simulated', 'prepared'] } }).sort({ at: -1 }).limit(30).project({ topicId: 1 }).toArray()
   if (recent.slice(0, 3).some(r => /^book-/.test(r.topicId || '')) || recent.length < 3) return null
   const last = (id) => { const i = recent.findIndex(r => r.topicId === id); return i < 0 ? 999 : i }
-  return [...BOOK_ADS].sort((a, b) => last(b.id) - last(a.id))[0]
+  return BOOK_ADS.filter(a => !a.only || a.only.toLowerCase() === chat.toLowerCase()).sort((a, b) => last(b.id) - last(a.id))[0]
 }
 function bookMedia(ad) {
   const file = require('path').join(require('os').tmpdir(), `${ad.id}-${Date.now()}.jpg`)
   fs.copyFileSync(`${SRC}/${ad.id}.jpg`, file)
   return { type: 'photo', file, v: { layout: 'book', theme: 'book', font: 'book' }, live: false, thumb: fs.readFileSync(`${SRC}/${ad.id}-thumb.jpg`) }
 }
-const bookUrl = (chat, ad, brand) => brand === 'nomadly' ? `${BOT_LINK()}?start=open_esim` : `${SITE()}${ad.web}?utm_source=telegram&utm_medium=channel&utm_campaign=${encodeURIComponent(chat.replace('@', ''))}&utm_content=${ad.id}`
+const bookUrl = (chat, ad, brand) => brand === 'nomadly' || !ad.web ? `${BOT_LINK()}?start=open_${ad.hub}` : `${SITE()}${ad.web}?utm_source=telegram&utm_medium=channel&utm_campaign=${encodeURIComponent(chat.replace('@', ''))}&utm_content=${ad.id}`
+
+async function postBook(chat, slotKey, book, brand, media, prepare) {
+  const url = bookUrl(chat, book, brand)
+  const text = htmlText(book, url, brand)
+  const rec = { chat, brand, url, pillar: 'feature', topicId: book.id, mediaId: book.id, visual: 'book', steps: null, live: false, fallback: null, sig: sigOf(book.id, media.v), extra: null, text, thumb: media.thumb.toString('base64') }
+  if (prepare) { await col.updateOne({ _id: slotKey }, { $set: { status: 'prepared', ...rec, media: { type: 'photo', file: media.file, files: null } } }); log(`[ChannelAds] prepared ${brand} ${book.id} (book) for ${chat}`); return { prepared: true } }
+  if (dryRun()) { await col.updateOne({ _id: slotKey }, { $set: { status: 'simulated', ...rec } }); log(`[ChannelAds] (preview) would post ${book.id} (book) to ${chat}`); return { simulated: true, chat, pillar: 'feature', topicId: book.id, visual: 'book', text } }
+  const messageId = await send(chat, media, text, url, brand)
+  await col.updateOne({ _id: slotKey }, { $set: { status: 'posted', ...rec, messageId } })
+  log(`[ChannelAds] posted ${brand} ${book.id} (book) to ${chat} (#${messageId})`)
+  return { posted: true, chat, pillar: 'feature', topicId: book.id, visual: 'book', messageId }
+}
 
 const sigOf = (topicId, v) => `${topicId}|${v.layout}|${v.theme}|${v.font}`
 
 // Posts one (slotKey makes it once-only across the app slots and restarts).
 // prepare=true builds the visual ahead of the slot and keeps it on disk; publish() sends it on time.
-async function postNow(chat = TARGETS()[0]?.chat, slotKey = `manual:${chat}:${Date.now()}`, { prepare = false, brand = homeBrand(chat) } = {}) {
+async function postNow(chat = TARGETS()[0]?.chat, slotKey = `manual:${chat}:${Date.now()}`, { prepare = false, brand = homeBrand(chat), book: bookId = null } = {}) {
+  const forceBook = bookId ? BOOK_ADS.find(x => x.id === bookId) : null
+  if (bookId && !forceBook) return { error: `unknown poster ${bookId}` }
   try { await col.insertOne({ _id: slotKey, chat, brand, at: new Date(), status: 'claimed' }) } catch (e) { if (e.code === 11000) return { skipped: 'already posted' }; throw e }
   let media = null, keep = false
   try {
-    const book = await pickBook(chat)
+    const book = forceBook || await pickBook(chat)
     if (book) {
       media = bookMedia(book)
-      const url = bookUrl(chat, book, brand)
-      const text = htmlText(book, url, brand)
-      const rec = { chat, brand, url, pillar: 'feature', topicId: book.id, mediaId: book.id, visual: 'book', steps: null, live: false, fallback: null, sig: sigOf(book.id, media.v), extra: null, text, thumb: media.thumb.toString('base64') }
-      if (prepare) { await col.updateOne({ _id: slotKey }, { $set: { status: 'prepared', ...rec, media: { type: 'photo', file: media.file, files: null } } }); keep = true; log(`[ChannelAds] prepared ${brand} ${book.id} (book) for ${chat}`); return { prepared: true } }
-      if (dryRun()) { await col.updateOne({ _id: slotKey }, { $set: { status: 'simulated', ...rec } }); log(`[ChannelAds] (preview) would post ${book.id} (book) to ${chat}`); return { simulated: true, chat, pillar: 'feature', topicId: book.id, visual: 'book', text } }
-      const messageId = await send(chat, media, text, url, brand)
-      await col.updateOne({ _id: slotKey }, { $set: { status: 'posted', ...rec, messageId } })
-      log(`[ChannelAds] posted ${brand} ${book.id} (book) to ${chat} (#${messageId})`)
-      return { posted: true, chat, pillar: 'feature', topicId: book.id, visual: 'book', messageId }
+      const r = await postBook(chat, slotKey, book, brand, media, prepare)
+      keep = !!r.prepared
+      return r
     }
     const p = await plan(chat, brand)
     const cap = await caption(p.pillar, p.topic, p.extra, brand)
