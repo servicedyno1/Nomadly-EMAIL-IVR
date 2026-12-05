@@ -1565,13 +1565,18 @@ async function incrementMinutesUsed(chatId, phoneNumber, minutes) {
 // Telephony infrastructure surcharge per wallet-billed minute on Retell-sourced numbers (extra carrier legs).
 const TELEPHONY_SURCHARGE = parseFloat(process.env.TELEPHONY_SURCHARGE_PER_MIN || '0.05')
 const surchargeOfNum = (num) => (num?.provider === 'retell' ? TELEPHONY_SURCHARGE : 0)
-let _rtNums = null, _rtAt = 0
-async function surchargeFor(phoneNumber) {
+// Plivo numbers carry the surcharge on forwarded minutes only.
+const FORWARD_TYPES = ['Forwarding', 'Bridge_Transfer', 'Plivo_Forwarding']
+let _rtNums = null, _rtAt = 0, _plNums = null
+async function surchargeFor(phoneNumber, callType = null) {
   if (!TELEPHONY_SURCHARGE || !_phoneNumbersOf) return 0
   if (!_rtNums || Date.now() - _rtAt > 300000) {
     const docs = await _phoneNumbersOf.find({ 'val.numbers.provider': 'retell' }).project({ 'val.numbers.phoneNumber': 1, 'val.numbers.provider': 1 }).toArray().catch(() => null)
+    const pl = await _phoneNumbersOf.find({ 'val.numbers.provider': 'plivo' }).project({ 'val.numbers.phoneNumber': 1, 'val.numbers.provider': 1 }).toArray().catch(() => null)
     if (docs) { _rtNums = new Set(docs.flatMap(d => (d.val?.numbers || []).filter(n => n.provider === 'retell').map(n => n.phoneNumber))); _rtAt = Date.now() }
+    if (pl) _plNums = new Set(pl.flatMap(d => (d.val?.numbers || []).filter(n => n.provider === 'plivo').map(n => n.phoneNumber)))
   }
+  if (_plNums?.has(phoneNumber)) return FORWARD_TYPES.includes(callType) ? TELEPHONY_SURCHARGE : 0
   return _rtNums?.has(phoneNumber) ? TELEPHONY_SURCHARGE : 0
 }
 const surchargeNote = (x) => (x ? ` · incl. $${x}/min telephony infrastructure surcharge` : '')
@@ -1606,7 +1611,7 @@ async function billCallMinutesUnified(chatId, phoneNumber, minutesBilled, destin
       }
     } catch (e) { log(`[Voice] Loyalty tier lookup error: ${e.message}`) }
   }
-  const surcharge = await surchargeFor(phoneNumber).catch(() => 0)
+  const surcharge = await surchargeFor(phoneNumber, callType).catch(() => 0)
   if (surcharge) rate = +(rate + surcharge).toFixed(4)
   const sNote = surchargeNote(surcharge)
   const discountLine = tierInfo && loyaltyDiscount > 0
@@ -1832,6 +1837,12 @@ async function playHoldMusicAndTransfer(callControlId, forwardTo, fromNumber, co
   }
   // Backup numbers (busy / no answer → next one) need the tracked bridge path, so they always use it.
   const backups = (Array.isArray(config?.backups) ? config.backups : []).filter(b => b && b !== forwardTo).slice(0, 4)
+  // A call that arrived through Plivo is handed back to Plivo, which forwards it (showing the caller when allowed).
+  if (session && require('./plivo').enabled() && await require('./plivo/voice').handBack(session.to, session.from || config?.presentFrom, [forwardTo, ...backups], config?.ringTimeout).catch(() => false)) {
+    log(`[Voice] Plivo hand-back: ${session.to} call from ${session.from} → ${forwardTo} (Plivo forwards it)`)
+    await _telnyxApi.hangupCall(callControlId).catch(() => {})
+    return
+  }
   if (session && backups.length && !session.transferBackups) session.transferBackups = backups
   // "Announce the caller": the phone that answers hears who is calling and for which number, then is connected.
   const announce = !!(config?.inbound && config.announceCaller && session)
@@ -1846,7 +1857,7 @@ async function playHoldMusicAndTransfer(callControlId, forwardTo, fromNumber, co
   let via = null
   if (config?.inbound) {
     via = process.env.CALLER_ID_PASSTHROUGH_TRUNK || null
-    if (!(config.showCallerId && via && /^\+1\d{10}$/.test(String(forwardTo)) && String(callControlId).startsWith('ae:'))) { presentFrom = null; via = null }
+    if (!(config.showCallerId && via && (!session?.num || require('./capabilities').showCallerFor(session.num) === 'ok') && /^\+1\d{10}$/.test(String(forwardTo)) && String(callControlId).startsWith('ae:'))) { presentFrom = null; via = null }
   }
 
   if (useHoldMusic) {
@@ -3637,7 +3648,7 @@ async function handleOutboundSipCall(payload) {
   const trunkOpt = viaEngine && num.provider === 'multitel' && process.env.CALLER_ID_PASSTHROUGH_TRUNK ? { trunk: process.env.CALLER_ID_PASSTHROUGH_TRUNK } : {}
   // MultiTEL / Infobip numbers whose softphone call reached us over Telnyx (e.g. the free SIP test login) are
   // placed the same way — the test shows our test caller ID, otherwise the number's own.
-  const viaTelnyx = num.provider === 'telnyx' || ['multitel', 'infobip', 'retell', '2chat'].includes(num.provider) || (!!lookupResult?.isTestCall && num.provider !== 'twilio')
+  const viaTelnyx = num.provider === 'telnyx' || ['multitel', 'infobip', 'retell', '2chat', 'plivo'].includes(num.provider) || (!!lookupResult?.isTestCall && num.provider !== 'twilio')
   if (viaTelnyx || viaEngine) {
     const callerDisplay = num.phoneNumber || 'TEST-SIP'
     log(`[Voice] Outbound SIP (Telnyx): ${callerDisplay} → ${destination} — routing to PSTN`)
@@ -4258,10 +4269,16 @@ async function multitelNumbers() {
     for (const n of d.val?.numbers || []) if (owned.has(n.phoneNumber) && !/released|expired|cancel/i.test(String(n.status || ''))) out.add(n.phoneNumber)
   return [...out]
 }
+// This brand's Plivo numbers: Plivo sends their calls to our SIP server, so the DID must map to this brand's app.
+async function plivoNumbers() {
+  if (!_db || !require('./plivo').enabled()) return []
+  const docs = await _db.collection('phoneNumbersOf').find({ 'val.numbers.provider': 'plivo' }, { projection: { 'val.numbers.phoneNumber': 1, 'val.numbers.provider': 1, 'val.numbers.status': 1 } }).toArray()
+  return docs.flatMap(d => (d.val?.numbers || []).filter(n => n.provider === 'plivo' && !/released|expired|cancel/i.test(String(n.status || ''))).map(n => n.phoneNumber))
+}
 async function telnyxDidSync() {
   const nums = await telnyxSipNumbers()
   const zdNums = await zadarmaNumbers()
-  const all = [...nums, ...zdNums, ...await multitelNumbers()]
+  const all = [...nums, ...zdNums, ...await multitelNumbers(), ...await plivoNumbers()]
   if (all.length) await require('./callengine').setDidApps(all)
 }
 const { LINK_RETRY_MS: BIRD_LINK_RETRY_MS, LINK_ROUNDS: BIRD_LINK_ROUNDS } = require('./bird-callerid-verify')
@@ -4280,7 +4297,7 @@ async function birdAutoLinkTick() {
   const rt = require('./retell')
   const rtOwned = rt.enabled() ? new Set((await rt.listOwned().catch(() => null) || []).map(n => n.phone_number)) : new Set()
   for (const d of await _db.collection('phoneNumbersOf').find({}, { projection: { 'val.numbers.phoneNumber': 1, 'val.numbers.status': 1, 'val.numbers.capabilities': 1, 'val.numbers.provider': 1 } }).toArray())
-    for (const n of d.val?.numbers || []) if ((sw.has(n.phoneNumber) || (n.provider === 'retell' && n.status !== 'provisioning' && (!rtOwned.size || rtOwned.has(n.phoneNumber))) || (n.provider === '2chat' && n.status === 'active')) && n.capabilities?.voice !== false && !/released|expired|cancel|provisioning|failed/i.test(String(n.status || ''))) numbers.add(n.phoneNumber)
+    for (const n of d.val?.numbers || []) if ((sw.has(n.phoneNumber) || (n.provider === 'retell' && n.status !== 'provisioning' && (!rtOwned.size || rtOwned.has(n.phoneNumber))) || (['2chat', 'plivo'].includes(n.provider) && n.status === 'active')) && n.capabilities?.voice !== false && !/released|expired|cancel|provisioning|failed/i.test(String(n.status || ''))) numbers.add(n.phoneNumber)
   const wanted = [...require('./signalwire').birdWanted].filter(n => sw.has(n))
   const onGiveUp = (n, why) => {
     const msg = `🚨 [Bird] ${n} still can't show as caller ID on outgoing calls after ${BIRD_LINK_ROUNDS} tries (${why || 'no code'}). Calls in work; calls out show "pending". Check Bird → Verified numbers.`
@@ -7312,6 +7329,7 @@ async function resolveOtp(callControlId, action, message) {
 }
 
 module.exports = {
+  walletBalanceUsd: async (chatId) => (await getBalance(_walletOf, chatId)).usdBal,
   surchargeOfNum,
   resolveOtp,
   pendingIvrConfirms, resolveIvrConfirm,

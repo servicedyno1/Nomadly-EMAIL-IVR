@@ -264,7 +264,7 @@ function wrap(t) {
     return t.getNumberCapabilities(phoneNumber)
   }
   w.updateNumber = (id, updates) => (txs.isTx(id) ? Promise.resolve(true) : voice.isSw(id) ? rest.configureNumber(String(id).slice(3)) : t.updateNumber(id, updates))
-  w.releaseNumber = (id) => (tc.isTc(id) ? tc.releaseNumber(id) : rt.isRt(id) ? rt.releaseNumber(id) : txs.isTx(id) ? txs.releaseNumber(id) : voice.isSw(id) ? rest.releaseById(id) : ib.isIb(id) ? ib.releaseNumber(id) : mt.isMt(id) ? mt.releaseNumber(id) : bird.isBird(id) ? bird.releaseNumber(id) : t.releaseNumber(id))
+  w.releaseNumber = (id) => (require('../plivo').isPl(id) ? require('../plivo').releaseNumber(id) : tc.isTc(id) ? tc.releaseNumber(id) : rt.isRt(id) ? rt.releaseNumber(id) : txs.isTx(id) ? txs.releaseNumber(id) : voice.isSw(id) ? rest.releaseById(id) : ib.isIb(id) ? ib.releaseNumber(id) : mt.isMt(id) ? mt.releaseNumber(id) : bird.isBird(id) ? bird.releaseNumber(id) : t.releaseNumber(id))
   w.releaseByPhoneNumber = async (phoneNumber) => {
     if (txs.enabled() && await txs.releaseByPhoneNumber(String(phoneNumber).replace(/[^+\d]/g, '')).catch(() => false)) return true
     if (swOn()) { const r = await rest.releaseByPhoneNumber(String(phoneNumber).replace(/[^+\d]/g, '')); if (r !== null) return r }
