@@ -111,7 +111,7 @@ function OptionList({ list, setList, prefix, render }) {
     <div className="space-y-3">
       {list.map((o, i) => render(o, i, used, (n) => setList(list.map((x, j) => (j === i ? n : x))), () => setList(list.filter((_, j) => j !== i))))}
       {free && <button type="button" className="civr-btn civr-btn-ghost civr-btn-sm" onClick={() => setList([...list, { digit: free, action: 'forward', label: '' }])} data-testid={`${prefix}-add-option-button`}><Plus className="w-4 h-4" />Add key {free}</button>}
-      {prefix === 'ivr' && <p className="text-xs text-[var(--c-muted)]" data-testid="ivr-outgoing-hint">This menu is for people who call you. For calls you make (text, email, fax or payment link when they press a key), use <Link to={cp('/app/quick-call')} className="underline" data-testid="ivr-hint-quick-call">Quick call</Link> or <Link to={cp('/app/campaigns/new')} className="underline" data-testid="ivr-hint-campaigns">Campaigns</Link>.</p>}
+      {prefix === 'ivr' && <p className="text-xs text-[var(--c-muted)]" data-testid="ivr-outgoing-hint">This menu is for people who call you. For calls you make (text, email or fax when they press a key), use <Link to={cp('/app/quick-call')} className="underline" data-testid="ivr-hint-quick-call">Quick call</Link> or <Link to={cp('/app/campaigns/new')} className="underline" data-testid="ivr-hint-campaigns">Campaigns</Link>.</p>}
     </div>
   );
 }

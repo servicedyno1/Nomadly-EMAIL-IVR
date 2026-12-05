@@ -72,7 +72,7 @@ function menu(acts, nested, maxSub = 1) {
       if (r.action === 'pay') {
         o.payNote = str(r.payNote, 300); o.message = str(r.message, 300); o.after = r.after === 'menu' ? 'menu' : 'hangup'; if (/^(es|mn)_[0-9a-f]+$/.test(String(r.smsFrom))) o.smsFrom = String(r.smsFrom)
         const amt = Math.round(Number(r.amount) * 100) / 100
-        if (acts === OB_ACTS ? r.payVia !== 'own' : r.payVia === 'mollie') Object.assign(o, { payVia: 'mollie', ...(amt >= 1 && amt <= 5000 ? { amount: amt } : {}), currency: PAY_CUR.includes(String(r.currency).toUpperCase()) ? String(r.currency).toUpperCase() : acts === OB_ACTS ? 'EUR' : 'USD', description: str(r.description, 80) })
+        if (acts === OB_ACTS ? r.payVia !== 'own' : r.payVia === 'mollie' || (r.payVia !== 'provider' && r.payVia !== 'link' && !/^https:\/\//i.test(String(r.payUrl || '').trim()) && Number(r.amount) >= 1)) Object.assign(o, { payVia: 'mollie', ...(amt >= 1 && amt <= 5000 ? { amount: amt } : {}), currency: PAY_CUR.includes(String(r.currency).toUpperCase()) ? String(r.currency).toUpperCase() : acts === OB_ACTS ? 'EUR' : 'USD', description: str(r.description, 80) })
         else { o.payUrl = /^https:\/\//i.test(String(r.payUrl || '').trim()) ? str(r.payUrl, 300) : ''; if (acts === OB_ACTS) o.payVia = 'own' }
       }
       if (r.action === 'collect') { o.prompt = str(r.prompt, 300); const n = Math.round(Number(r.length)); o.length = Number.isFinite(n) ? Math.min(20, Math.max(1, n)) : 6; o.webhook = /^https:\/\//i.test(String(r.webhook || '').trim()) ? str(r.webhook, 300) : ''; o.forwardTo = phone(r.forwardTo); o.message = str(r.message, 300) }
@@ -488,7 +488,7 @@ function invented(screen, patch, messages, current) {
 // What one key does, in plain words, straight from the filled-in fields.
 function keyDoes(o, them) {
   const then = ['sms', 'pay', 'email', 'notify', 'webhook', 'fax'].includes(o.action) && o.after === 'menu' ? ', then replays the menu' : ''
-  const pay = () => (o.payVia === 'provider' ? 'texts a payment link from your payment account' : o.payVia === 'mollie' || (!o.payVia && !o.payUrl && o.amount) ? `texts a ${o.amount || '?'} ${o.currency || ''} CloudIVR payment link${o.description ? ` (${o.description})` : ''}, paid into your wallet`.replace('  ', ' ') : 'texts your own payment link')
+  const pay = () => (o.payVia === 'provider' ? 'texts a payment link from your payment account' : o.payVia === 'mollie' || (!o.payVia && !o.payUrl) ? `texts a ${o.amount || '?'} ${o.currency || ''} CloudIVR payment link${o.description ? ` (${o.description})` : ''}, paid into your wallet`.replace('  ', ' ') : 'texts your own payment link')
   const subKeys = (o.subMenu?.options || o.options || []).map(x => x.digit).join(', ')
   const d = {
     forward: `connects ${them} to ${o.forwardTo || 'a phone'}`, message: 'reads a message, then hangs up', sms: `texts ${them}`, pay: pay(),
