@@ -6,7 +6,7 @@ const notify = require('./notify')
 const BOTS = [
   { key: 'nomadly', name: 'Nomadly bot', ready: true },
   { key: 'wl', name: 'WL bot (@smadavv_bot)', ready: false },
-  { key: 'voodoo', name: 'Voodoo bot (@Voodoo_landbot)', ready: false },
+  { key: 'voodoo', name: 'Voodoo bot (@VoodoolandV3bot)', ready: false },
   { key: 'proshop', name: 'ProShop bot (@ProshopHQ_bot)', ready: false },
 ]
 const LIVE = ['active', 'suspended']
