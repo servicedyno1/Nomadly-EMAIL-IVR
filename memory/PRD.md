@@ -1212,3 +1212,12 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - 2026-12-05 14:40 Plivo SIP trunk LIVE on SIP server 188.166.34.29: Zentrunk outbound trunk 20472277949013865.zt.plivo.com (secure=true = TLS + SRTP), IP ACL bed7fa07… (188.166.34.29), credential a557c098… (user cloudivrsip; password only in /etc/asterisk/pjsip_plivo.conf). Endpoint `plivo` uses its own transport-tls-plivo :5072 with verify_server=no, because pjproject rejects Plivo's wildcard cert *.zt.plivo.com ("server identity does not match"). Repo copy: ops/sip-server/asterisk/pjsip_plivo.conf (password placeholder). Not used by any traffic yet (CALL_ENGINE_TRUNK unchanged).
 - Trunk tests to landing 18589109771: caller ID +15109393784 (Plivo-verified) arrived ✅. Caller ID +12678718206 (unverified) was refused by Zentrunk: hangup 4190 unknown_caller_id. The Voice API also refuses an unverified `from`: "not associated with your account".
 - ⇒ Plivo shows the ORIGINAL caller on forwarding only when the call first lands on a Plivo number that Plivo forwards with <Dial> (proved at 14:28). Our current path (Retell → Infobip → our engine → outbound trunk) can't pass the original caller through Plivo. MultiTEL stays the caller-ID passthrough trunk.
+
+## 2026-12-05 — Plivo Business-plan inbound (System 2) LIVE on app-main
+- Outbound: ALL customer outbound calls go via Bird (CALL_ENGINE_TRUNK=bird). Plivo outbound Zentrunk/credential/ACL deleted; Plivo is inbound-only.
+- New Business-plan US/CA numbers bought on Plivo; Plivo app `cloudivr-<host>` (answer/hangup/fallback webhooks, V3 signature verified, matches Plivo SDK).
+- Verified live: Bird call → Plivo test number +15102017854 → signed /plivo/answer → Plivo dials our SIP → Asterisk [from-plivo] → call engine (answered + recorded).
+- Bird→Plivo link (Bird caller-ID verification of the Plivo number): Bird's verification call NEVER reached Plivo (no Plivo call log) — same Bird-side failure seen for +15109393784. Blocked on Bird; escalate to Bird support.
+- Gate migration run on app-main: lower-plan showCallerId turned off, one notice per account (account 5000000000000143). CALLER_ID_PASSTHROUGH_LIVE is unset on prod (MultiTEL passthrough off).
+- Surcharge $0.05/forwarded min on Plivo numbers. WL brands not yet updated (WhiteLabel branch).
+- Open: Plivo test number +15102017854 still owned (release when done).
