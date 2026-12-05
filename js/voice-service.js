@@ -4903,7 +4903,7 @@ ${formatPhone(session.from)} ${saved ? 'is now on your do-not-call list.' : 'ask
     // falls through
     case 'sms': {
       session.phase = 'ivr_sms'
-      const r = await sendIvrText(chatId, option, session.from)
+      const r = await sendIvrText(chatId, option, session.from, num.phoneNumber)
       const said = r.ok ? (option.message || ivrL.textSent) : ivrL.textFailed
       if (option.after === 'menu') {
         session.ivrRetried = false
@@ -5335,8 +5335,18 @@ async function pickIvrText(chatId, option) {
   return list[(doc?.n || 0) % list.length]
 }
 
-async function sendIvrText(chatId, option, caller) {
-  const text = await pickIvrText(chatId, option)
+async function sendIvrText(chatId, option, caller, number) {
+  let text
+  if (option.action === 'pay' && option.payVia === 'mollie') {
+    try {
+      const link = await require('./cloudivr-web/mollie').ivrPayLink({ chatId, amount: option.amount, currency: option.currency, description: option.description, payer: caller, phone: caller, smsFrom: option.smsFrom, inboundNumber: number })
+      text = `${option.payNote || `${option.description || 'Payment'}: ${option.amount} ${option.currency}. Pay securely here:`} ${link.url}`
+    } catch (e) {
+      log(`[Voice] IVR payment link for ${caller} failed: ${e.message}`)
+      require('./cloudivr-web/notify').push(chatId, `⚠️ A caller (${caller}) pressed your payment key, but the payment link couldn't be created: ${e.message}`, null, { kind: 'sms' }).catch(() => {})
+      return { error: e.message }
+    }
+  } else text = await pickIvrText(chatId, option)
   const r = await require('./spenza.js').sendSms(chatId, option.smsFrom, caller, text).catch(e => ({ error: e.message }))
   log(`[Voice] IVR text to ${caller}: ${r.error ? 'failed — ' + r.error : 'sent'}`)
   if (r.error) require('./cloudivr-web/notify').push(chatId, `⚠️ A caller (${caller}) pressed a key for a text, but it wasn't sent: ${r.error}`, null, { kind: 'sms' }).catch(() => {})

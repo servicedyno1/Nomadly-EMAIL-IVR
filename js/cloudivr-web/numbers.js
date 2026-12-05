@@ -334,7 +334,12 @@ function validateIvr(body, plan, audioOk = () => true, ctx = {}) {
         if (!/^(es|mn)_[0-9a-f]+$/.test(smsFrom)) throw new Error(`Key ${digit}: pick the number the payment link is texted from.`)
         const payNote = sl.gsmText(String(o.payNote || '').trim()).slice(0, 300)
         const rest = { payNote, smsFrom, message: String(o.message || '').slice(0, 500), after: o.after === 'menu' ? 'menu' : 'hangup', label }
-        if (o.payVia === 'provider') {
+        if (o.payVia === 'mollie' || (!o.payVia && !o.payUrl)) {
+          const amount = Math.round(Number(o.amount) * 100) / 100, currency = String(o.currency || 'USD').toUpperCase()
+          if (!(amount >= 1 && amount <= 5000)) throw new Error(`Key ${digit}: enter an amount between 1 and 5,000.`)
+          if (!require('./mollie').CURRENCIES.includes(currency)) throw new Error(`Key ${digit}: pick a currency.`)
+          out[digit] = { action, payVia: 'mollie', amount, currency, description: txt(o.description, 80) || 'Payment', ...rest }
+        } else if (o.payVia === 'provider') {
           if (!/^ic_[0-9a-f]+$/.test(String(o.connId || ''))) throw new Error(`Key ${digit}: connect your payment provider first.`)
           const currency = String(o.currency || 'USD').toUpperCase()
           if (!/^[A-Z]{3}$/.test(currency)) throw new Error(`Key ${digit}: enter a 3-letter currency, e.g. USD.`)
