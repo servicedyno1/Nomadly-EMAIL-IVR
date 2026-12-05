@@ -1523,12 +1523,14 @@ const isTelnyxIntl = (provider, cc) => provider === 'telnyx' && !['US', 'CA'].in
 // Which provider an order came from (MultiTEL ids 'mt:', Infobip 'ib:'); used so each number routes through its own provider.
 const providerOfOrder = (o) => o?._provider || (String(o?.id || '').startsWith('tc:') ? '2chat' : String(o?.id || '').startsWith('pl:') ? 'plivo' : String(o?.id || '').startsWith('rt:') ? 'retell' : String(o?.id || '').startsWith('mt:') ? 'multitel' : String(o?.id || '').startsWith('ib:') ? 'infobip' : 'telnyx')
 async function telnyxPaidCheckout(chatId, selectedNumber, ctx = {}) {
-  // Business plan US/CA numbers come from Plivo (it forwards calls showing the real caller); a similar number is bought.
+  // Business plan USA numbers come from Plivo (it forwards calls showing the real caller); a similar number is bought.
   const pl = require('./plivo')
-  if (ctx.planKey === 'business' && pl.selling() && pl.sellsType(String(ctx.countryCode || 'US').toUpperCase(), ctx.numberType || 'local') && /^\+1\d{10}$/.test(String(selectedNumber))) {
-    const r = await pl.buySimilar(selectedNumber, ctx).catch(e => { log(`[Plivo] business buy failed: ${e.message}`); return null })
+  if (ctx.planKey === 'business' && pl.selling() && pl.sellsType(String(ctx.countryCode || '').toUpperCase(), ctx.numberType || 'local') && /^\+1\d{10}$/.test(String(selectedNumber))) {
+    let why = 'no similar number in stock'
+    const r = await pl.buySimilar(selectedNumber, ctx).catch(e => { why = e.message; log(`[Plivo] business buy failed: ${e.message}`); return null })
     if (r) return r.phone_numbers[0].phone_number === selectedNumber ? { ...r, _retriedNumber: undefined } : r
     log(`[Plivo] no Business number bought for ${selectedNumber} — falling back to the normal supplier`)
+    notifyAdmin(`⚠️ [Plivo] Business USA number for ${chatId} not bought on Plivo (${why}) — selling ${selectedNumber} from the normal supplier instead. Its forwarded calls will show the business number, not the caller's.`)
   }
   // MultiTEL / Infobip numbers: their own instant buy (with provider backup), never the Telnyx paperwork flow.
   if (require('./multitel').isMtSearched(selectedNumber) || require('./infobip').isIbSearched(selectedNumber) || require('./infobip/requests').isSearched(selectedNumber) || require('./twochat').isTcSearched(selectedNumber)) return telnyxApi.buyNumber(selectedNumber, null, null, { countryCode: ctx.countryCode || 'US', numberType: ctx.numberType || 'local', areaCode: ctx.areaCode || null })

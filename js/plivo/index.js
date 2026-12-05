@@ -1,16 +1,17 @@
 'use strict'
-// Plivo: US/CA numbers for Business plan buyers. Incoming only (calls to these numbers arrive at Plivo, which asks our
+// Plivo: USA numbers for Business plan buyers. Incoming only (calls to these numbers arrive at Plivo, which asks our
 // /plivo/answer webhook what to do); outgoing calls from them go through Bird. Plivo forwards calls showing the real caller.
 const axios = require('axios')
 const log = (...a) => console.log('[Plivo]', ...a)
 const enabled = () => !!(process.env.PLIVO_AUTH_ID && process.env.PLIVO_AUTH_TOKEN)
-// PLIVO_BUSINESS_NUMBERS=true: Business plan US/CA purchases are bought on Plivo.
+// PLIVO_BUSINESS_NUMBERS=true: Business plan USA purchases are bought on Plivo.
 const selling = () => enabled() && String(process.env.PLIVO_BUSINESS_NUMBERS || '').toLowerCase() === 'true'
 const http = () => axios.create({ baseURL: `https://api.plivo.com/v1/Account/${process.env.PLIVO_AUTH_ID}`, auth: { username: process.env.PLIVO_AUTH_ID, password: process.env.PLIVO_AUTH_TOKEN }, timeout: 30000 })
 const errOf = (e) => String(e.response?.data?.error || e.response?.data?.message || e.message)
 const e164 = (n) => `+${String(n || '').replace(/[^\d]/g, '')}`
 const digits = (n) => String(n || '').replace(/[^\d]/g, '')
-const sellsType = (cc, type) => ['US', 'CA'].includes(cc) && (type === 'local' || (cc === 'US' && type === 'toll_free'))
+// Plivo is used only for Business-plan USA numbers; every other country stays on the normal suppliers.
+const sellsType = (cc, type) => cc === 'US' && (type === 'local' || type === 'toll_free')
 const isPl = (id) => String(id || '').startsWith('pl:')
 const selfUrl = () => String(process.env.SELF_URL_PROD || process.env.SELF_URL || '').replace(/\/$/, '')
 
