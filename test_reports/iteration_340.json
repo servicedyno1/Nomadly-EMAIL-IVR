@@ -1,0 +1,40 @@
+{
+  "summary": "Tested the incoming keypad menu CloudIVR (wallet) payment link key and Emily's summary built from the patch, end to end on preview. IMPORTANT: at first the running `nodejs` service (js/start-bot.js, started 16:55) was serving OLD code. The edits were saved at 17:09-17:11 and Node has no hot reload, so 10 of 13 API tests failed (save returned 'enter a web address that starts with https://', no inboundNumber, support said 'cannot'). After `sudo supervisorctl restart nodejs` all 13 API tests passed. 22 node unit checks: 21 passed, 1 failed (a robustness gap, see below). UI (Playwright, desktop): the three pills show with CloudIVR payment link selected by default for a new key. The amount field, currency select (USD default; USD EUR GBP CAD CHF PLN SEK DKK NOK), description and wallet hint are all there. Own link shows the https input; provider shows the connection picker. Saving with no amount shows 'Key 4: enter an amount between 1 and 5,000.' Saving with 75 works and is still there after a reload. The flow checker shows 'texts a CloudIVR payment link for 75 USD (paid into your wallet), then hangs up' and the tree shows 'CloudIVR link · 75 USD → wallet'. Keypad payments shows 'Incoming call to +13341112222'. Emily panel on Keypad menu: 4 of 4 LLM runs (3 API + 1 UI) gave key 1 pay/mollie/75/USD, key 2 voicemail, key 0 forward. Every 'Key N →' line matched the patch, and Fill in the form applied it correctly. Emily via API for Quick call (2 runs) and campaign (1 run): the summary matched the patch, including the stop key and 'Pressed nothing'. Support chat now says incoming menus CAN do it, but in 2 of 3 answers it pointed users to the WRONG page to set it up.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "nodejs service (all /api/cloudivr-web)", "issue": "The running Node process was serving code from before the edits (no hot reload for js/). Nothing worked until `sudo supervisorctl restart nodejs`. The tester restarted it. Remember to restart after editing js/ and before handing over or deploying.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/cloudivr-web/support/chat", "issue": "Knowledge (support.js line 41/46): the 'Setting these up' / 'Route each key' steps only describe Quick IVR call / Campaigns. For 'Can my incoming keypad menu send a CloudIVR payment link… where do I set it up?' the bot said yes, then sent the user to 'Quick IVR call page or Campaigns → Route each key' (2 of 3 answers). Add the incoming path: My numbers → the number → Keypad menu tab → Add key → 'Text a payment link' → CloudIVR payment link (or ask Emily on that tab)."},
+      {"endpoint": "assist.js menu() for screen ivr (line ~75)", "issue": "Gap between Emily's summary and the form: for incoming menus the mollie branch runs only when r.payVia === 'mollie'. If the model sends a pay key with amount but no payVia (and no payUrl), the amount/currency/description are dropped and payUrl is set to ''. The form and server then treat the key as a CloudIVR link (no payVia, no payUrl) with an empty amount, while keyDoes() says 'texts your own payment link'. Same in keepLive: an existing mollie key re-proposed without payVia loses its amount. The live LLM always sent payVia in 4 runs, so this is a robustness issue. Fix: in IVR mode treat `r.payVia !== 'link' && !https payUrl` as mollie, and in keyDoes treat !payVia && !payUrl as mollie even without an amount. Reproduce with backend/tests/test_ivr_wallet_paylink_unit.js."},
+      {"endpoint": "PUT /numbers/:phone/ivr", "issue": "Existing behaviour: pay keys' smsFrom is only checked against the es_/mn_ id format. Unlike sms keys it is not checked against the owner's esimLines (numbers.js ~line 941 checks only action==='sms'). Consider including pay keys in that ownership check."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Number → Keypad menu tab", "issues": ["The hint under the keys (data-testid ivr-outgoing-hint, IvrTab.js line 114) still says 'For calls you make (text, email, fax or payment link when they press a key), use Quick call or Campaigns'. Incoming menus now offer the payment link, so this is misleading. Drop 'payment link' from that sentence."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_incoming_wallet_paylink_iter340.py", "/app/backend/tests/test_ivr_wallet_paylink_unit.js", "/app/backend/tests/emily_repeat_iter340.py", "/app/test_reports/pytest/pytest_iter340.xml"],
+  "action_items": [
+    "Always `sudo supervisorctl restart nodejs` after editing js/ files (it was stale for this change)",
+    "support.js: add the incoming Keypad menu setup path for the CloudIVR payment link so the bot stops sending users to Quick call/Campaigns",
+    "assist.js menu(): in IVR mode treat a pay key without payVia and without an https payUrl as mollie (keep amount/currency/description), and make keyDoes() agree",
+    "IvrTab.js ivr-outgoing-hint: remove 'payment link' from the 'use Quick call or Campaigns' sentence",
+    "Optional: check that pay-key smsFrom belongs to the owner, like sms keys"
+  ],
+  "critical_code_review_comments": [
+    "PayFields 'via' rule (!payVia && !payUrl → mollie) matches the server and blueprint. Good.",
+    "voice-service sendIvrText for mollie: when payNote is set the SMS is 'payNote url' and leaves out the amount. Acceptable, but no SMS length check is done for the mollie text.",
+    "mollie.CURRENCIES also includes AUD/CZK, which the UI/Emily list leaves out. The server accepts them. Harmless, but the lists are not the same."
+  ],
+  "updated_files": ["/app/backend/tests/test_incoming_wallet_paylink_iter340.py", "/app/backend/tests/test_ivr_wallet_paylink_unit.js", "/app/backend/tests/emily_repeat_iter340.py"],
+  "success_rate": {"backend": "100% API after nodejs restart (13/13); unit 21/22", "frontend": "100% of tested flows"},
+  "seed_data_creation": "Temporarily seeded for the QA account (chatId 5000000000000077): esimLines mn_7e57a1 (+12025550177) and webDeposits ivp_test1 (inboundNumber +13341112222), both tagged testTag TEST_iter340. Both were deleted by id afterwards. The +13341112222 IVR (keys 1 email, 2 stop, 3 hangup, disabled) was restored and checked through the API. No other data was changed. Support chat messages from this testing remain in webSupportChats for the QA account.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "QA has no es_/mn_ texting line of its own. Seed a TEST mobile esimLines doc to save pay keys, and delete it afterwards. Number IVR tab: /cloudivr/app/numbers/%2B13341112222?tab=ivr. Dismiss whats-new-dismiss and cookie-allow-all first. Key rows use the prefix ivr-option-<index>. Emily panel testid prefix: ivr-assist. Restart nodejs before testing js/ changes.",
+  "rca of the issue": "The stale behaviour came from the Node service not reloading: supervisor's nodejs program runs js/start-bot.js with no watcher. Fix: restart it."
+}
