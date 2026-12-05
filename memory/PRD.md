@@ -1221,3 +1221,4 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Gate migration run on app-main: lower-plan showCallerId turned off, one notice per account (account 5000000000000143). CALLER_ID_PASSTHROUGH_LIVE is unset on prod (MultiTEL passthrough off).
 - Surcharge $0.05/forwarded min on Plivo numbers. WL brands not yet updated (WhiteLabel branch).
 - Open: Plivo test number +15102017854 still owned (release when done).
+- 2026-12-05 16:05Z: PLIVO_BUSINESS_NUMBERS=false on app-main per user — ALL purchases (bot + CloudIVR web, incl. Business) back on System 1 (Retell→Infobip, Bird outbound) until Bird verification is fixed. WL bots intentionally NOT rolled out. Re-enable: scripts/set_prod_env.sh PLIVO_BUSINESS_NUMBERS true app-main.
