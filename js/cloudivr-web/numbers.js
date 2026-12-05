@@ -181,6 +181,7 @@ function _publicNumber(n, numbers) {
   return {
     phoneNumber: n.phoneNumber, country: n.country, countryName: n.countryName, type: n.type,
     plan: n.plan, planName: plan.name || n.plan, planPrice: n.planPrice, status: n.status, autoRenew: n.autoRenew !== false,
+    callerIdForwarding: require('../capabilities').showCallerFor(n),
     assigning: n.status === 'provisioning' && require('../infobip/requests').isSearched(n.phoneNumber),
     companyDetails: n.companyDetails?.needs?.length ? { needs: n.companyDetails.needs, localOnly: !!n.companyDetails.localOnly } : null,
     registration: n.registration ? { status: n.registration.status, documentsSent: !!n.registration.documentsSent, needsDetails: n.registration.status === 'needs_details', ...(n.registration.status === 'needs_details' ? { level: n.registration.level || 0, refundBy: new Date(new Date(n.registration.since).getTime() + 14 * 864e5).toISOString() } : {}) } : null,
@@ -503,7 +504,7 @@ function routes(router, deps) {
     phoneNumber: n.phone_number,
     region: (n.region_information || []).map(r => r.region_name).filter(Boolean).join(', '),
     capabilities: { ...(n._capabilities || { voice: true, sms: false, fax: false }), ...(n._signalwire ? { fax: false } : {}) },
-    surcharge: ['infobip', 'multitel', 'retell', '2chat'].includes(n._provider) ? require('../number-addons').get(country, type) : round2(numberSurcharge(country, type, n)),
+    surcharge: ['infobip', 'multitel', 'retell', '2chat', 'plivo'].includes(n._provider) ? require('../number-addons').get(country, type) : round2(numberSurcharge(country, type, n)),
     provider: n._provider || null,
     ...(n._assigned ? { assigned: true } : {}), ...(n._onRequest ? { onRequest: true } : {}),
     ...(texting.offerOf(country, type) ? { extraPrice: texting.offerOf(country, type).extraPrice, textPrice: texting.offerOf(country, type).textPrice } : {}),
@@ -548,7 +549,7 @@ function routes(router, deps) {
   // What the line can really do: calls in, calls out (needs the number linked on Bird), texts, fax.
   const withCapacity = async (n) => {
     const c = n.capabilities || {}, bird = require('../bird')
-    const out = c.voice !== false && ['multitel', 'infobip', 'retell', '2chat'].includes(n.provider) && n.status === 'active' && !n.dryRun && bird.enabled() ? await bird.presentable(n.phoneNumber).catch(() => false) : null
+    const out = c.voice !== false && ['multitel', 'infobip', 'retell', '2chat', 'plivo'].includes(n.provider) && n.status === 'active' && !n.dryRun && bird.enabled() ? await bird.presentable(n.phoneNumber).catch(() => false) : null
     return { ...publicNumber(n, n._all), setup: await setupStatus.of(db, n), capacity: { callsIn: c.voice !== false, callsOut: c.voice === false ? false : out === null ? c.voice !== false : out ? true : 'pending', texts: !!c.sms && n.features?.sms === true, fax: !!c.fax } }
   }
   router.get('/numbers', h(async (req, res) => { const all = await myNumbers(req.webChatId); res.json({ numbers: await Promise.all(all.map(n => withCapacity({ ...n, _all: all }))) }) }))
@@ -569,7 +570,7 @@ function routes(router, deps) {
   const extraPriceOf = (country, type) => texting.offerOf(country, type)?.extraPrice ?? phoneConfig.SUB_NUMBER_BASE_PRICE
   const searchSimilar = async (country, type, areaCode) => (await unheld(await telnyxApi.searchNumbers(country, type, areaCode, 6))).map(n => ({
     phoneNumber: n.phone_number, capabilities: n._capabilities || { voice: true, sms: false, fax: false },
-    surcharge: ['infobip', 'multitel', 'retell', '2chat'].includes(n._provider) ? require('../number-addons').get(country, type) : round2(numberSurcharge(country, type, n)), cost: { monthly: parseFloat(n.cost_information?.monthly_cost) || 0, upfront: parseFloat(n.cost_information?.upfront_cost) || 0 },
+    surcharge: ['infobip', 'multitel', 'retell', '2chat', 'plivo'].includes(n._provider) ? require('../number-addons').get(country, type) : round2(numberSurcharge(country, type, n)), cost: { monthly: parseFloat(n.cost_information?.monthly_cost) || 0, upfront: parseFloat(n.cost_information?.upfront_cost) || 0 },
   }))
 
   // Account currently holding this number (anyone, including the buyer), or null.
@@ -668,7 +669,7 @@ function routes(router, deps) {
       const viaMultitel = order._provider === 'multitel' || String(order.id || '').startsWith('mt:')
       const viaRetell = order._provider === 'retell' || String(order.id || '').startsWith('rt:')
       const via2chat = order._provider === '2chat' || String(order.id || '').startsWith('tc:')
-      const viaInfobip = viaMultitel || viaRetell || via2chat || order._provider === 'infobip' || String(order.id || '').startsWith('ib:') // own routing, no Telnyx steps
+      const viaInfobip = viaMultitel || viaRetell || via2chat || order._provider === 'plivo' || order._provider === 'infobip' || String(order.id || '').startsWith('ib:') // own routing, no Telnyx steps
       if (!dryRun() && !viaInfobip && tr.callControlAppId) await telnyxApi.assignNumberToCallControlApp(selected, tr.callControlAppId)
 
       let sipUsername = phoneConfig.generateSipUsername(), sipPassword = phoneConfig.generateSipPassword()
@@ -680,7 +681,7 @@ function routes(router, deps) {
       const caps = { voice: hit.capabilities.voice !== false, sms: !!hit.capabilities.sms, mms: !!hit.capabilities.mms, fax: !!hit.capabilities.fax }
       const expiresAt = coterm ? new Date(coterm) : new Date(); if (!coterm) expiresAt.setMonth(expiresAt.getMonth() + 1)
       const doc = {
-        phoneNumber: selected, telnyxOrderId: order.id, provider: viaMultitel ? 'multitel' : viaRetell ? 'retell' : via2chat ? '2chat' : viaInfobip ? 'infobip' : 'telnyx', ...(order._landingNumber ? { landingNumber: order._landingNumber } : {}), country, countryName: c.name,
+        phoneNumber: selected, telnyxOrderId: order.id, provider: viaMultitel ? 'multitel' : viaRetell ? 'retell' : via2chat ? '2chat' : order._provider === 'plivo' ? 'plivo' : viaInfobip ? 'infobip' : 'telnyx', ...(order._landingNumber ? { landingNumber: order._landingNumber } : {}), country, countryName: c.name,
         ...(order._needsRegistration || regIssue ? { registration: { status: regIssue ? 'needs_details' : 'pending', level: offer?.level || 0, since: new Date().toISOString(), paid: price } } : {}),
         type, plan: planKey, planPrice: round2(base), ...(!sub && phoneConfig.planAddon(planKey, country, type, hit.surcharge || 0) ? { numberSurcharge: round2(phoneConfig.planAddon(planKey, country, type, hit.surcharge || 0)) } : {}), purchaseDate: new Date().toISOString(), expiresAt: expiresAt.toISOString(), autoRenew: autoRenew !== false, status: order._pending || order._needsForwarding ? 'provisioning' : 'active', ...(order._needsForwarding ? { awaitingForward: true } : {}),
         sipUsername, sipPassword, telnyxSipUsername: tUser, telnyxSipPassword: tPass, telnyxCredentialId: tCredId, sipDomain: phoneConfig.WEB_SIP_DOMAIN,
@@ -768,7 +769,10 @@ function routes(router, deps) {
     const ringTimeout = Math.min(60, Math.max(10, parseInt(req.body.ringTimeout, 10) || 25))
     const bk = mode === 'disabled' ? { list: [] } : parseBackups(req.body.backups, [to, req.num.phoneNumber])
     if (bk.error) return bad(res, 400, 'invalid_backup', bk.error)
-    const value = { enabled: mode !== 'disabled', mode, forwardTo: to, ringTimeout, holdMusic: !!req.body.holdMusic, backups: bk.list, showCallerId: !!req.body.showCallerId && require('../capabilities').callerPassthrough(), announceCaller: !!req.body.announceCaller }
+    const cidState = require('../capabilities').showCallerFor(req.num)
+    if (req.body.showCallerId && mode !== 'disabled' && cidState === 'upgrade') return bad(res, 403, 'business_plan_required', 'Showing the caller’s number on forwarded calls needs the Business Plan. Upgrade this number’s plan to turn it on.')
+    if (req.body.showCallerId && mode !== 'disabled' && cidState === 'unsupported') return bad(res, 400, 'caller_id_unsupported', 'This number shows your business number on forwarded calls. Numbers bought with a new Business plan can show the caller’s number.')
+    const value = { enabled: mode !== 'disabled', mode, forwardTo: to, ringTimeout, holdMusic: !!req.body.holdMusic, backups: bk.list, showCallerId: !!req.body.showCallerId && cidState === 'ok', announceCaller: !!req.body.announceCaller }
     await setField(req.webChatId, req.num.phoneNumber, 'features.callForwarding', value)
     // Only one answers: "forward every call" switches the AI agent off.
     const ai = req.num.features?.aiAgent
@@ -1267,7 +1271,7 @@ function routes(router, deps) {
         if (!order || order._verification) throw new Error('The new number could not be reserved — it may have just been taken. Pick another one.')
         const selected = order._retriedNumber || phone
         // Retell / Infobip / MultiTEL numbers route through our own SIP server: no Telnyx app or credential steps.
-        const viaOwn = ['retell', 'infobip', 'multitel', '2chat'].includes(order._provider) || /^(rt|ib|mt|tc):/.test(String(order.id || ''))
+        const viaOwn = ['retell', 'infobip', 'multitel', '2chat', 'plivo'].includes(order._provider) || /^(rt|ib|mt|tc|pl):/.test(String(order.id || ''))
         if (live && !viaOwn && tr.callControlAppId) await telnyxApi.assignNumberToCallControlApp(selected, tr.callControlAppId)
         // SIP apps keep their login: the credential moves to the new number.
         let sip = { telnyxSipUsername: old.telnyxSipUsername || null, telnyxSipPassword: old.telnyxSipPassword || null, telnyxCredentialId: old.telnyxCredentialId || null }

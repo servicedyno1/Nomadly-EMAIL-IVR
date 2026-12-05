@@ -1,6 +1,9 @@
 'use strict'
 // What CloudIVR can and can't do right now, built from the live sales/provider switches. Read by every Emily prompt, the web UI and the bot.
 const callerPassthrough = () => process.env.CALLER_ID_PASSTHROUGH_LIVE === 'true'
+// "Show the caller" on forwarded calls: Business plan only, on Plivo numbers (Plivo forwards with the caller's number)
+// or MultiTEL numbers while the passthrough trunk is live. → 'ok' | 'upgrade' | 'unsupported'
+const showCallerFor = (num) => (num?.plan !== 'business' ? 'upgrade' : num.provider === 'plivo' || (num.provider === 'multitel' && callerPassthrough()) ? 'ok' : 'unsupported')
 const TYPE = { local: 'local', toll_free: 'toll-free', mobile: 'mobile', national: 'national' }
 
 function numbersSold() {
@@ -48,4 +51,4 @@ When asked about something NOT AVAILABLE, say plainly it is not available right 
   return cached
 }
 
-module.exports = { flags, statusText, callerPassthrough }
+module.exports = { flags, statusText, callerPassthrough, showCallerFor }

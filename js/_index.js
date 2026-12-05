@@ -759,7 +759,7 @@ function askAddressAfterPay(chatId, info, number) {
 }
 // Forwarding caller-ID toggle label (business number vs the caller's number on US forwards).
 const annBtn = (f) => f?.announceCaller ? '📣 Announce caller: on' : '📣 Announce caller: off'
-const cidBtn = (f) => !require('./capabilities').callerPassthrough() ? '🪪 Caller ID: my business number' : f?.showCallerId ? "🪪 Caller ID: caller's number (US)" : '🪪 Caller ID: my business number'
+const cidBtn = (f) => f?.showCallerId ? "🪪 Caller ID: caller's number (US)" : '🪪 Caller ID: my business number'
 // One short line per number: number · place · calls/texts · ⚡ instant (address numbers just activate after payment).
 function numLine(r, i, cc, type) {
   const c = r?._capabilities || {}
@@ -1521,8 +1521,15 @@ const isTelnyxIntl = (provider, cc) => provider === 'telnyx' && !['US', 'CA'].in
  * Returns null on failure → caller refunds exactly as before.
  */
 // Which provider an order came from (MultiTEL ids 'mt:', Infobip 'ib:'); used so each number routes through its own provider.
-const providerOfOrder = (o) => o?._provider || (String(o?.id || '').startsWith('tc:') ? '2chat' : String(o?.id || '').startsWith('rt:') ? 'retell' : String(o?.id || '').startsWith('mt:') ? 'multitel' : String(o?.id || '').startsWith('ib:') ? 'infobip' : 'telnyx')
+const providerOfOrder = (o) => o?._provider || (String(o?.id || '').startsWith('tc:') ? '2chat' : String(o?.id || '').startsWith('pl:') ? 'plivo' : String(o?.id || '').startsWith('rt:') ? 'retell' : String(o?.id || '').startsWith('mt:') ? 'multitel' : String(o?.id || '').startsWith('ib:') ? 'infobip' : 'telnyx')
 async function telnyxPaidCheckout(chatId, selectedNumber, ctx = {}) {
+  // Business plan US/CA numbers come from Plivo (it forwards calls showing the real caller); a similar number is bought.
+  const pl = require('./plivo')
+  if (ctx.planKey === 'business' && pl.selling() && pl.sellsType(String(ctx.countryCode || 'US').toUpperCase(), ctx.numberType || 'local') && /^\+1\d{10}$/.test(String(selectedNumber))) {
+    const r = await pl.buySimilar(selectedNumber, ctx).catch(e => { log(`[Plivo] business buy failed: ${e.message}`); return null })
+    if (r) return r.phone_numbers[0].phone_number === selectedNumber ? { ...r, _retriedNumber: undefined } : r
+    log(`[Plivo] no Business number bought for ${selectedNumber} — falling back to the normal supplier`)
+  }
   // MultiTEL / Infobip numbers: their own instant buy (with provider backup), never the Telnyx paperwork flow.
   if (require('./multitel').isMtSearched(selectedNumber) || require('./infobip').isIbSearched(selectedNumber) || require('./infobip/requests').isSearched(selectedNumber) || require('./twochat').isTcSearched(selectedNumber)) return telnyxApi.buyNumber(selectedNumber, null, null, { countryCode: ctx.countryCode || 'US', numberType: ctx.numberType || 'local', areaCode: ctx.areaCode || null })
   const { countryCode = 'US', numberType = 'local', areaCode = null } = ctx
@@ -5056,6 +5063,7 @@ const loadData = async () => {
   }
 
   if (TELEGRAM_ADMIN_CHAT_ID) require('./biz-email').init({ db, bot, adminChatId: TELEGRAM_ADMIN_CHAT_ID })
+  require('./plivo/voice').init({ db, bot, voice: require('./voice-service.js') })
   require('./biz-mail').init({
     db, bot, adminChatId: TELEGRAM_ADMIN_CHAT_ID, selfUrl: SELF_URL,
     deduct: (chatId, amt, meta) => smartWalletDeduct(walletOf, isNaN(chatId) ? chatId : Number(chatId), amt, meta),
@@ -30677,7 +30685,7 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
     let surcharge = getNumberSurcharge(countryCode, numberType)
     // MultiTEL / Infobip numbers: same add-on price as the web checkout.
     // Outside the plan's included countries: the extra-number price (or the admin's country add-on), as on the web.
-    if (['multitel', 'infobip', 'retell', '2chat'].includes(selectedProvider)) surcharge = phoneConfig.planAddon(planKey, countryCode, numberType, require('./number-addons').get(countryCode, numberType))
+    if (['multitel', 'infobip', 'retell', '2chat', 'plivo'].includes(selectedProvider)) surcharge = phoneConfig.planAddon(planKey, countryCode, numberType, require('./number-addons').get(countryCode, numberType))
     let verifyNote = null
     // Telnyx international: live cost + tell the user BEFORE paying what verification follows
     if (isTelnyxIntl(selectedProvider, countryCode)) {
@@ -33035,7 +33043,9 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
     // ── Toggle caller ID shown on forwarded calls ──
     if (String(message || '').startsWith('🪪 Caller ID')) {
       const fwd = num.features?.callForwarding || {}
-      if (!require('./capabilities').callerPassthrough()) return send(chatId, "🪪 Forwarded calls show <b>your business number</b>.\n<i>Showing the caller's number is not available right now.</i>", { parse_mode: 'HTML' })
+      const cidState = require('./capabilities').showCallerFor(num)
+      if (!fwd.showCallerId && cidState === 'upgrade') return send(chatId, "🪪 Forwarded calls show <b>your business number</b>.\n👑 Showing the <b>caller's number</b> on forwarded calls is part of the <b>Business Plan</b>. Upgrade this number's plan to turn it on.", { parse_mode: 'HTML' })
+      if (!fwd.showCallerId && cidState !== 'ok') return send(chatId, "🪪 This number shows <b>your business number</b> on forwarded calls.\n<i>Numbers bought with a new Business plan can show the caller's number.</i>", { parse_mode: 'HTML' })
       const value = { ...fwd, showCallerId: !fwd.showCallerId }
       await updatePhoneNumberFeature(phoneNumbersOf, chatId, num.phoneNumber, 'callForwarding', value)
       num.features.callForwarding = value
@@ -50492,6 +50502,8 @@ app.post('/telnyx/sms-webhook', require('./telnyx-webhook-verify').middleware(lo
 })
 
 // Infobip Calls webhook — events are replayed in Telnyx shape by the Infobip adapter
+// Plivo numbers: incoming-call webhooks (signed).
+app.use('/plivo', require('./plivo/voice').router())
 app.post('/infobip/voice-webhook', express.json({ limit: '1mb' }), async (req, res) => {
   res.sendStatus(200)
   try {
