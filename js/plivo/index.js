@@ -20,7 +20,7 @@ async function ensureApp() {
   if (appId) return appId
   const name = `cloudivr-${new URL(selfUrl()).hostname}`.slice(0, 60)
   const cfg = { answer_url: `${selfUrl()}/plivo/answer`, answer_method: 'POST', hangup_url: `${selfUrl()}/plivo/hangup`, hangup_method: 'POST', fallback_answer_url: `${selfUrl()}/plivo/fallback`, fallback_method: 'POST' }
-  const found = ((await http().get('/Application/', { params: { limit: 50 } })).data.objects || []).find(a => a.app_name === name)
+  const found = ((await http().get('/Application/', { params: { limit: 20 } })).data.objects || []).find(a => a.app_name === name)
   if (found) { appId = found.app_id; if (found.answer_url !== cfg.answer_url) await http().post(`/Application/${appId}/`, cfg); return appId }
   appId = (await http().post('/Application/', { app_name: name, ...cfg })).data.app_id
   log(`created application ${name} (${appId})`)
