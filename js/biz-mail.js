@@ -219,6 +219,22 @@ async function send(box, b) {
   return m
 }
 
+// Resend events for mail we sent: delivery/bounce recorded; first open and any bounce alert the sender's chat.
+const EV = { 'email.delivered': 'delivered', 'email.opened': 'opened', 'email.bounced': 'bounced', 'email.complained': 'complained', 'email.delivery_delayed': 'delayed' }
+async function track(event) {
+  const st = EV[event?.type], rid = event?.data?.email_id
+  if (!st || !rid) return
+  const m = await mails().findOne({ resendSentId: rid, folder: { $ne: 'inbox' } })
+  if (!m) return
+  const first = !m[`${st}At`]
+  await mails().updateOne({ _id: m._id }, { $set: { [`${st}At`]: new Date(event.created_at || Date.now()), status: st }, ...(st === 'opened' ? { $inc: { opens: 1 } } : {}) })
+  if (!first || !['opened', 'bounced', 'complained'].includes(st)) return
+  const icon = { opened: '👀 Opened', bounced: '⚠️ Bounced (not delivered)', complained: '🚫 Marked as spam' }[st]
+  S.bot.sendMessage(m.chatId, `${icon}: <b>${esc(m.subject)}</b>
+To: ${esc((m.to || []).join(', '))}
+From: ${esc(m.from)}`, { parse_mode: 'HTML', ...openBtn(`?m=${m._id}`, '📬 Open email') }).catch(() => {})
+}
+
 // ── Monthly billing: $20 from the wallet; short → paused, reminders for 7 days, then stopped. ──
 async function bill(now = new Date()) {
   for (const b of await boxes().find({ kind: 'customer', status: { $in: ['ready', 'verifying', 'paused'] }, 'billing.nextChargeAt': { $lte: now } }).toArray()) {
@@ -318,7 +334,8 @@ function init({ db, bot, adminChatId, app, selfUrl, deduct, refund, ownDomains, 
   mails().createIndex({ domain: 1, folder: 1, createdAt: -1 }).catch(() => {})
   mails().createIndex({ domain: 1, messageId: 1 }).catch(() => {})
   if (app) app.use('/mail', router())
+  require('./cloudivr-web/inbound-email').setOnEvent((e) => track(e).catch(err => log(`track: ${err.message}`)))
   require('./active-slot').singletonInterval('biz-mail-billing', () => bill().catch(e => log(`billing: ${e.message}`)), 60 * 60000)
 }
 
-module.exports = { init, handleUser, store, notify, send, bill, tgUser, openBtn, router, inlineImages, MONTHLY }
+module.exports = { init, handleUser, store, notify, send, track, bill, tgUser, openBtn, router, inlineImages, MONTHLY }
