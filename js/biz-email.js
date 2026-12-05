@@ -150,6 +150,7 @@ const ON = ['ready', 'verifying', 'paused', 'email_failed']
 async function listKb() {
   const l = await col().find({ status: { $in: ON } }).sort({ createdAt: -1 }).limit(30).toArray()
   const rows = l.filter(x => x._id.length <= 56).map(x => [{ text: `🔍 Check ${x._id}`, callback_data: `bem:c:${x._id}` }, { text: '🛑 Turn off', callback_data: `bem:x:${x._id}` }])
+  if (l.some(x => x.status === 'ready' && String(x.chatId) === String(S.admin))) rows.unshift(...require('./biz-mail').openBtn('', '📬 Open inbox (read & reply)').reply_markup.inline_keyboard)
   return rows.length ? { reply_markup: { inline_keyboard: rows } } : {}
 }
 
@@ -273,7 +274,7 @@ async function forward(doc, attachments = []) {
   const room = 4000 - head.length
   let text = body || '<i>(no text)</i>'
   if (text.length > room) text = `${text.slice(0, room - 40).replace(/<[^>]*$/, '').replace(/<a [^>]*>[^<]*$/, '')}…\n\n<i>(cut — full email attached)</i>`
-  const rows = buttons(links)
+  const rows = [...(saved?._id && box.status === 'ready' ? mail.openBtn(`?m=${saved._id}`, '↩️ Reply / open in inbox').reply_markup.inline_keyboard : []), ...buttons(links)]
   await S.bot.sendMessage(S.admin, head + text, { parse_mode: 'HTML', disable_web_page_preview: true, ...(rows.length ? { reply_markup: { inline_keyboard: rows } } : {}) })
     .catch(() => S.bot.sendMessage(S.admin, `📨 ${doc.subject || '(no subject)'}\nFrom: ${doc.from}\n\n${String(doc.text || '').slice(0, 3500)}`, rows.length ? { reply_markup: { inline_keyboard: rows } } : {}))
   if (doc.html) await S.bot.sendDocument(S.admin, Buffer.from(String(doc.html)), { caption: '📄 Full email — open to see it exactly as sent' }, { filename: 'email.html', contentType: 'text/html' }).catch(e => log(`html doc: ${e.message}`))
