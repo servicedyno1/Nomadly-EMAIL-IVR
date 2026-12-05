@@ -1437,6 +1437,7 @@ captchaDomainButton: (domain, isOff, hasCF) => hasCF ? `${isOff ? '🔴 OFF' : '
  mpPriceUsage: 'Usage: /price 50 to suggest $50',
  mpPriceInvalid: '❌ Invalid amount. Must be $30 - $3,000.',
  mpReported: '✅ Report submitted. Admin will review this conversation.',
+ mpClosed: "🏪 The marketplace isn't available right now.",
  mpChatMode: '⚠️ You\'re in a marketplace chat. Send /done to exit first.',
  mpExistingConv: '💬 You already have an active conversation about this product. Resuming...',
  mpAllCategories: '📋 All Categories',

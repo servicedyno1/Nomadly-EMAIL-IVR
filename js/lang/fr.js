@@ -1283,6 +1283,7 @@ captchaDomainButton: (domain, isOff, hasCF) => hasCF ? `${isOff ? '🔴 OFF' : '
  mpPriceUsage: 'Usage : /price 50 pour proposer 50 $',
  mpPriceInvalid: '❌ Montant invalide. Doit être entre 30 $ et 3 000 $.',
  mpReported: '✅ Signalement envoyé. L\'admin examinera cette conversation.',
+ mpClosed: "🏪 Le marché n'est pas disponible pour le moment.",
  mpChatMode: '⚠️ Vous êtes dans un chat marketplace. Envoyez /done pour quitter.',
  mpExistingConv: '💬 Vous avez déjà une conversation active. Reprise...',
  mpAllCategories: '📋 Toutes les catégories',

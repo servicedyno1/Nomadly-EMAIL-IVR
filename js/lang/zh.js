@@ -1268,6 +1268,7 @@ captchaDomainButton: (domain, isOff, hasCF) => hasCF ? `${isOff ? '🔴 关闭' 
  mpPriceUsage: '用法：/price 50 建议 $50',
  mpPriceInvalid: '❌ 金额无效。必须在 $30 到 $3,000 之间。',
  mpReported: '✅ 举报已提交。管理员将审查此对话。',
+ mpClosed: '🏪 市场目前不可用。',
  mpChatMode: '⚠️ 您正在市场聊天中。发送 /done 退出。',
  mpExistingConv: '💬 您已有关于此产品的活跃对话。恢复中...',
  mpAllCategories: '📋 所有类别',

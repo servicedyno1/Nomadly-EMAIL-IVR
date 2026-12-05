@@ -2268,6 +2268,10 @@ let _pb = null
 const promptBase = () => _pb ??= (HIDE_SMS_APP
   ? SYSTEM_PROMPT.replace(/\n### [^\n]*(BulkSMS -Trial|BulkSMS Trial|\[name\] is not working in my BulkSMS)[^\n]*\n[\s\S]*?(?=\n### |\n## )/g, '\n').split('\n').filter(l => !/BulkSMS -Trial|BulkSMS -Essai|BulkSMS 试用|BulkSMS ट्रायल|BulkSMS Android app/.test(l)).join('\n')
   : SYSTEM_PROMPT)
+  // Marketplace hidden (MARKETPLACE_ON≠true) → drop its sections and say it isn't available.
+  .replace(/\n###? [^\n]*Marketplace[^\n]*\n[\s\S]*?(?=\n### |\n## )/g, (m) => (process.env.MARKETPLACE_ON === 'true' ? m : '\n'))
+  .split('\n').map(l => (process.env.MARKETPLACE_ON === 'true' ? l : l.replace(/🏪 Marketplace\s*\|\s*/, '').replace(' Marketplace is now under ➕ More.', ''))).filter(l => process.env.MARKETPLACE_ON === 'true' || !/^(<b>🏪 Marketplace<\/b>|→ Escrow protects|→ This is likely a scam|- Marketplace |\| 🏪 Marketplace \|)/.test(l.trim())).join('\n')
+  + (process.env.MARKETPLACE_ON === 'true' ? '' : '\n\n## MARKETPLACE\nThe P2P Marketplace is not available right now. If asked, say so briefly and offer the other services; never tell users to open or use it.')
 
 module.exports = {
   _promptBase: () => promptBase(),

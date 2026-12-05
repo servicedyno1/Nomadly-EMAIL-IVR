@@ -7756,6 +7756,7 @@ Tap a button below to change. Changes sync to your phone on next app open.`
       return
     }
 
+    if (process.env.MARKETPLACE_ON !== 'true') { try { await bot.answerCallbackQuery(query.id, { text: translation('t.mpClosed', (await state.findOne({ _id: String(chatId) }))?.userLanguage || 'en'), show_alert: true }) } catch (e) { /* ignore */ } return }
     try { await bot.answerCallbackQuery(query.id) } catch (e) { /* ignore for test/expired queries */ }
 
     const info = await state.findOne({ _id: String(chatId) })
@@ -11575,6 +11576,7 @@ bot?.on('message', msg => {
     },
     // ━━━ Marketplace ━━━
     marketplace: async () => {
+      if (process.env.MARKETPLACE_ON !== 'true') { await send(chatId, trans('t.mpClosed')).catch(() => {}); return goto.displayMainMenuButtons() }
       // Check if user is banned from marketplace
       const mpBan = await marketplaceService.isUserBanned(chatId)
       if (mpBan) {
@@ -37306,7 +37308,7 @@ Select a category:`), k.of(catBtns))
   if (message === user.more) {
     const rows = [[user.emailValidation, user.referEarn]]
     if (process.env.HIDE_BECOME_RESELLER !== 'true') rows.push([user.becomeReseller])
-    rows.push([user.marketplace, user.joinChannel])
+    rows.push(process.env.MARKETPLACE_ON === 'true' ? [user.marketplace, user.joinChannel] : [user.joinChannel])
     if (process.env.EMAIL_BLAST_ON === 'true') rows.push([user.emailBlast])
     rows.push(['🏠 Main Menu'])
     const moreText = {
@@ -39016,7 +39018,7 @@ Tap a button below to change. Changes sync to your phone on next app open.`
       { btn: user.leadsValidation,        kw: ['leads', 'phone lead', 'validate number', 'number validation'] },
       { btn: user.bulkSmsNew,             kw: ['bulk sms', 'bulksms', 'send sms', 'mass sms', 'text blast', 'sms campaign'] },
       { btn: user.virtualCard,            kw: ['virtual card', 'debit card', 'prepaid card'] },
-      { btn: user.marketplace,            kw: ['marketplace', 'escrow'] },
+      ...(process.env.MARKETPLACE_ON === 'true' ? [{ btn: user.marketplace, kw: ['marketplace', 'escrow'] }] : []),
       { btn: user.esimMain,               kw: ['esim', 'e-sim', 't-mobile', 'tmobile', 'sim card'] },
       { btn: user.digitalProducts,        kw: ['twilio', 'telnyx', 'workspace', 'zoho', 'digital product'] },
       { btn: user.wallet,                 kw: ['deposit', 'top up', 'topup', 'add funds', 'add money', 'fund my wallet', 'wallet balance', 'recharge'] },
