@@ -1180,3 +1180,9 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - US number search returns 0 regions (NY/TX/FL/CA) on this new, unfunded account; CA numbers not listable. No phone/email lookup (Bird lookup must stay or move elsewhere).
 - Not yet tested: a real caller-ID verification (needs funds; wait for Bird cooldown on +15109393784 to avoid confusion).
 - 2026-12-05 00:50 UTC: AddCallerID → error 104 'Forbidden command' (new trial account, €0.09, max_sip_registrations 0). Other writes work (AddApplication/DelApplication probe OK, removed). Likely unlocked by a first top-up (card min $10). Test harness ready on droplet: /root/voxarm.js <app-wl> arm <id>|status|restore — temporarily arms birdCallerIdVerify for +15109393784 so prod answers/records the call and stores lastCode (Bird submit fails harmlessly), then restore keeps cooldownUntil. Prod doc not touched yet.
+
+## 2026-12-05 — Voximplant caller-ID add re-checked (not a config error)
+- Auth is fine: GetCallerIDs/GetPhoneNumbers/GetAccountInfo all succeed with account_id+api_key. Unknown method returns 103, but AddCallerID/VerifyCallerID/ActivateCallerID return 104 Forbidden in every parameter form.
+- Voximplant's current CallerIDs reference and Node SDK 5.2.0 expose only GetCallerIDs + DelCallerID: adding/verifying a caller ID is no longer a public API method. Whether the control panel still allows it is unconfirmed.
+- Account 11935013: balance €0.0921, min card top-up $10, no verification docs, 0 numbers, 0 caller IDs.
+- Probe side effect: AddOutboundTestPhoneNumber(+15109393784) succeeded (that is a trial *destination* number, not a caller ID); removed again with DelOutboundTestPhoneNumber. No verification call was triggered.
