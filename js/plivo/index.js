@@ -73,15 +73,17 @@ async function releaseNumber(id) {
 const callRecord = async (uuid) => (await http().get(`/Call/${uuid}/`)).data
 const balance = async () => Number((await http().get('/')).data.cash_credits)
 
-// X-Plivo-Signature-V3: base64(HMAC-SHA256(authToken, url + sorted POST params + "." + nonce)).
+// X-Plivo-Signature-V3 (as Plivo's SDK): POST → `${path}?${sorted query}.${sorted k+v params}.${nonce}`, HMAC-SHA256 base64.
 function validSignature(req, url) {
   const crypto = require('crypto')
   const sig = req.get('X-Plivo-Signature-V3'), nonce = req.get('X-Plivo-Signature-V3-Nonce')
   if (!sig || !nonce) return false
-  const params = req.body || {}
-  const base = url + Object.keys(params).sort().map(k => `${k}${params[k]}`).join('')
+  const u = new URL(url), params = req.body || {}
+  const query = [...u.searchParams.entries()].sort(([a, x], [b, y]) => a.localeCompare(b) || x.localeCompare(y)).map(([k, v]) => `${k}=${v}`).join('&')
+  const body = Object.keys(params).sort().map(k => `${k}${params[k]}`).join('')
+  const base = `${u.origin}${u.pathname}${query || body ? '?' : ''}${query}${query && body ? '.' : ''}${body}`
   const mac = crypto.createHmac('sha256', process.env.PLIVO_AUTH_TOKEN).update(`${base}.${nonce}`).digest('base64')
-  return String(sig).split(',').some(s => s.trim().length === mac.length && crypto.timingSafeEqual(Buffer.from(s.trim()), Buffer.from(mac)))
+  return String(sig).split(',').some(s => s.trim() === mac)
 }
 
 module.exports = { callRecord, enabled, selling, sellsType, isPl, isPlSearched, searchNumbers, buyNumber, buySimilar, releaseNumber, ensureApp, balance, validSignature, e164 }
