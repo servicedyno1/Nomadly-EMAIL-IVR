@@ -1172,3 +1172,10 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 ## 2026-12-04 late — Bird caller ID (Smadav) + bot receptionist FAQ editing
 - Smadav +15109393784 (Retell → Infobip landing +18589109771, chat 7567071974): none of the 30 Bird verification calls reached app-wl. Routing was checked and is correct (Retell fallback, Infobip config "smadav", webhook). At 22:37 UTC two test calls (straight to the landing number, and to the Retell number) both reached app-wl. Retry counter reset; Bird E13002 cooldown until 23:40 UTC, then the auto-linker retries (30 rounds).
 - Bot AI Receptionist now has 📝 FAQs & info (view / add / replace, 6000-char limit), 👋 Greeting (set / standard) and 🏷 Business name. Live on app-main, app-wl, app-voodoo and app-proshop (a0b43d63 / WL 69d2d07). The web app already had FAQ editing (Receptionist → edit → "FAQs & facts").
+
+## 2026-12-05 — Voximplant assessed as a Bird replacement (read-only, keys VOXIMPLANT_ACCOUNT_ID/VOXIMPLANT_API_KEY saved)
+- Account 11935013 created 2026-12-05, active, not frozen, balance €0.09 (EUR), 0 apps/numbers/caller IDs, no verification documents on file. Auth: account_id+api_key form POST to https://api.voximplant.com/platform_api/<Method>; errors come back as HTTP 200 with an error object.
+- Supports verified external caller ID (AddCallerID → VerifyCallerID spoken-code call → ActivateCallerID; 5 call tries / 10 code tries), outbound PSTN via VoxEngine scenarios (StartScenarios) or SIP, inbound SIP, US/CA numbers, live balance API.
+- Rates (EUR/min): US 0.0157, US 8xx 0.023, Canada 0.0092, inbound US 0.0046, SIP leg 0.0037. US local number €1.38 setup + €1.38/month; toll-free €2.76.
+- US number search returns 0 regions (NY/TX/FL/CA) on this new, unfunded account; CA numbers not listable. No phone/email lookup (Bird lookup must stay or move elsewhere).
+- Not yet tested: a real caller-ID verification (needs funds; wait for Bird cooldown on +15109393784 to avoid confusion).
