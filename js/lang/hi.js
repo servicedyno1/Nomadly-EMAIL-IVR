@@ -1267,6 +1267,7 @@ captchaDomainButton: (domain, isOff, hasCF) => hasCF ? `${isOff ? '🔴 बं�
  mpPriceUsage: 'उपयोग: /price 50 ($50 सुझाव देने के लिए)',
  mpPriceInvalid: '❌ अमान्य राशि। $30 से $3,000 के बीच होनी चाहिए।',
  mpReported: '✅ रिपोर्ट जमा। एडमिन इस बातचीत की समीक्षा करेंगे।',
+ mpClosed: '🏪 मार्केटप्लेस अभी उपलब्ध नहीं है।',
  mpChatMode: '⚠️ आप मार्केटप्लेस चैट में हैं। बाहर निकलने के लिए /done भेजें।',
  mpExistingConv: '💬 इस उत्पाद पर आपकी पहले से सक्रिय बातचीत है। जारी...',
  mpAllCategories: '📋 सभी श्रेणियां',
