@@ -18,7 +18,7 @@ const selfUrl = () => String(process.env.SELF_URL_PROD || process.env.SELF_URL |
 let appId = null
 async function ensureApp() {
   if (appId) return appId
-  const name = `cloudivr-${new URL(selfUrl()).hostname}`.slice(0, 60)
+  const name = `cloudivr-${new URL(selfUrl()).hostname.replace(/[^a-z0-9]+/gi, '-')}`.slice(0, 60)
   const cfg = { answer_url: `${selfUrl()}/plivo/answer`, answer_method: 'POST', hangup_url: `${selfUrl()}/plivo/hangup`, hangup_method: 'POST', fallback_answer_url: `${selfUrl()}/plivo/fallback`, fallback_method: 'POST' }
   const found = ((await http().get('/Application/', { params: { limit: 20 } })).data.objects || []).find(a => a.app_name === name)
   if (found) { appId = found.app_id; if (found.answer_url !== cfg.answer_url) await http().post(`/Application/${appId}/`, cfg); return appId }
