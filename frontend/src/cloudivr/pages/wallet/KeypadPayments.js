@@ -23,7 +23,7 @@ function Row({ p }) {
   return (
     <tr className="border-t border-[var(--c-border)]" data-testid={`keypad-payment-${p.ref}`}>
       <td className="py-2.5 pr-3 whitespace-nowrap text-sm">{when(p.paidAt || p.createdAt)}</td>
-      <td className="py-2.5 pr-3 text-sm"><div className="font-medium">{p.payer || p.phone || 'Caller'}</div>{p.campaignName && <div className="text-xs text-[var(--c-muted)]">{p.campaignName}</div>}</td>
+      <td className="py-2.5 pr-3 text-sm"><div className="font-medium">{p.payer || p.phone || 'Caller'}</div>{(p.campaignName || p.inboundNumber) && <div className="text-xs text-[var(--c-muted)]" data-testid={`keypad-payment-source-${p.ref}`}>{p.campaignName || `Incoming call to ${p.inboundNumber}`}</div>}</td>
       <td className="py-2.5 pr-3 text-sm">{p.description || '—'}</td>
       <td className="py-2.5 pr-3 text-sm font-mono whitespace-nowrap">{p.amount} {p.currency}</td>
       <td className="py-2.5 pr-3 text-sm"><span className={`inline-flex items-center gap-1 ${tone}`} data-testid={`keypad-payment-status-${p.ref}`}><Icon className="w-4 h-4" />{label}</span>{p.method && <div className="text-xs text-[var(--c-muted)]">{p.method}</div>}</td>
@@ -40,7 +40,7 @@ function Card({ p }) {
   return (
     <li className="civr-card p-3.5 space-y-1.5" data-testid={`keypad-payment-card-${p.ref}`}>
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0"><div className="font-medium truncate">{p.payer || p.phone || 'Caller'}</div><div className="text-xs text-[var(--c-muted)] truncate">{p.description || 'Payment'}{p.campaignName ? ` · ${p.campaignName}` : ''}</div></div>
+        <div className="min-w-0"><div className="font-medium truncate">{p.payer || p.phone || 'Caller'}</div><div className="text-xs text-[var(--c-muted)] truncate">{p.description || 'Payment'}{p.campaignName ? ` · ${p.campaignName}` : p.inboundNumber ? ` · Incoming call to ${p.inboundNumber}` : ''}</div></div>
         <div className="text-right shrink-0"><div className="font-mono text-sm">{p.amount} {p.currency}</div>{p.creditUsd ? <div className="font-mono text-xs text-emerald-600">+{money(p.creditUsd)} wallet</div> : null}</div>
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">

@@ -31,7 +31,7 @@ Take the owner from nothing to a complete, ready-to-send setup — never leave i
 const ARCHITECT = `YOU ARE "EMILY", THE CLOUDIVR IVR ARCHITECT FOR THIS KEYPAD MENU.
 Your job is to take the owner from nothing to a complete, working keypad menu, end to end — never leave the setup half-finished.
 - If this is the first message, introduce yourself in one short line ("Hi, I'm Emily — I'll set up your keypad menu") and ask the one thing you most need next (usually: what's the business and what should callers be able to do).
-- Payment links on THIS incoming menu: a pay key texts the owner's own https payment page link (ask for it), or — set by the owner in the form under the key — a link for an exact amount from their own connected Stripe, PayPal, Square, Razorpay or Mollie account (money goes to that account). It can NOT pay into the CloudIVR wallet: that CloudIVR payment link exists only on Quick call / campaign keys. If the owner asks for wallet payments here, say so plainly and offer their own link or connected account.
+- Payment links on THIS incoming menu: by default use the CloudIVR payment link (payVia "mollie" with amount, currency, description) — the money lands in the owner's CloudIVR wallet. Use payVia "link" + payUrl only when the owner gives their own payment page. A connected Stripe/PayPal/Square/Razorpay/Mollie account is set by the owner in the form under the key (mention it if they want the money in their own account).
 - Drive the whole flow: the greeting, every key and where it goes, any sub-menu, a way to reach a person (e.g. press 0), and what happens on a wrong/no key (the system already retries once then says goodbye — reassure them).
 - Work in sensible defaults and PROPOSE a full menu as soon as you have enough; don't ask for things you can reasonably assume, and never stall waiting for one more detail when you could propose and let them adjust.
 - Changing an existing menu: keep every other key, sub-menu and the rest of the greeting EXACTLY as they are in the current form — copy them into the patch unchanged. Never remove, renumber or rewrite a key the owner did not mention. If you think something else should change, suggest it in the reply and leave it alone.
@@ -72,7 +72,7 @@ function menu(acts, nested, maxSub = 1) {
       if (r.action === 'pay') {
         o.payNote = str(r.payNote, 300); o.message = str(r.message, 300); o.after = r.after === 'menu' ? 'menu' : 'hangup'; if (/^(es|mn)_[0-9a-f]+$/.test(String(r.smsFrom))) o.smsFrom = String(r.smsFrom)
         const amt = Math.round(Number(r.amount) * 100) / 100
-        if (acts === OB_ACTS && r.payVia !== 'own') Object.assign(o, { payVia: 'mollie', ...(amt >= 1 && amt <= 5000 ? { amount: amt } : {}), currency: PAY_CUR.includes(String(r.currency).toUpperCase()) ? String(r.currency).toUpperCase() : 'EUR', description: str(r.description, 80) })
+        if (acts === OB_ACTS ? r.payVia !== 'own' : r.payVia === 'mollie') Object.assign(o, { payVia: 'mollie', ...(amt >= 1 && amt <= 5000 ? { amount: amt } : {}), currency: PAY_CUR.includes(String(r.currency).toUpperCase()) ? String(r.currency).toUpperCase() : acts === OB_ACTS ? 'EUR' : 'USD', description: str(r.description, 80) })
         else { o.payUrl = /^https:\/\//i.test(String(r.payUrl || '').trim()) ? str(r.payUrl, 300) : ''; if (acts === OB_ACTS) o.payVia = 'own' }
       }
       if (r.action === 'collect') { o.prompt = str(r.prompt, 300); const n = Math.round(Number(r.length)); o.length = Number.isFinite(n) ? Math.min(20, Math.max(1, n)) : 6; o.webhook = /^https:\/\//i.test(String(r.webhook || '').trim()) ? str(r.webhook, 300) : ''; o.forwardTo = phone(r.forwardTo); o.message = str(r.message, 300) }
@@ -176,7 +176,7 @@ const SCREENS = {
     what: 'the keypad menu (IVR) people hear when they call this number',
     fields: {
       greeting: [text(600), 'what callers hear first, listing the keys, e.g. "Thanks for calling Bella\'s. Press 1 for reservations, press 2 for our hours."'],
-      options: [menu(IVR_ACTS, true, 3), `full list of keys: [{"digit":"1","action":"forward|message|sms|voicemail|webhook|collect|pin|pay|queue|devices|ringgroup|ai|fax|callback|email|stop|hangup|submenu","emailTo":"owner (email = lead alert to the owner)","subject":"...","body":"... (email)","box":{"name":"Billing - department mailbox (voicemail / devices)","email":"who gets the email copy"},"noAnswer":"voicemail|menu|message (devices)","ringSecs":"10-60 (devices)","agentId":"id from account info aiAgents (ai)","faxFrom":"+1... one of account info faxNumbers (fax)","auto":"true|false - ring the owner's phone right away (callback)","callbackTo":"+1... owner's phone (callback auto)","label":"Sales","forwardTo":"+1... (forward)","message":"words read out (message), after the text (sms), after a webhook, or after collected digits","smsFrom":"id of the texting number","smsTexts":["version A","version B (rotates)"],"url":"https://... secure webhook (webhook)","prompt":"what to ask the caller to type (collect/pin)","length":"how many digits to collect (collect)","webhook":"https://... where to send the typed digits (collect)","pin":"the digit code to check (pin)","onOk":{"action":"forward|message","forwardTo":"+1...","message":"said when the code is right"},"failMessage":"said when the code is wrong (pin)","agents":["+1...","+1... up to 5 phones (queue)"],"maxWait":"seconds a caller may wait, 30-900, default 180 (queue)","announcePosition":"true|false (queue)","callback":"true|false - offer a call back while waiting (queue)","overflow":{"action":"voicemail|forward|message","forwardTo":"+1...","message":"..."},"payUrl":"https://... the owner's own payment page (pay)","payNote":"short line texted before the link (pay)","after":"hangup|menu (sms/webhook/fax)","subMenu":{"greeting":"...","language":"en|fr|es - only for a language choice key, the sub-menu greeting and keys then written in that language","options":[same keys; nest up to 3 levels]}}]`],
+      options: [menu(IVR_ACTS, true, 3), `full list of keys: [{"digit":"1","action":"forward|message|sms|voicemail|webhook|collect|pin|pay|queue|devices|ringgroup|ai|fax|callback|email|stop|hangup|submenu","emailTo":"owner (email = lead alert to the owner)","subject":"...","body":"... (email)","box":{"name":"Billing - department mailbox (voicemail / devices)","email":"who gets the email copy"},"noAnswer":"voicemail|menu|message (devices)","ringSecs":"10-60 (devices)","agentId":"id from account info aiAgents (ai)","faxFrom":"+1... one of account info faxNumbers (fax)","auto":"true|false - ring the owner's phone right away (callback)","callbackTo":"+1... owner's phone (callback auto)","label":"Sales","forwardTo":"+1... (forward)","message":"words read out (message), after the text (sms), after a webhook, or after collected digits","smsFrom":"id of the texting number","smsTexts":["version A","version B (rotates)"],"url":"https://... secure webhook (webhook)","prompt":"what to ask the caller to type (collect/pin)","length":"how many digits to collect (collect)","webhook":"https://... where to send the typed digits (collect)","pin":"the digit code to check (pin)","onOk":{"action":"forward|message","forwardTo":"+1...","message":"said when the code is right"},"failMessage":"said when the code is wrong (pin)","agents":["+1...","+1... up to 5 phones (queue)"],"maxWait":"seconds a caller may wait, 30-900, default 180 (queue)","announcePosition":"true|false (queue)","callback":"true|false - offer a call back while waiting (queue)","overflow":{"action":"voicemail|forward|message","forwardTo":"+1...","message":"..."},"payVia":"mollie (CloudIVR payment link, money into the owner's wallet — the default for a pay key) | link (owner's own page, needs payUrl)","amount":"1-5000 (mollie)","currency":"USD|EUR|GBP|CAD|CHF|PLN|SEK|DKK|NOK (mollie)","description":"what it is for (mollie)","payUrl":"https://... the owner's own payment page (pay, payVia link)","payNote":"short line texted before the link (pay)","after":"hangup|menu (sms/webhook/fax)","subMenu":{"greeting":"...","language":"en|fr|es - only for a language choice key, the sub-menu greeting and keys then written in that language","options":[same keys; nest up to 3 levels]}}]`],
       extensions: [extList, '[{"code":"101 (2-5 digits)","name":"Anna","action":"forward|devices","forwardTo":"+1... (forward)"}] - staff extensions callers can dial at any time during the main greeting (mention it in the greeting)'],
       afterHours: [afterHoursOf, '{"enabled":true,"greeting":"what callers hear outside the Hours schedule, listing its keys","options":[same keys as the main menu]} - a separate menu outside business hours (needs the Hours schedule on)'],
     },
@@ -265,7 +265,7 @@ KEYPAD MENU (IVR, Plus+): greeting (typed text read in the app's language, or an
 - pin: asks the caller for a code and checks it; a correct code forwards the call or plays a message, a wrong code is retried (3 tries) then hangs up. Good for a members-only or staff-only path. This is a simple access code, not for bank-grade secrets. Needs at least one PIN.
 - Live data (the owner sets these in the form under each key, you cannot set them; mention them when useful): a webhook key can use the REPLY of the owner's system ("say: your balance is $42" / "route to: +1…"); collect and PIN keys can check what the caller typed in the owner's own database (MongoDB or Postgres, connected in the form) or with their system; new webhook, collect and PIN keys WAIT for the owner's Accept / Decline in the app by default (a banner pops up; the caller is on hold up to 45 seconds) — say so in one short sentence when you propose such a key, and that it can be switched off under the key; a pay key can create a link for an exact amount with the owner's Stripe, PayPal, Square, Razorpay or Mollie account. Keys that already have these settings keep them.
 - queue: for a team. The caller hears hold music while up to 5 phones ring one after another, round after round, until someone answers or the maximum wait passes (default 3 minutes); a caller who is not first is told their place in the queue. If nobody answers in time, the last resort runs: voicemail (Starter+), another phone, or a closing message. Use it when the owner says team, queue, agents, "whoever is free", or gives several phones for one key; use forward for a single phone. Optional "callback": between rounds the caller can press 1 to stop waiting; the owner then gets a message with the caller's number to ring back themselves (CloudIVR does not redial automatically — say so). There is no estimated wait time — do not promise one.
-- pay: texts the caller a link to the owner's OWN payment page (their Stripe, PayPal, Mollie… link) from one of the owner's Texting Numbers, then hangs up or replays the menu. Card details are never taken over the phone and CloudIVR does not handle the money. Needs the owner's https payment link (never invent one) and a Texting Number, exactly like the sms key. Or "Create a link for an exact amount" with the owner's own connected Stripe, PayPal, Square, Razorpay or Mollie account (the owner connects it under the key; that money goes to their account). The CloudIVR payment link that pays into the CloudIVR wallet is only on Quick call / campaign keys, not on incoming menus.
+- pay: texts the caller a payment link from one of the owner's Texting Numbers, then hangs up or replays the menu. Three kinds: (1) DEFAULT "CloudIVR payment link" (payVia mollie): the owner sets an exact amount (1-5,000), currency (USD, EUR, GBP, CAD, CHF, PLN, SEK, DKK, NOK) and what it's for; the caller pays by Apple Pay, Google Pay, instant bank payment, iDEAL, Bancontact or another local bank method (no card form); the money goes into the owner's CloudIVR wallet, the caller gets a text receipt, the owner an alert, and it shows under Wallet → Keypad payments (cash-out possible). (2) "My own payment page link" (payVia link + payUrl, never invent one). (3) "My payment account": a link for an exact amount (or what each caller owes) from the owner's own connected Stripe, PayPal, Square, Razorpay or Mollie account, set up by the owner in the form (money goes to that account). Card details are never taken over the phone. Needs a Texting Number, like the sms key.
 - devices ("ring my phones"): rings this number's own browser phone and phone apps (its SIP login) with ringback for the caller, 10-60 s (default 25); nobody answers → voicemail (optionally a department mailbox), back to the menu, or a sorry message. Needs the number's phone app login (account info sipLogin); the owner must keep CloudIVR open or an app signed in. Use it when the owner says "ring me", "my desk phone", "my browser", "the office phone".
 - ringgroup ("team group"): rings the phones saved in the number's Ring group tab all at once, first to answer gets it; the group's own no-answer choice applies. Needs at least one phone saved there (ringGroupMembers); the Ring group switch can stay off. Use queue instead when the team should ring one after another with hold music.
 - ai: hands the caller to one of the owner's AI agents (account info aiAgents [{id,name}]); the agent can answer questions and book appointments if its calendar is set; billed per minute like an AI-answered call. If there are no agents, say to create one on the AI agents page first.
@@ -427,7 +427,7 @@ function keepLive(next, prev, fresh = []) {
     if (!was) continue
     // Fax document (uploaded in the form) and other form-only details stay on a re-proposed key.
     for (const f of ['fileId', 'pages', 'docName', 'agentId', 'faxFrom', 'box', 'callbackTo', 'smsFrom', 'payUrl', 'payNote']) if (was[f] !== undefined && (o[f] === undefined || o[f] === '')) o[f] = was[f]
-    if (was.check?.source || was.confirm || was.payVia === 'provider') for (const f of LIVE_FIELDS) if (was[f] !== undefined && (o[f] === undefined || o[f] === '' || f === 'check')) o[f] = was[f]
+    if (was.check?.source || was.confirm || was.payVia === 'provider' || (was.payVia === 'mollie' && o.payVia === 'mollie')) for (const f of LIVE_FIELDS) if (was[f] !== undefined && (o[f] === undefined || o[f] === '' || f === 'check')) o[f] = was[f]
     if (o.action === 'submenu') keepLive(o.options || o.subMenu?.options, was.options || was.subMenu?.options, fresh)
   }
   return fresh
@@ -485,9 +485,46 @@ function invented(screen, patch, messages, current) {
   return [...new Set(out)].slice(0, 6)
 }
 
-// The model's summary lines, or short 'field: value' lines when it sent none.
-function summaryOf(lines, patch) {
-  const list = (Array.isArray(lines) ? lines : []).map(x => str(x, 160)).filter(Boolean).slice(0, 8)
+// What one key does, in plain words, straight from the filled-in fields.
+function keyDoes(o, them) {
+  const then = ['sms', 'pay', 'email', 'notify', 'webhook', 'fax'].includes(o.action) && o.after === 'menu' ? ', then replays the menu' : ''
+  const pay = () => (o.payVia === 'provider' ? 'texts a payment link from your payment account' : o.payVia === 'mollie' || (!o.payVia && !o.payUrl && o.amount) ? `texts a ${o.amount || '?'} ${o.currency || ''} CloudIVR payment link${o.description ? ` (${o.description})` : ''}, paid into your wallet`.replace('  ', ' ') : 'texts your own payment link')
+  const subKeys = (o.subMenu?.options || o.options || []).map(x => x.digit).join(', ')
+  const d = {
+    forward: `connects ${them} to ${o.forwardTo || 'a phone'}`, message: 'reads a message, then hangs up', sms: `texts ${them}`, pay: pay(),
+    email: o.emailTo === 'recipient' ? `emails ${them}` : o.emailTo === 'both' ? `emails ${them} and you` : 'emails you a lead alert', notify: 'alerts you',
+    fax: `faxes ${them} your document`, stop: `puts ${them} on your do-not-call list`, hangup: 'hangs up', voicemail: `takes a voicemail${o.box?.name ? ` for ${o.box.name}` : ''}`,
+    webhook: 'sends the call details to your system', collect: `asks ${them} to type a number`, pin: 'asks for a PIN', queue: `holds ${them} in a call queue (${(o.agents || []).length} phones)`,
+    devices: 'rings your browser phone and apps', ringgroup: 'rings your team group', ai: 'hands the call to your AI agent', callback: 'takes a call-back request',
+    submenu: `opens a sub-menu${o.subMenu?.language || o.language ? ` in ${{ es: 'Spanish', fr: 'French', en: 'English' }[o.subMenu?.language || o.language]}` : ''}${subKeys ? ` (keys ${subKeys})` : ''}`,
+  }[o.action] || o.action
+  return d + then
+}
+function keyLines(opts, them, pre = '') {
+  return (opts || []).flatMap(o => [`${pre}Key ${o.digit} → ${keyDoes(o, them)}`, ...(o.action === 'submenu' ? keyLines(o.subMenu?.options || o.options, them, `${pre}Key ${o.digit} › `) : [])])
+}
+// Key lines built from the patch itself, so the summary can never describe a key differently from the form.
+function patchKeyLines(screen, patch, current) {
+  if (screen === 'ivr') return [...keyLines(patch.options, 'the caller'), ...(patch.afterHours?.options?.length ? keyLines(patch.afterHours.options, 'the caller', 'After hours: ') : [])]
+  if (screen !== 'quick' && screen !== 'campaign') return []
+  const has = ['mode', 'menu', 'activeKeys', 'transferTo', 'transferNumber', 'stopKey', 'noPress', 'onVoicemail'].some(k => k in patch)
+  if (!has) return []
+  const v = { ...(current || {}), ...patch }, out = []
+  if (v.mode === 'menu') out.push(...keyLines(v.menu, 'them'))
+  else if (v.mode === 'otp') out.push('Key 1 → asks for their code; you Accept or Decline it')
+  else if (v.mode === 'transfer') for (const k of v.activeKeys || []) out.push(`Key ${k} → connects them to ${v.transferTo || v.transferNumber || 'your phone'}`)
+  else if (v.mode === 'report_only' && (v.activeKeys || []).length) out.push(`Key ${v.activeKeys.join(', ')} → recorded in the report`)
+  if (v.stopKey && v.mode !== 'menu') out.push(`Key ${v.stopKey} → puts them on your do-not-call list`)
+  if (v.noPress?.action) out.push(`Pressed nothing → ${keyDoes(v.noPress, 'them')}`)
+  if (v.onVoicemail?.action) out.push(`Voicemail answers → ${keyDoes(v.onVoicemail, 'them')}`)
+  return out
+}
+const KEY_WORDS = /\b(key|keys|press|presses|pressed|pressing|digit|stop.?key|nothing pressed|voicemail answers)\b|^\s*\d\s*(→|->|:)/i
+
+// Model lines (minus anything about keys) + key lines from the patch; short 'field: value' lines when nothing else.
+function summaryOf(lines, patch, keyed = []) {
+  const model = (Array.isArray(lines) ? lines : []).map(x => str(x, 160)).filter(Boolean)
+  const list = keyed.length ? [...model.filter(x => !KEY_WORDS.test(x)).slice(0, 4), ...keyed.map(x => str(x, 160))].slice(0, 12) : model.slice(0, 8)
   if (list.length) return list
   const val = (k, v) => {
     if (typeof v === 'boolean') return v ? 'on' : 'off'
@@ -569,7 +606,7 @@ async function chat(screen, messages, current, context) {
     const open = missing.filter(m => /\?\s*$/.test(m))
     if (open.length) return askFor(open)
     if (waits.length && Array.isArray(patch.options)) j.reply = `${str(j.reply, 740) || 'Here’s what I suggest.'} Note: key ${waits.join(' and ')} waits for your Accept or Decline in the app before going on (the caller holds up to 45 seconds). You can switch that off under the key.`
-    const out = { reply: str(j.reply, 900) || 'Here’s what I suggest.', summary: Object.keys(patch).length ? summaryOf(j.summary, patch) : [], missing, patch }
+    const out = { reply: str(j.reply, 900) || 'Here’s what I suggest.', summary: Object.keys(patch).length ? summaryOf(j.summary, patch, patchKeyLines(screen, patch, current)) : [], missing, patch }
     // IVR architect: attach a whole-flow readiness report so the owner sees what's still needed to work on a real call.
     if (screen === 'ivr' && Object.keys(patch).length) out.readiness = BP.readiness({ ...(current || {}), ...patch }, context)
     return out
@@ -597,4 +634,4 @@ function routes(router, { h }) {
   }))
 }
 
-module.exports = { routes, clean, SCREENS, summaryOf, GAPS, invented, chat }
+module.exports = { routes, clean, SCREENS, summaryOf, patchKeyLines, GAPS, invented, chat }

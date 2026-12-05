@@ -173,16 +173,24 @@ export function ConfirmAsk({ o, set, prefix }) {
   );
 }
 
-// Payment key: your own fixed page link, or a link for an exact amount made with your provider account.
+// Payment key: CloudIVR payment link (paid into the wallet), your own page link, or a link made with your provider account.
 export function PayFields({ o, set, prefix }) {
-  const provider = o.payVia === 'provider';
+  const via = o.payVia === 'provider' ? 'provider' : o.payVia === 'mollie' || (!o.payVia && !o.payUrl) ? 'mollie' : 'link';
+  const provider = via === 'provider';
   const lookup = o.amountFrom === 'lookup';
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        {[['link', 'My own payment page link'], ['provider', 'Create a link for an exact amount']].map(([v, l]) => <button key={v} type="button" onClick={() => set({ payVia: v })} className={`civr-pill cursor-pointer ${(provider ? 'provider' : 'link') === v ? 'civr-pill-on' : ''}`} data-testid={`${prefix}-pay-via-${v}`}>{l}</button>)}
+        {[['mollie', 'CloudIVR payment link'], ['link', 'My own payment page link'], ['provider', 'My payment account (Stripe, PayPal…)']].map(([v, l]) => <button key={v} type="button" onClick={() => set({ payVia: v, ...(v === 'mollie' && !['EUR', 'USD', 'GBP', 'CAD', 'CHF', 'PLN', 'SEK', 'DKK', 'NOK'].includes(o.currency) ? { currency: 'USD' } : {}) })} className={`civr-pill cursor-pointer ${via === v ? 'civr-pill-on' : ''}`} data-testid={`${prefix}-pay-via-${v}`}>{l}</button>)}
       </div>
-      {!provider ? <input className="civr-input font-mono" value={o.payUrl || ''} onChange={e => set({ payUrl: e.target.value })} placeholder="https://… your own payment page (Stripe, PayPal…)" data-testid={`${prefix}-pay-url`} /> : <>
+      {via === 'mollie' ? <>
+        <div className="grid grid-cols-[1fr_auto] gap-2">
+          <input type="number" min="1" max="5000" step="0.01" className="civr-input" value={o.amount || ''} onChange={e => set({ amount: e.target.value, payVia: 'mollie' })} placeholder="Amount, e.g. 49.00" data-testid={`${prefix}-pay-amount`} />
+          <select className="civr-input !w-24" value={o.currency || 'USD'} onChange={e => set({ currency: e.target.value, payVia: 'mollie' })} aria-label="Currency" data-testid={`${prefix}-pay-currency`}>{['USD', 'EUR', 'GBP', 'CAD', 'CHF', 'PLN', 'SEK', 'DKK', 'NOK'].map(c => <option key={c}>{c}</option>)}</select>
+        </div>
+        <input className="civr-input" value={o.description || ''} onChange={e => set({ description: e.target.value, payVia: 'mollie' })} placeholder="What it is for, e.g. Deposit" data-testid={`${prefix}-pay-description`} />
+        <Hint>They pay with Apple Pay, Google Pay, instant bank payment, iDEAL, Bancontact and other local bank methods — no card form. The money is added to your CloudIVR wallet, the caller gets a text receipt, and every payment shows under Wallet → Keypad payments.</Hint>
+      </> : !provider ? <input className="civr-input font-mono" value={o.payUrl || ''} onChange={e => set({ payUrl: e.target.value })} placeholder="https://… your own payment page (Stripe, PayPal…)" data-testid={`${prefix}-pay-url`} /> : <>
         <ConnPick type="payments" value={o.connId} onChange={(id) => set({ connId: id })} prefix={`${prefix}-pay`} />
         <div className="flex flex-wrap items-center gap-2 text-sm">
           {[['fixed', 'Same amount for everyone'], ['lookup', 'What each caller owes']].map(([v, l]) => <button key={v} type="button" onClick={() => set({ amountFrom: v, ...(v === 'lookup' && !o.check ? { check: { source: 'db' } } : {}) })} className={`civr-pill cursor-pointer ${(lookup ? 'lookup' : 'fixed') === v ? 'civr-pill-on' : ''}`} data-testid={`${prefix}-pay-amount-${v}`}>{l}</button>)}
@@ -201,7 +209,7 @@ export function PayFields({ o, set, prefix }) {
       </>}
       <input className="civr-input" value={o.payNote || ''} onChange={e => set({ payNote: e.target.value })} placeholder="Line before the link (default: Pay securely here:)" data-testid={`${prefix}-pay-note`} />
       <IvrSms o={o} set={set} prefix={prefix} hideText />
-      <Hint>The caller gets the link by text. No card details are taken on the call, and the money goes straight to you.</Hint>
+      {via !== 'mollie' && <Hint>The caller gets the link by text. No card details are taken on the call, and the money goes straight to you.</Hint>}
     </div>
   );
 }

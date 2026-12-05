@@ -28,6 +28,7 @@ function subGreeting(o) { return (o.subMenu || o).greeting }
 const countOf = (v) => (Array.isArray(v) ? v.length : v)
 const LANG_NAMES = { en: 'English', fr: 'French', es: 'Spanish' }
 const dbReady = (o) => !!(o.check?.connId && o.check?.table && o.check?.match)
+const isMollie = (o) => o.payVia === 'mollie' || (!o.payVia && !o.payUrl)
 const payReady = (o) => !!o.connId && (o.amountFrom === 'lookup' ? !!o.check?.source : Number(o.amount) > 0)
 const askYou = (o) => (o.confirm ? ', then waits for your Accept or Decline' : '')
 const agentsOf = (o) => (Array.isArray(o.agents) ? o.agents : String(o.agents || '').split(/[\s,;]+/)).map(a => String(a).trim()).filter(Boolean)
@@ -39,7 +40,8 @@ function actionOutcome(o, ctx) {
     case 'voicemail': return ctx?.voicemailAvailable === false ? null : 'takes a voicemail'
     case 'webhook': return o.check?.source === 'db' ? (dbReady(o) ? 'looks the caller up in your database' + askYou(o) : null) : isUrl(o.url) ? (o.check?.source === 'reply' ? 'asks your system what to say or where to connect' + askYou(o) + ', then ' : 'calls your system, then ') + (o.after === 'menu' ? 'replays the menu' : 'hangs up') : null
     case 'queue': { const a = agentsOf(o); const ov = o.overflow || {}; return a.length && a.every(isPhone) && (ov.action !== 'forward' || isPhone(ov.forwardTo)) ? `holds the caller with music while ${a.length} phone${a.length === 1 ? ' rings' : 's ring in turn'} for up to ${Math.round((Number(o.maxWait) || 180) / 60 * 10) / 10} min; if nobody answers, ${ov.action === 'voicemail' ? 'takes a voicemail' : ov.action === 'forward' ? `tries ${fmt(ov.forwardTo)}` : 'plays your closing message'}` : null }
-    case 'pay': return o.payVia === 'provider' ? (payReady(o) ? `texts a payment link for ${o.amountFrom === 'lookup' ? 'the amount they owe' : `${o.amount} ${o.currency || 'USD'}`}${o.waitPaid ? ' and waits for the payment' : ''}` : null) : isUrl(o.payUrl) ? 'texts the caller your payment link, then ' + (o.after === 'menu' ? 'replays the menu' : 'hangs up') : null
+    case 'pay': if (o.payVia !== 'provider' && isMollie(o)) return Number(o.amount) >= 1 ? `texts a CloudIVR payment link for ${o.amount} ${o.currency || 'USD'} (paid into your wallet), then ${o.after === 'menu' ? 'replays the menu' : 'hangs up'}` : null
+      return o.payVia === 'provider' ? (payReady(o) ? `texts a payment link for ${o.amountFrom === 'lookup' ? 'the amount they owe' : `${o.amount} ${o.currency || 'USD'}`}${o.waitPaid ? ' and waits for the payment' : ''}` : null) : isUrl(o.payUrl) ? 'texts the caller your payment link, then ' + (o.after === 'menu' ? 'replays the menu' : 'hangs up') : null
     case 'collect': return hasText(o.prompt) ? 'asks the caller to type a number, then ' + (o.check?.source ? (o.check.source === 'db' ? 'checks it in your database' : 'asks your system') + askYou(o) : o.confirm ? 'waits for your Accept or Decline' : isUrl(o.webhook) ? 'sends it to your system' : isPhone(o.forwardTo) ? 'connects them' : 'confirms it') : null
     case 'pin': return (o.check?.source || String(o.pin || '').replace(/\D/g, '').length || (Array.isArray(o.pins) && o.pins.length)) ? 'asks for a code; if ' + (o.check?.source === 'db' ? 'it is in your database' : o.check?.source === 'reply' ? 'your system accepts it' : 'it matches') + (o.confirm ? ' and you accept it, ' : ', ') + (isPhone(o.onOk?.forwardTo) ? 'connects them' : 'continues') + '; otherwise retries' : null
     case 'devices': return ctx?.sipLogin === false ? null : `rings your browser phone and phone apps for ${Number(o.ringSecs) || 25}s; if nobody answers, ${o.noAnswer === 'menu' ? 'goes back to the menu' : o.noAnswer === 'message' ? 'plays a sorry message' : 'takes a voicemail'}`
@@ -92,7 +94,8 @@ function validate(ivr, ctx = {}) {
     if (o.check?.source === 'db' && !dbReady(o)) err(k, 'Finish the database lookup: pick the connection, the table and the column to look in.')
     if (o.check?.source === 'reply' && !isUrl(o.action === 'collect' ? o.webhook : o.url)) err(k, 'Add the https address of your system, so it can answer.')
     if (o.confirm && ctx.softphoneNote !== false) warn(k, 'This key waits for your Accept or Decline — keep CloudIVR open in your browser, or callers are declined after 45 seconds.')
-    if (o.action === 'pay' && o.payVia !== 'provider' && !isUrl(o.payUrl)) err(k, 'Add the https address of your own payment page (e.g. your Stripe or PayPal link).')
+    if (o.action === 'pay' && o.payVia !== 'provider' && isMollie(o) && !(Number(o.amount) >= 1 && Number(o.amount) <= 5000)) err(k, 'Enter the amount for the payment link (1 to 5,000).')
+    if (o.action === 'pay' && o.payVia !== 'provider' && !isMollie(o) && !isUrl(o.payUrl)) err(k, 'Add the https address of your own payment page (e.g. your Stripe or PayPal link).')
     if (o.action === 'sms' || o.action === 'pay') {
       if (o.action === 'sms' && !hasText(o.smsText) && !(Array.isArray(o.smsTexts) && o.smsTexts.length)) err(k, 'Add the text this key should send.')
       if (lines && !lines.length && !o.smsFrom) err(k, 'This key texts the caller, but you have no Texting Number yet — order one, or change the key.')
@@ -219,7 +222,7 @@ function blueprint(ivr, ctx = {}) {
     if (o.action === 'voicemail') return add(id, 'voicemail', 'Voicemail', ctx?.voicemailAvailable === false ? 'not on this plan' : '')
     if (o.action === 'webhook') return add(id, 'webhook', o.check?.source ? 'Live answer' : 'Webhook', o.check?.source === 'db' ? 'from your database' : (o.url || 'no URL set'))
     if (o.action === 'queue') return add(id, 'queue', 'Call queue', `${agentsOf(o).length} phone${agentsOf(o).length === 1 ? '' : 's'} · wait up to ${Number(o.maxWait) || 180}s · then ${o.overflow?.action || 'message'}`)
-    if (o.action === 'pay') return add(id, 'pay', 'Text a payment link', o.payVia === 'provider' ? (o.amountFrom === 'lookup' ? 'amount from your data' : `${o.amount || '?'} ${o.currency || 'USD'}`) : o.payUrl || 'no link set')
+    if (o.action === 'pay') return add(id, 'pay', 'Text a payment link', o.payVia !== 'provider' && isMollie(o) ? `CloudIVR link · ${o.amount || '?'} ${o.currency || 'USD'} → wallet` : o.payVia === 'provider' ? (o.amountFrom === 'lookup' ? 'amount from your data' : `${o.amount || '?'} ${o.currency || 'USD'}`) : o.payUrl || 'no link set')
     if (o.action === 'collect') return add(id, 'collect', 'Collect digits', o.prompt ? String(o.prompt).slice(0, 60) : (isPhone(o.forwardTo) ? `→ ${fmt(o.forwardTo)}` : ''))
     if (o.action === 'pin') return add(id, 'pin', 'PIN check', isPhone(o.onOk?.forwardTo) ? `ok → ${fmt(o.onOk.forwardTo)}` : '')
     if (o.action === 'devices') return add(id, 'devices', 'Ring my phones', `browser phone + apps · ${Number(o.ringSecs) || 25}s · then ${o.noAnswer || 'voicemail'}`)

@@ -242,7 +242,7 @@ function createMollie(db, { log = console.log, push, notifyAdmin, getOffers, get
         description: d.description || null, amount: d.amountCharged, currency: d.currency, method: d.mollieMethod || null,
         status: d.molliePaid ? 'paid' : ['expired', 'canceled', 'failed'].includes(d.mollieStatus) ? d.mollieStatus : 'open',
         creditUsd: d.molliePaid ? d.amountUsd : 0, receipt: d.molliePaid ? (d.receiptSms === true ? 'sent' : d.receiptSms === false ? 'failed' : d.phone && d.smsFrom ? 'sending' : 'none') : null,
-        campaignId: d.campaignId || null, campaignName: d.campaignId ? cname[d.campaignId] || null : null,
+        campaignId: d.campaignId || null, campaignName: d.campaignId ? cname[d.campaignId] || null : null, inboundNumber: d.inboundNumber || null,
       }))
       const paid = items.filter(i => i.status === 'paid')
       res.json({ items, totals: { links: items.length, paid: paid.length, creditUsd: round2(paid.reduce((a, i) => a + (Number(i.creditUsd) || 0), 0)), receiptsSent: paid.filter(i => i.receipt === 'sent').length } })
@@ -326,7 +326,7 @@ function createMollie(db, { log = console.log, push, notifyAdmin, getOffers, get
 
   // Keypad "payment link": a Mollie payment on our account, wallets and bank methods only (never a card form);
   // once paid the USD value is credited to the owner's wallet (settle).
-  async function ivrPayLink({ chatId, amount, currency, description, payer, campaignId, phone, smsFrom, leadIndex }) {
+  async function ivrPayLink({ chatId, amount, currency, description, payer, campaignId, phone, smsFrom, leadIndex, inboundNumber }) {
     const v = await via(process.env.CLOUDIVR_WEB_DOMAIN ? `https://${String(process.env.CLOUDIVR_WEB_DOMAIN).replace(/^https?:\/\//, '')}` : '')
     if (!enabled()) throw new Error('Payment links are not available right now.')
     currency = CURRENCIES.includes(String(currency).toUpperCase()) ? String(currency).toUpperCase() : 'EUR'
@@ -337,7 +337,7 @@ function createMollie(db, { log = console.log, push, notifyAdmin, getOffers, get
     if (!methods.length) throw new Error(`No wallet or bank payment method is available for ${currency}.`)
     const ref = `ivp_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
     const amountUsd = round2(Number(value) / fxr[currency])
-    const dep = { chatId: String(chatId), ref, kind: 'ivrpay', payer: payer || null, campaignId: campaignId || null, phone: phone || null, smsFrom: smsFrom || null, leadIndex: Number.isInteger(Number(leadIndex)) ? Number(leadIndex) : null, description: description || null, amountUsd, coin: 'Payment link', provider: 'mollie', mode: modeOf(v), mollieProfile: v.profileId || null, currency, amountCharged: value, method: null, createdAt: new Date() }
+    const dep = { chatId: String(chatId), ref, kind: 'ivrpay', payer: payer || null, campaignId: campaignId || null, inboundNumber: inboundNumber || null, phone: phone || null, smsFrom: smsFrom || null, leadIndex: Number.isInteger(Number(leadIndex)) ? Number(leadIndex) : null, description: description || null, amountUsd, coin: 'Payment link', provider: 'mollie', mode: modeOf(v), mollieProfile: v.profileId || null, currency, amountCharged: value, method: null, createdAt: new Date() }
     const { insertedId } = await deposits.insertOne(dep)
     const back = `${process.env.SELF_URL_PROD || process.env.SELF_URL}/cloudivr-web/pay/done`
     const p = await mollie('post', '/payments', {
