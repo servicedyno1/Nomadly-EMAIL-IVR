@@ -1195,3 +1195,9 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 ## 2026-12-05 — Admin can reply to business emails from the bot (c29a31b2, deployed app-main)
 - biz-email.js forward(): admin-domain emails (e.g. hello@simportar.com) now carry a "↩️ Reply / open in inbox" Mini App button (biz-mail-app ?m=<bizMail id>), so replies thread via In-Reply-To. /bizemails list also has "📬 Open inbox (read & reply)".
 - Re-sent the Spenza "U.S. traveler eSIM launch" email (bizMail 6c30299ee56e6fc939) to the admin chat with the reply button. Reply draft is waiting for the owner's approval; it has not been sent.
+
+## 2026-12-05 — Spenza reply sent + sent-email open tracking
+- Sent "Re: ESIMPORTAR’s U.S. traveler eSIM launch" from ESIMPORTAR Team <hello@simportar.com> to Sales@spenza.com, threaded with In-Reply-To. Resend id 01a24573-a0f5-7e5d-8cba-87d8ad2c6e43. Delivered 09:05:36 UTC. Saved in bizMail sent (600042dc3ab51356e0).
+- Resend: simportar.com open_tracking ON (tracking subdomain track.simportar.com CNAME → links2.resend-dns.com, verified). The cloudivr.net webhook (0cfb7391…) now also gets delivered/opened/bounced/complained/delivery_delayed events.
+- Code: inbound-email.js setOnEvent hook; biz-mail.js track() saves deliveredAt/openedAt/bouncedAt and alerts the sender's chat on the first real open, bounce or spam report. Opens within 2 min of delivery are treated as mail-scanner opens and don't alert. Commits 5923dcc5, then the scanner filter.
+- The first open came 9 s after delivery (mail scanner) and alerted before the filter existed. The next real open will alert.
