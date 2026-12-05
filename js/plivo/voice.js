@@ -39,8 +39,10 @@ async function answer(req, res) {
   const c = { _id: uuid, did, from, chatId: o?.chatId || null, showCaller, at: new Date(), transfer: null }
   await calls().insertOne(c).catch(() => {})
   log(`incoming ${from} → ${did} (${uuid})${o ? '' : ' — number not found'}`)
-  if (!o) return xml(res, '<Hangup reason="rejected"/>')
+  // Bird's caller-ID verification call (also before the number is saved to its owner) → our server records the code.
   const armed = await S.db.collection('birdCallerIdVerify').findOne({ _id: did, status: { $ne: 'verified' }, expiresAt: { $gt: new Date() } }).catch(() => null)
+  if (armed) return xml(res, engineXml(c))
+  if (!o) return xml(res, '<Hangup reason="rejected"/>')
   const targets = [fwd.forwardTo, ...(fwd.backups || [])].filter(t => /^\+\d{8,15}$/.test(String(t || '')) && t !== did && t !== from)
   if (!armed && active(o.num) && fwd.enabled && fwd.mode === 'always' && targets.length && await canPay(o.chatId)) {
     await calls().updateOne({ _id: uuid }, { $set: { transfer: { targets, ringTimeout: fwd.ringTimeout || 25, at: new Date(), direct: true } } })
