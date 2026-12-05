@@ -1186,3 +1186,8 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Voximplant's current CallerIDs reference and Node SDK 5.2.0 expose only GetCallerIDs + DelCallerID: adding/verifying a caller ID is no longer a public API method. Whether the control panel still allows it is unconfirmed.
 - Account 11935013: balance €0.0921, min card top-up $10, no verification docs, 0 numbers, 0 caller IDs.
 - Probe side effect: AddOutboundTestPhoneNumber(+15109393784) succeeded (that is a trial *destination* number, not a caller ID); removed again with DelOutboundTestPhoneNumber. No verification call was triggered.
+
+## 2026-12-06 — Voximplant test-number purchase blocked (nothing bought, balance still €9.30)
+- GetPhoneNumberRegions returns 0 regions for US (GEOGRAPHIC, MOBILE, TOLLFREE; CA/NY/TX/FL/IL), and for Canada and Puerto Rico too, so this account has no North American numbers to buy.
+- GB/DE/NL have stock but need identity verification and a local address (no documents on file). Of 110 countries, only RU numbers can be bought without verification. Not bought because they're useless for US calling.
+- Next: ask Voximplant support to unlock US numbers and caller-ID verification (FORBIDDEN_COMMAND 104), or drop Voximplant. Bird remains the outbound path.
