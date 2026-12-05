@@ -1201,3 +1201,10 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Resend: simportar.com open_tracking ON (tracking subdomain track.simportar.com CNAME → links2.resend-dns.com, verified). The cloudivr.net webhook (0cfb7391…) now also gets delivered/opened/bounced/complained/delivery_delayed events.
 - Code: inbound-email.js setOnEvent hook; biz-mail.js track() saves deliveredAt/openedAt/bouncedAt and alerts the sender's chat on the first real open, bounce or spam report. Opens within 2 min of delivery are treated as mail-scanner opens and don't alert. Commits 5923dcc5, then the scanner filter.
 - The first open came 9 s after delivery (mail scanner) and alerted before the filter existed. The next real open will alert.
+
+## 2026-12-05 — Plivo assessed as a Bird replacement: WORKS for +15109393784
+- Keys saved: PLIVO_AUTH_ID, PLIVO_AUTH_TOKEN. Standard prepaid account, ~$10 credit. US 510 local numbers available at $0.50/mo.
+- Verified caller ID: POST /VerifiedCallerId (channel=call). Plivo's call (from +13075001983) reached SMADAV's +15109393784 and our Bird-verify hook answered and recorded it. The Plivo OTP is 4 DIGITS read twice ("6956 … 6956"), and extractCode(len 6) glued it into 695669, which was wrong. Transcribed the Infobip recording myself, submitted 6956, and the number is VERIFIED on Plivo (uuid d668fca0-f625-4529-bc5c-39b9250be97a).
+- Proof call: Plivo POST /Call from 15109393784 to the Infobip landing 18589109771 arrived showing caller ID +15109393784 (declined by the birdProofWatch, cost $0.0115).
+- birdCallerIdVerify doc for +15109393784 restored (plivoTest field added). Bird auto-link is still retrying that number.
+- Not built yet: a Plivo outbound adapter, or Plivo SIP trunk (Zentrunk) in Asterisk instead of PJSIP/...@bird, and Plivo 4-digit OTP auto-capture.
