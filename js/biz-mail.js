@@ -226,8 +226,11 @@ async function track(event) {
   if (!st || !rid) return
   const m = await mails().findOne({ resendSentId: rid, folder: { $ne: 'inbox' } })
   if (!m) return
-  const first = !m[`${st}At`]
-  await mails().updateOne({ _id: m._id }, { $set: { [`${st}At`]: new Date(event.created_at || Date.now()), status: st }, ...(st === 'opened' ? { $inc: { opens: 1 } } : {}) })
+  const at = new Date(event.created_at || Date.now())
+  // Opens within 2 min of delivery are usually the recipient's mail scanner, not a person: recorded, not alerted.
+  const scan = st === 'opened' && m.deliveredAt && at - new Date(m.deliveredAt) < 120e3
+  const first = st === 'opened' ? !scan && !m.openAlertedAt : !m[`${st}At`]
+  await mails().updateOne({ _id: m._id }, { $set: { [`${st}At`]: at, status: st, ...(st === 'opened' && first ? { openAlertedAt: at } : {}) }, ...(st === 'opened' ? { $inc: { opens: 1 } } : {}) })
   if (!first || !['opened', 'bounced', 'complained'].includes(st)) return
   const icon = { opened: '👀 Opened', bounced: '⚠️ Bounced (not delivered)', complained: '🚫 Marked as spam' }[st]
   S.bot.sendMessage(m.chatId, `${icon}: <b>${esc(m.subject)}</b>
