@@ -1191,3 +1191,7 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - GetPhoneNumberRegions returns 0 regions for US (GEOGRAPHIC, MOBILE, TOLLFREE; CA/NY/TX/FL/IL), and for Canada and Puerto Rico too, so this account has no North American numbers to buy.
 - GB/DE/NL have stock but need identity verification and a local address (no documents on file). Of 110 countries, only RU numbers can be bought without verification. Not bought because they're useless for US calling.
 - Next: ask Voximplant support to unlock US numbers and caller-ID verification (FORBIDDEN_COMMAND 104), or drop Voximplant. Bird remains the outbound path.
+
+## 2026-12-05 — Admin can reply to business emails from the bot (c29a31b2, deployed app-main)
+- biz-email.js forward(): admin-domain emails (e.g. hello@simportar.com) now carry a "↩️ Reply / open in inbox" Mini App button (biz-mail-app ?m=<bizMail id>), so replies thread via In-Reply-To. /bizemails list also has "📬 Open inbox (read & reply)".
+- Re-sent the Spenza "U.S. traveler eSIM launch" email (bizMail 6c30299ee56e6fc939) to the admin chat with the reply button. Reply draft is waiting for the owner's approval; it has not been sent.
