@@ -1583,7 +1583,7 @@ const surchargeNote = (x) => (x ? ` · incl. $${x}/min telephony infrastructure 
 
 // ━━━ Outbound call types: charge wallet directly, do NOT use plan minutes ━━━
 const OUTBOUND_CALL_TYPES = [
-  'SIPOutbound', 'Forwarding', 'Bridge_Transfer',
+  'SIPOutbound', 'Forwarding', 'Bridge_Transfer', 'Plivo_Forwarding',
   'IVR_Outbound', 'IVR_Transfer',
   'IVR_Outbound_Twilio', 'Twilio_SIP_Bridge', 'Twilio_SIP_Outbound', 'Twilio_Forwarding',
   'Telnyx_SIP_Leg', 'AutoRoute_SIPOutbound',
