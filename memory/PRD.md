@@ -1247,3 +1247,4 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Billing fix fd9a0be7: Plivo_Forwarding now an outbound type → wallet at forwarding rate + $0.05 (was using plan minutes). Verified $0.1925 = $0.1425 (Silver -5%) + $0.05.
 - Test numbers +19199136494 and +15102017854 released (Plivo + Bird); Plivo balance $8.87, auto-recharge OFF.
 - Known: picked number ≠ bought number when Plivo lacks that area code (search shows Retell inventory before plan is chosen). (Correction: the extra voodoo/proshop copies were normal post-deploy drain slots; they stopped by themselves — only active slots run.)
+- 2026-12-07 announce sent (scripts/cid_forwarding_announce.js, id cid-forwarding-2026-12): Nomadly 1494 ok/425 fail (blocked/deleted → promoOptOut), web 244 in-app; Smadav 220/38; ProShop 66/11; Voodoo 17/205 (new bot @VoodoolandV3bot — most users haven't pressed Start; NO_OPTOUT so they aren't marked dead).
