@@ -1240,3 +1240,10 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Bird list: 44/45 outbound-enabled; only +17273108713 not (owned by no app — stale).
 - Outbound proof: ARI originate PJSIP/15102017854@bird callerId +15109393784 → Plivo call log from_number 15109393784 (Bird presents it).
 - Plivo selling still OFF (PLIVO_BUSINESS_NUMBERS=false on all 4 apps) pending user go-ahead.
+
+## 2026-12-07 — SYSTEM 2 LIVE (Plivo for Business-plan USA) on app-main/wl/voodoo/proshop
+- PLIVO_BUSINESS_NUMBERS=true on all 4. Asterisk: only plivo-in (inbound) left; no Plivo outbound trunk, no TLS verify bypass (bird verify_server=yes).
+- Prod E2E (internal test web account 5999999990001, removed after): Business US purchase via cloudivr.net → Plivo bought +19199136494 (picked +19388395277 → no 938 stock → any US number), callerIdForwarding ok, Plivo app attached; Bird auto-link verified it on round 2 (round 1 misread code 355355); forwarded call showed real caller (+15109393784, +12678718206) at destination; forwarding off → call reached our SIP server (softphone ring → missed). 
+- Billing fix fd9a0be7: Plivo_Forwarding now an outbound type → wallet at forwarding rate + $0.05 (was using plan minutes). Verified $0.1925 = $0.1425 (Silver -5%) + $0.05.
+- Test numbers +19199136494 and +15102017854 released (Plivo + Bird); Plivo balance $8.87, auto-recharge OFF.
+- Known: picked number ≠ bought number when Plivo lacks that area code (search shows Retell inventory before plan is chosen). Old drain slots app-voodoo-b / app-proshop-b (18:48 Dec 6) still online but not in nginx.
