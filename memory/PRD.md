@@ -1234,3 +1234,9 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - d408f090: P2P Marketplace hidden on all bots unless MARKETPLACE_ON=true (More menu, menu search, goto.marketplace → t.mpClosed + main menu, mp: inline taps alert, promo theme off, AI support sections stripped). Data kept, no refunds (user choice).
 - Voodoo bot token replaced: new bot @VoodoolandV3bot (secret VOODOO_TELEGRAM_BOT_TOKEN → app-voodoo TELEGRAM_BOT_TOKEN_PROD + BOT_USERNAME/CHAT_BOT_USERNAME/REACT_APP_BRAND_BOT_USERNAME/TELEGRAM_BOT_USERNAME). Webhook https://voodooivr.xyz/telegram/webhook OK. Admin alerts fail ("chat not found") until the admin presses Start in the new bot.
 - 028984c2: Plivo = Business plan USA only (sellsType US local/toll_free; needs explicit countryCode US). Canada + all other countries stay on normal suppliers. Fallback to normal supplier on Plivo failure + admin alert. Plivo coverage check (Dec 5): only US has stock for our account; 51 other covered countries "unable to offer".
+
+## 2026-12-07 — Bird verification fixed (Bird side) — VERIFIED
+- Re-armed both: +15109393784 (Smadav, Retell→Infobip) code 905825 → VERIFIED; Plivo test +15102017854 (app-main, Bird→Plivo→our SIP→engine) code 421477 → VERIFIED. Both captured in ~37 s.
+- Bird list: 44/45 outbound-enabled; only +17273108713 not (owned by no app — stale).
+- Outbound proof: ARI originate PJSIP/15102017854@bird callerId +15109393784 → Plivo call log from_number 15109393784 (Bird presents it).
+- Plivo selling still OFF (PLIVO_BUSINESS_NUMBERS=false on all 4 apps) pending user go-ahead.
