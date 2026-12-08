@@ -14359,6 +14359,8 @@ Enter new value:`), bc)
       info.chargedUsd = priceUsd
       info.chargedVia = { paymentMethod: 'wallet_usd' }
       const hostingResult = await registerDomainAndCreateCpanel(send, info, trans('o'), state)
+      // WHM down mid-purchase: the order is queued and WILL be provisioned — treat as paid, don't refund or say it failed.
+      if (hostingResult?.deferred) hostingResult.success = true
       if (hostingResult?.duplicate) {
         log(`[Hosting] Duplicate provisioning blocked for wallet path — chatId ${chatId} domain ${info?.website_name}. Skipping charge/refund.`)
         return
@@ -41414,6 +41416,8 @@ const bankApis = {
     info.chargedUsd = Number(price)
     info.chargedVia = { paymentMethod: 'bank_ngn', ngnPaid: ngnIn }
     const hostingResult = await registerDomainAndCreateCpanel(send, info, translation('o', lang), state)
+    // WHM down mid-purchase: the order is queued and WILL be provisioned — treat as paid, don't refund or say it failed.
+    if (hostingResult?.deferred) hostingResult.success = true
     if (hostingResult?.duplicate) {
       log(`[Hosting] Duplicate provisioning blocked for bank NGN path — chatId ${chatId} domain ${info?.website_name}. Skipping refund.`)
       return res.send(html('ok'))
@@ -42535,6 +42539,8 @@ app.get('/crypto-pay-hosting', auth, async (req, res) => {
   info.chargedUsd = Number(price)
   info.chargedVia = { paymentMethod: 'blockbee', coin, value, ref, psp: 'blockbee' }
   const hostingResult = await registerDomainAndCreateCpanel(send, info, translation('o', lang), state)
+  // WHM down mid-purchase: the order is queued and WILL be provisioned — treat as paid, don't refund or say it failed.
+  if (hostingResult?.deferred) hostingResult.success = true
   if (hostingResult?.duplicate) {
     log(`[Hosting] Duplicate provisioning blocked for crypto BlockBee path — chatId ${chatId} domain ${info?.website_name}. Skipping refund.`)
     return res.send(html('ok'))
@@ -47875,6 +47881,8 @@ app.post('/dynopay/crypto-pay-hosting', authDyno, async (req, res) => {
   info.chargedUsd = Number(price)
   info.chargedVia = { paymentMethod: 'dynopay', coin, value, ref, psp: 'dynopay' }
   const hostingResult = await registerDomainAndCreateCpanel(send, info, translation('o', lang), state)
+  // WHM down mid-purchase: the order is queued and WILL be provisioned — treat as paid, don't refund or say it failed.
+  if (hostingResult?.deferred) hostingResult.success = true
   if (hostingResult?.duplicate) {
     log(`[Hosting] Duplicate provisioning blocked for crypto DynoPay path — chatId ${chatId} domain ${info?.website_name}. Skipping refund.`)
     return res.send(html('ok'))
