@@ -4111,3 +4111,7 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - n_booking(v, iso, isNow): "Sending starts now." / "Starts 11:00 AM ET." (fixed earlier "11:23:00" bug); n_started(name, iso) adds start time; n_progress(..., startedIso) adds "Started … ET".
 - Booking summary (all 10 long/short templates, 5 langs) uses ${o.start}; end time formatted the same way. Web inbox gets the same English text.
 - Deployed main (22b3a4f) + app-wl/voodoo/proshop (overlay backup .bak-starttime).
+
+## 2026-12-08 23:52Z — Plivo Business local-only + 2 toll-free customers swapped to local (LIVE)
+- js/plivo/index.js sellsType → US local only; PLIVO_BUSINESS_NUMBERS=true on all 4 apps. New js/scripts/swap-plivo-tollfree-to-local.js ([--apply] [--only] [--area] [--no-notify]).
+- +18889130352 → +12533699734 (@johngambino), +18889135914 → +12533699783 (goldmineadwords). Both Bird-verified within minutes.
