@@ -515,11 +515,18 @@ function routes(router, deps) {
     ...(texting.offerOf(country, type) ? { extraPrice: texting.offerOf(country, type).extraPrice, textPrice: texting.offerOf(country, type).textPrice } : {}),
     cost: { monthly: parseFloat(n.cost_information?.monthly_cost) || 0, upfront: parseFloat(n.cost_information?.upfront_cost) || 0 },
   })).map(r => ({ ...r, planAddons: Object.fromEntries(Object.keys(phoneConfig.plans).map(k => [k, phoneConfig.planAddon(k, country, type, r.surcharge)])) }))
+  // Business plan, USA: Plivo numbers (they forward the caller's number) listed first; every result says whether it does.
+  const forBusiness = async (results, plan, country, type, areaCode) => {
+    if (plan !== 'business' || country !== 'US') return results
+    const pl = require('../plivo')
+    const found = pl.selling() && pl.sellsType(country, type) ? toResults(await unheld(await pl.searchNumbers(country, type, areaCode, 4).catch(() => [])), country, type) : []
+    return [...found, ...results.filter(r => !found.some(f => f.phoneNumber === r.phoneNumber))].map(r => ({ ...r, callerIdForward: r.provider === 'plivo' }))
+  }
   // Bot Replace number: same search as the web, saved as the account's last search so pickFromSearch / replaceNumber work.
   async function searchForReplace(chatId, old, areaCode = null) {
     const ac = ['US', 'CA'].includes(old.country) && old.type === 'local' && /^\d{3}$/.test(String(areaCode || '')) ? String(areaCode) : null
     const found = await unheld((await hot.get(searchArgs(old.country, old.type, ac, false))).list.filter(stillOffered))
-    const results = toResults(found, old.country, old.type).filter(r => r.phoneNumber !== old.phoneNumber)
+    const results = (await forBusiness(toResults(found, old.country, old.type), old.plan, old.country, old.type, ac)).filter(r => r.phoneNumber !== old.phoneNumber)
     await searchCache.updateOne({ _id: chatId }, { $set: { country: old.country, type: old.type, areaCode: ac, results, at: new Date() } }, { upsert: true })
     return results
   }
@@ -543,7 +550,7 @@ function routes(router, deps) {
     const found = own === 'ibreq' ? require('../infobip/requests').searchNumbers(country, type) : await unheld((await hot.get(searchArgs(country, type, areaCode, req.query.texting === '1'))).list.filter(stillOffered))
     if (own === 'multitel' && !found.length && require('../multitel').isBlocked()) return bad(res, 503, 'provider_unavailable', 'Numbers in this country are temporarily unavailable. Please try again later.')
     if (own && !found.length) return res.json({ numbers: [], fallback: null, unavailable: true, message: `No ${c.name} ${TYPE_NAMES[type] || type} numbers can be picked online right now. Try another type, or message support and we'll order one for you.` })
-    const results = toResults(found, country, type)
+    const results = await forBusiness(toResults(found, country, type), String(req.query.plan || ''), country, type, areaCode)
     const fb = found.find(n => n._areaFallback)
     await searchCache.updateOne({ _id: req.webChatId }, { $set: { country, type, areaCode, results, at: new Date() } }, { upsert: true })
     // Paperwork is never shown while choosing — it is asked for after payment, on the number's page.
@@ -628,6 +635,7 @@ function routes(router, deps) {
     if (sub) planKey = sub.plan
     const plan = phoneConfig.plans[planKey]
     if (!plan || !phoneConfig.isPlanAvailable(planKey)) return { status: 400, body: { error: 'invalid_plan', message: 'That plan is not available.' } }
+    if (hit?.provider === 'plivo' && planKey !== 'business') return { status: 400, body: { error: 'business_only', message: 'Numbers that show the caller’s number on forwarded calls come with the Business plan. Pick Business or another number.' } }
     // A plan's own number can come from any country (outside the plan it costs the country add-on); already-paid crypto orders were checked at checkout.
     const incl = !sub && !viaOrder && !presetOrder ? phoneConfig.planNumberIssue(country, type) : null
     if (incl) return { status: 400, body: { error: 'extra_number_only', message: incl } }
@@ -657,7 +665,7 @@ function routes(router, deps) {
     try {
       const tr = getTelnyxResources() || {}
       // hold: web verifications never expire or auto-refund — the number waits until the owner finishes.
-      const ctx = { countryCode: country, numberType: type, areaCode, planKey, price, paymentMethod: viaOrder ? 'crypto_order' : 'wallet_usd', refund: { currency: 'usd', amount: price }, capabilities: hit.capabilities, numberCost: hit.cost, countryName: `${c.flag} ${c.name}`, lang: 'en', hold: true, isSubNumber: !!sub }
+      const ctx = { countryCode: country, numberType: type, areaCode, planKey, price, paymentMethod: viaOrder ? 'crypto_order' : 'wallet_usd', refund: { currency: 'usd', amount: price }, capabilities: hit.capabilities, numberCost: hit.cost, countryName: `${c.flag} ${c.name}`, lang: 'en', hold: true, isSubNumber: !!sub, provider: hit.provider }
       const eu = await deps.legalProfile?.endUserOf(chatId)
       if (eu) require('../infobip').setResaleNote(phone, require('./legal-profile').resaleNote(eu))
       let order
@@ -1272,7 +1280,7 @@ function routes(router, deps) {
       try {
         const live = !dryRun() && !old.dryRun
         const tr = getTelnyxResources() || {}
-        const order = live ? await paidCheckout(chatId, phone, { countryCode: old.country, numberType: old.type, areaCode: picked.areaCode, planKey: old.plan, price: REPLACE_PRICE, paymentMethod: 'wallet_usd', refund: { currency: 'usd', amount: REPLACE_PRICE }, capabilities: picked.hit.capabilities, numberCost: picked.hit.cost, countryName: c?.name, lang: 'en', hold: true }) : { id: `dryrun-${crypto.randomUUID().slice(0, 8)}` }
+        const order = live ? await paidCheckout(chatId, phone, { countryCode: old.country, numberType: old.type, areaCode: picked.areaCode, planKey: old.plan, price: REPLACE_PRICE, paymentMethod: 'wallet_usd', refund: { currency: 'usd', amount: REPLACE_PRICE }, capabilities: picked.hit.capabilities, numberCost: picked.hit.cost, countryName: c?.name, lang: 'en', hold: true, provider: picked.hit.provider }) : { id: `dryrun-${crypto.randomUUID().slice(0, 8)}` }
         if (!order || order._verification) throw new Error('The new number could not be reserved — it may have just been taken. Pick another one.')
         const selected = order._retriedNumber || phone
         // Retell / Infobip / MultiTEL numbers route through our own SIP server: no Telnyx app or credential steps.

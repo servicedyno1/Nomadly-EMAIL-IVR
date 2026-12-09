@@ -30,6 +30,7 @@ function Results({ list, pick, setPick }) {
         <button key={n.phoneNumber} type="button" role="radio" aria-checked={pick === n.phoneNumber} onClick={() => setPick(n.phoneNumber)} className={`text-left rounded-xl border px-3 py-2 transition-colors ${pick === n.phoneNumber ? 'border-[var(--c-accent)] bg-[var(--c-accent-soft)]' : 'border-[var(--c-border)] hover:border-[var(--c-border-hover)]'}`} data-testid={`replace-pick-${n.phoneNumber}`}>
           <span className="font-mono block" data-no-translate>{n.phoneNumber}</span>
           <span className="text-xs text-[var(--c-muted)]">{n.region || '—'}{n.capabilities?.sms ? ' · Texts' : ''}{n.capabilities?.mms ? ' · Pictures' : ''}</span>
+          {n.callerIdForward !== undefined && <span className={`block text-xs ${n.callerIdForward ? 'text-[#34d399]' : 'text-[var(--c-muted)]'}`} data-testid={`replace-pick-${n.phoneNumber}-caller-forward`}>{n.callerIdForward ? 'Shows the caller’s number on forwarded calls' : 'Caller’s number not shown on forwarded calls'}</span>}
         </button>
       ))}
     </div>
@@ -56,7 +57,7 @@ export function ReplaceNumber({ num, refreshSummary }) {
   if (num.replacedBy) return <Replaced num={num} />;
   if (num.status !== 'active') return null;
   const local = ['US', 'CA'].includes(num.country) && num.type === 'local';
-  const search = async () => { setBusy('search'); setErr(null); setPick(''); try { setList((await api(`/numbers/search?country=${num.country}&type=${num.type}${local && area.length === 3 ? `&areaCode=${area}` : ''}`)).numbers); } catch (e) { setErr(e); } finally { setBusy(''); } };
+  const search = async () => { setBusy('search'); setErr(null); setPick(''); try { setList((await api(`/numbers/search?country=${num.country}&type=${num.type}${local && area.length === 3 ? `&areaCode=${area}` : ''}&plan=${num.plan || ''}`)).numbers); } catch (e) { setErr(e); } finally { setBusy(''); } };
   const go = async () => {
     setBusy('pay'); setErr(null);
     try {
