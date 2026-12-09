@@ -205,17 +205,9 @@ async function feed(db, token, now = new Date()) {
   return ics(await forAccount(db, f.chatId, { now, days: 180 }), { name: web ? 'CloudIVR renewals' : 'Number renewals', now })
 }
 
-const FEED = {
-  en: { google: '📅 Add to Google Calendar', text: (u) => `🍎 <b>Apple / Outlook / other calendars:</b> subscribe to this private link (it updates on its own):\n<code>${u}</code>\n<i>iPhone: Settings → Calendar → Accounts → Add Account → Other → Add Subscribed Calendar.</i>` },
-  fr: { google: '📅 Ajouter à Google Agenda', text: (u) => `🍎 <b>Apple / Outlook / autres agendas :</b> abonnez-vous à ce lien privé (il se met à jour tout seul) :\n<code>${u}</code>\n<i>iPhone : Réglages → Calendrier → Comptes → Ajouter un compte → Autre → Ajouter un calendrier avec abonnement.</i>` },
-  zh: { google: '📅 添加到 Google 日历', text: (u) => `🍎 <b>Apple / Outlook / 其他日历：</b>订阅这个私人链接（会自动更新）：\n<code>${u}</code>\n<i>iPhone：设置 → 日历 → 账户 → 添加账户 → 其他 → 添加已订阅的日历。</i>` },
-  hi: { google: '📅 Google Calendar में जोड़ें', text: (u) => `🍎 <b>Apple / Outlook / अन्य कैलेंडर:</b> इस निजी लिंक को सब्सक्राइब करें (यह अपने आप अपडेट होता है):\n<code>${u}</code>\n<i>iPhone: Settings → Calendar → Accounts → Add Account → Other → Add Subscribed Calendar.</i>` },
-  fa: { google: '📅 افزودن به Google Calendar', text: (u) => `🍎 <b>Apple / Outlook / تقویم‌های دیگر:</b> این لینک خصوصی را مشترک شوید (خودش به‌روز می‌شود):\n<code>${u}</code>\n<i>iPhone: Settings → Calendar → Accounts → Add Account → Other → Add Subscribed Calendar.</i>` },
-}
-// Bot: the calendar text plus the live-link part and its Google button.
+// Bot: the calendar text only — the calendar-subscribe link lives on the CloudIVR site, so bots never show it.
 async function botView(db, chatId, lang = 'en', now = new Date()) {
-  const cal = await forAccount(db, chatId, { now }), l = await links(db, chatId), f = FEED[lang] || FEED.en
-  return { text: `${botText(cal, lang, now)}\n\n${f.text(l.webcal)}`, opts: { parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: f.google, url: l.google }]] } } }
+  return { text: botText(await forAccount(db, chatId, { now }), lang, now), opts: { parse_mode: 'HTML' } }
 }
 
 module.exports = { load, entries, summarize, forAccount, shortSoon, botText, botView, remind, BUTTONS, isButton, feedToken, feedLinks, links, ics, feed }
