@@ -444,9 +444,11 @@ export default function FileManager({ targetDir, onTargetDirConsumed }) {
         body: JSON.stringify({ dir: currentDir, file: fileName, destDir: currentDir }),
       });
       if (res.errors?.length || res.code === 'CPANEL_DOWN') {
-        setError((res.code === 'CPANEL_DOWN' || res.code === 'CPANEL_UAPI_EPERM')
-          ? pickErrorMessage(res, t, lang)
-          : `Extract failed: ${res.errors[0]}`);
+        setError(res.code === 'CPANEL_EXTRACT_FAILED'
+          ? `This file isn't a valid .zip archive, or it's damaged. Re-create it as a standard ZIP (not RAR/7z) and upload again. (${res.errors?.[0] || 'extraction failed'})`
+          : (res.code === 'CPANEL_DOWN' || res.code === 'CPANEL_UAPI_EPERM')
+            ? pickErrorMessage(res, t, lang)
+            : `Extract failed: ${res.errors[0]}`);
       } else {
         const folderName = fileName.replace(/\.(zip|tar\.gz|tgz|tar)$/i, '');
         const extractedUrl = getPublicUrl(folderName, true);

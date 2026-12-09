@@ -884,14 +884,35 @@ async function renameFile(cpUser, cpPass, dir, oldName, newName, host = null) {
   }, host)
 }
 
+// cPanel's API2 fileop extract ALWAYS reports result:1, even when unzip fails —
+// the real outcome is only in the `output` text (e.g. "unzip: cannot find or open …"
+// for a file that isn't a valid archive). Read it so a bad archive doesn't look
+// like a silent success. Motivated by @Davils000 (8.3 MB "Adobe Acrobat.zip" that
+// wasn't a real zip; the bot said "extracted" but nothing appeared).
+function readExtractOutput(output) {
+  const s = String(output || '')
+  const extracted = /\b(inflating|extracting|creating|linking):/i.test(s)
+  const failed = /unzip:|cannot find or open|End-of-central-directory|not a (zip|valid)|signature not found|no such file|cannot open|bad zipfile|error \[|\btar:|\bgzip:|\bbzip2:|incorrect password|zipfile is empty|appears to use/i.test(s)
+  if (failed && !extracted) return { ok: false, reason: (s.split('\n').map(l => l.trim()).find(l => /unzip:|tar:|gzip:|bzip2:|error|cannot|not a |empty/i.test(l)) || 'archive could not be extracted').replace(/^unzip:\s*/i, '') }
+  return { ok: true }
+}
+
 async function extractFile(cpUser, cpPass, dir, file, destDir, host = null) {
   // Extract uses API2 (UAPI has no fileop equivalent)
-  return api2(cpUser, cpPass, 'Fileman', 'fileop', {
+  const res = await api2(cpUser, cpPass, 'Fileman', 'fileop', {
     doubledecode: 0,
     op: 'extract',
     sourcefiles: `${dir}/${file}`,
     destfiles: destDir || dir,
   }, host)
+  if (res?.status === 1) {
+    const check = readExtractOutput(res.data?.[0]?.output)
+    if (!check.ok) {
+      log(`[cPanel Proxy] extract reported result:1 but unzip failed for ${file} (user: ${cpUser}): ${check.reason}`)
+      return { status: 0, data: res.data, errors: [check.reason], code: 'CPANEL_EXTRACT_FAILED', metadata: {} }
+    }
+  }
+  return res
 }
 
 async function compressFiles(cpUser, cpPass, dir, files, destFile, host = null) {
@@ -1626,6 +1647,7 @@ module.exports = {
   deleteFile,
   renameFile,
   extractFile,
+  readExtractOutput,
   compressFiles,
   copyFile,
   moveFile,

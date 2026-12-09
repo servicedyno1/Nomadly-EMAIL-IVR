@@ -1443,6 +1443,12 @@ function createCpanelRoutes(getCpanelCol, opts = {}) {
             } })
             const cp = r.data?.cpanelresult || {}
             const dataArr = Array.isArray(cp.data) ? cp.data : []
+            const outChk = cpProxy.readExtractOutput(dataArr[0]?.output)
+            if (((dataArr[0]?.result === 1) || cp.event?.result === 1) && !outChk.ok) {
+              log(`[Panel] extract WHM fallback reported success but unzip failed: ${file} (user: ${req.cpUser}) — ${outChk.reason}`)
+              result = { status: 0, error: `Extract failed: ${outChk.reason}`, errors: [outChk.reason], code: 'CPANEL_EXTRACT_FAILED' }
+              break
+            }
             if ((dataArr[0]?.result === 1) || cp.event?.result === 1) {
               log(`[Panel] extract succeeded via WHM fallback${i ? ` (retry ${i})` : ''}: ${file} (user: ${req.cpUser})`)
               result = { status: 1, data: dataArr, errors: null, via: i ? 'whm-fallback-retry' : 'whm-fallback' }
