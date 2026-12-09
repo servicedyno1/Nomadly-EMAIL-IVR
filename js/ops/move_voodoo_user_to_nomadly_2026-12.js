@@ -41,7 +41,7 @@ const fmt = (p) => String(p).replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '+1 ($1) $2-$
   const mdoc = await mdb.collection('phoneNumbersOf').findOne({ _id: ID })
   const clash = live.filter(n => (mdoc?.val?.numbers || []).some(x => x.phoneNumber === n.phoneNumber))
   const domain = M.SIP_DOMAIN
-  const moved = live.map(n => { const u = shortUser(), p = shortPass(); return { ...reUrl(n), sipUsername: u, sipPassword: p, telnyxSipUsername: u, telnyxSipPassword: p, telnyxCredentialId: `kam:${u}`, sipDomain: domain, movedFrom: { brand: 'voodoo', bot: V.BOT_USERNAME, sipUsername: n.sipUsername, at: new Date().toISOString() } } })
+  const moved = live.map(n => { const u = shortUser(), p = shortPass(); const { connectionId, messagingProfileId, ...clean } = reUrl(n); return { ...clean, sipUsername: u, sipPassword: p, telnyxSipUsername: u, telnyxSipPassword: p, telnyxCredentialId: `kam:${u}`, sipDomain: domain, movedFrom: { brand: 'voodoo', bot: V.BOT_USERNAME, sipUsername: n.sipUsername, at: new Date().toISOString() } } })
   console.log(`${APPLY ? '→' : '[dry]'} ${ID}: ${live.map(n => `${n.phoneNumber} ${n.plan} → ${String(n.expiresAt).slice(0, 10)} autoRenew=${n.autoRenew}`).join(', ') || 'no active numbers'} | wallet $${bal} | caller IDs ${cids.map(c => c._id).join(', ') || '-'} | SIP ${domain}${clash.length ? ` | CLASH ${clash.map(n => n.phoneNumber)}` : ''}`)
   if (EXTRAS_ONLY && APPLY) { console.log('  extras', JSON.stringify(await extras(vdb, mdb))); await vc.close(); await mc.close(); process.exit(0) }
   if (!APPLY || clash.length) { await vc.close(); await mc.close(); process.exit(clash.length ? 1 : 0) }
@@ -70,9 +70,26 @@ const fmt = (p) => String(p).replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '+1 ($1) $2-$
   const ex = await extras(vdb, mdb)
   const ce = require('../callengine')
   const did = ce.enabled() ? await ce.setDidApps(moved.map(n => n.phoneNumber)).catch(e => `err ${e.message}`) : 'engine off'
+  // Reroute Infobip landing numbers from source brand's callsConfigurationId to target (Nomadly)
+  const ib = require('../infobip')
+  let landingRouted = 0
+  if (ib.enabled()) {
+    for (const n of moved) {
+      if (!n.landingNumber) continue
+      try {
+        const nums = (await ib.http().get('/numbers/1/numbers', { params: { limit: 1000 } })).data?.numbers || []
+        const hit = nums.find(x => ('+' + String(x.number).replace(/\D/g, '')) === n.landingNumber)
+        if (!hit) { console.log(`  ⚠ landing ${n.landingNumber}: not found on Infobip`); continue }
+        await ib.http().delete(`/numbers/2/numbers/${hit.numberKey}/voice`).catch(() => {})
+        await ib.http().post(`/numbers/2/numbers/${hit.numberKey}/voice`, { action: { type: 'FORWARD_TO_SUBSCRIPTION', callsConfigurationId: ib.configId() } })
+        landingRouted++
+        console.log(`  ✓ landing ${n.landingNumber} rerouted to ${ib.configId()}`)
+      } catch (e) { console.log(`  ⚠ landing ${n.landingNumber}: ${e.response?.data?.requestError?.serviceException?.text || e.message}`) }
+    }
+  }
   const mw = await mdb.collection('walletOf').findOne({ _id: ID })
   const newBal = ((mw.usdIn || 0) - (mw.usdOut || 0)).toFixed(2)
-  console.log(`  ✓ moved ${moved.length} number(s), $${bal} → NomadlyBot wallet $${newBal}, ${cids.length} caller ID(s), DID map ${did} (app ${ce.app()}), copied ${JSON.stringify(ex)}`)
+  console.log(`  ✓ moved ${moved.length} number(s), $${bal} → NomadlyBot wallet $${newBal}, ${cids.length} caller ID(s), DID map ${did} (app ${ce.app()}), landing rerouted ${landingRouted}, copied ${JSON.stringify(ex)}`)
 
   if (NOTIFY && moved.length) {
     const lines = moved.map(n => `📞 <b>${fmt(n.phoneNumber)}</b> · ${n.plan[0].toUpperCase() + n.plan.slice(1)} plan · renews ${new Date(n.expiresAt).toISOString().slice(0, 10)}${n.autoRenew === false ? ' (auto-renew off)' : ''}
