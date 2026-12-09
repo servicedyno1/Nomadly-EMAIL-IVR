@@ -10,8 +10,8 @@ const http = () => axios.create({ baseURL: `https://api.plivo.com/v1/Account/${p
 const errOf = (e) => String(e.response?.data?.error || e.response?.data?.message || e.message)
 const e164 = (n) => `+${String(n || '').replace(/[^\d]/g, '')}`
 const digits = (n) => String(n || '').replace(/[^\d]/g, '')
-// Plivo is used only for Business-plan USA numbers; every other country stays on the normal suppliers.
-const sellsType = (cc, type) => cc === 'US' && (type === 'local' || type === 'toll_free')
+// Plivo sells only Business-plan USA local numbers (Bird's caller-ID check never reaches Plivo toll-free numbers); toll-free stays on Retell.
+const sellsType = (cc, type) => cc === 'US' && type === 'local'
 const isPl = (id) => String(id || '').startsWith('pl:')
 const selfUrl = () => String(process.env.SELF_URL_PROD || process.env.SELF_URL || '').replace(/\/$/, '')
 

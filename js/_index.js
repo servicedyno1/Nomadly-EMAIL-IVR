@@ -761,13 +761,20 @@ function askAddressAfterPay(chatId, info, number) {
 const annBtn = (f) => f?.announceCaller ? '📣 Announce caller: on' : '📣 Announce caller: off'
 const cidBtn = (f) => f?.showCallerId ? "🪪 Caller ID: caller's number (US)" : '🪪 Caller ID: my business number'
 // One short line per number: number · place · calls/texts · ⚡ instant (address numbers just activate after payment).
+// Business plan, USA: Plivo numbers (they forward the caller's number) listed first; each line says whether it does.
+async function cpForBusiness(results, info, plan, areaCode) {
+  const pl = require('./plivo'), cc = String(info?.cpCountryCode || 'US').toUpperCase(), type = info?.cpNumberType || 'local'
+  if (plan !== 'business' || cc !== 'US') return results
+  const found = pl.selling() && pl.sellsType(cc, type) ? await pl.searchNumbers(cc, type, areaCode || null, 3).catch(() => []) : []
+  return [...found, ...results.filter(r => !found.some(f => f.phone_number === r.phone_number))].map(r => ({ ...r, _callerIdForward: r._provider === 'plivo' }))
+}
 function numLine(r, i, cc, type) {
   const c = r?._capabilities || {}
   const caps = [c.voice && 'calls', c.sms && 'texts'].filter(Boolean).join(' + ')
   const place = r?.region_information?.[0]?.region_name || ''
   if (r?._onRequest) return `${i + 1}. ${place}${caps ? ` · ${caps}` : ''} · ⏳ ready after the carrier assigns it`
   const instant = !phoneConfig.botNeedsAddress(String(cc || 'US'), type || 'local')
-  return `${i + 1}. <code>${r.phone_number}${r?._assigned ? '…' : ''}</code>${place ? ` · ${place}` : ''}${caps ? ` · ${caps}` : ''}${instant ? ' · ⚡ instant' : ''}`
+  return `${i + 1}. <code>${r.phone_number}${r?._assigned ? '…' : ''}</code>${place ? ` · ${place}` : ''}${caps ? ` · ${caps}` : ''}${instant ? ' · ⚡ instant' : ''}${r?._callerIdForward === true ? '\n    📲 Shows the caller’s number on forwarded calls' : r?._callerIdForward === false ? '\n    🚫 Caller’s number not shown on forwarded calls' : ''}`
 }
 
 const webAccess = require('./web-access.js')
@@ -1523,14 +1530,13 @@ const isTelnyxIntl = (provider, cc) => provider === 'telnyx' && !['US', 'CA'].in
 // Which provider an order came from (MultiTEL ids 'mt:', Infobip 'ib:'); used so each number routes through its own provider.
 const providerOfOrder = (o) => o?._provider || (String(o?.id || '').startsWith('tc:') ? '2chat' : String(o?.id || '').startsWith('pl:') ? 'plivo' : String(o?.id || '').startsWith('rt:') ? 'retell' : String(o?.id || '').startsWith('mt:') ? 'multitel' : String(o?.id || '').startsWith('ib:') ? 'infobip' : 'telnyx')
 async function telnyxPaidCheckout(chatId, selectedNumber, ctx = {}) {
-  // Business plan USA numbers come from Plivo (it forwards calls showing the real caller); a similar number is bought.
+  // Plivo numbers (listed to Business buyers, they forward the caller's number): that number, else a similar Plivo one; null → refund.
   const pl = require('./plivo')
-  if (ctx.planKey === 'business' && pl.selling() && pl.sellsType(String(ctx.countryCode || '').toUpperCase(), ctx.numberType || 'local') && /^\+1\d{10}$/.test(String(selectedNumber))) {
-    let why = 'no similar number in stock'
-    const r = await pl.buySimilar(selectedNumber, ctx).catch(e => { why = e.message; log(`[Plivo] business buy failed: ${e.message}`); return null })
+  if (ctx.provider === 'plivo' || pl.isPlSearched(selectedNumber)) {
+    const r = await pl.buyNumber(selectedNumber) || await pl.buySimilar(selectedNumber, ctx).catch(e => { log(`[Plivo] similar buy failed: ${e.message}`); return null })
     if (r) return r.phone_numbers[0].phone_number === selectedNumber ? { ...r, _retriedNumber: undefined } : r
-    log(`[Plivo] no Business number bought for ${selectedNumber} — falling back to the normal supplier`)
-    notifyAdmin(`⚠️ [Plivo] Business USA number for ${chatId} not bought on Plivo (${why}) — selling ${selectedNumber} from the normal supplier instead. Its forwarded calls will show the business number, not the caller's.`)
+    notifyAdmin(`⚠️ [Plivo] number ${selectedNumber} for ${chatId} could not be bought (nor a similar one) — order refunded.`)
+    return null
   }
   // MultiTEL / Infobip numbers: their own instant buy (with provider backup), never the Telnyx paperwork flow.
   if (require('./multitel').isMtSearched(selectedNumber) || require('./infobip').isIbSearched(selectedNumber) || require('./infobip/requests').isSearched(selectedNumber) || require('./twochat').isTcSearched(selectedNumber)) return telnyxApi.buyNumber(selectedNumber, null, null, { countryCode: ctx.countryCode || 'US', numberType: ctx.numberType || 'local', areaCode: ctx.areaCode || null })
@@ -14972,7 +14978,7 @@ Enter new value:`), bc)
         // ── TELNYX PURCHASE FLOW ──
         orderResult = await telnyxPaidCheckout(chatId, selectedNumber, {
           countryCode, countryName, numberType: info?.cpNumberType || 'local', areaCode: info?.cpAreaCode || null,
-          capabilities: info?.cpSelectedCapabilities, numberCost: info?.cpNumberCost, isSubNumber: !!info?.cpIsSubNumber, planKey, price: priceUsd,
+          capabilities: info?.cpSelectedCapabilities, numberCost: info?.cpNumberCost, isSubNumber: !!info?.cpIsSubNumber, provider: info?.cpProvider, planKey, price: priceUsd,
           refund: { currency: 'usd', amount: priceUsd }, paymentMethod: 'wallet_usd', lang: info?.userLanguage || 'en',
         })
         if (orderResult?._verification) return
@@ -30513,7 +30519,7 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
     }
 
     if (!results.length) return send(chatId, cpTxt.noSearchResults, k.of([...cpNumberExtras(numberType), [pc.back]]))
-    await saveInfo('cpSearchResults', results)
+    results = await cpForBusiness(results, info, info?.cpPlanKey, null); await saveInfo('cpSearchResults', results)
     const location = info?.cpCountryName || cc
     // Build tagged number display
     const numberLines = results.map((r, i) => {
@@ -30560,7 +30566,7 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
     }
 
     if (!results.length) return send(chatId, cpTxt.noSearchResults, k.of([[pc.back]]))
-    await saveInfo('cpSearchResults', results)
+    results = await cpForBusiness(results, info, info?.cpPlanKey, areaCode); await saveInfo('cpSearchResults', results)
     const fbNote = results.some(r => r._areaFallback) ? `ℹ️ Area code ${areaCode} has no numbers available right now — here are other numbers${results.find(r => r._fallbackRegion) ? ` in ${results.find(r => r._fallbackRegion)._fallbackRegion}` : ''} you can use instantly:\n\n` : ''
     const numberLines = fbNote + results.map((r, i) => {
       return numLine(r, i, info?.cpCountryCode, info?.cpNumberType)
@@ -30609,7 +30615,7 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
     }
 
     if (!results.length) return send(chatId, cpTxt.noSearchResults + '\nTry a different area code.', k.of([[pc.back]]))
-    await saveInfo('cpSearchResults', results)
+    results = await cpForBusiness(results, info, info?.cpPlanKey, areaCode); await saveInfo('cpSearchResults', results)
     const fbNote2 = results.some(r => r._areaFallback) ? `ℹ️ Area code ${areaCode} has no numbers available right now — here are other numbers${results.find(r => r._fallbackRegion) ? ` in ${results.find(r => r._fallbackRegion)._fallbackRegion}` : ''} you can use instantly:\n\n` : ''
     const numberLines = fbNote2 + results.map((r, i) => {
       return numLine(r, i, info?.cpCountryCode, info?.cpNumberType)
@@ -30654,7 +30660,7 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
       }
 
       if (!results.length) return send(chatId, cpTxt.noSearchResults, k.of([[pc.back]]))
-      await saveInfo('cpSearchResults', results)
+      results = await cpForBusiness(results, info, info?.cpPlanKey, info?.cpAreaCode); await saveInfo('cpSearchResults', results)
       const location = info?.cpAreaName || info?.cpCountryName || 'US'
       const fbNote3 = results.some(r => r._areaFallback) ? `ℹ️ Area code ${info?.cpAreaCode} has no numbers available right now — here are other numbers${results.find(r => r._fallbackRegion) ? ` in ${results.find(r => r._fallbackRegion)._fallbackRegion}` : ''} you can use instantly:\n\n` : ''
       const numberLines = fbNote3 + results.map((r, i) => {
@@ -32643,7 +32649,7 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
       results.forEach(r => { r._provider = provider; r._bulkIvrCapable = true })
     }
     if (!results.length) return send(chatId, cpTxt.noSearchResults, k.of([[pc.back]]))
-    await saveInfo('cpSearchResults', results)
+    results = await cpForBusiness(results, info, info?.cpSubParentPlan, null); await saveInfo('cpSearchResults', results)
     const numberLines = results.map((r, i) => {
       return numLine(r, i, cc, numberType)
     }).join('\n')
@@ -32688,7 +32694,7 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
       results.forEach(r => { r._provider = provider; r._bulkIvrCapable = true })
     }
     if (!results.length) return send(chatId, cpTxt.noSearchResults, k.of([[pc.back]]))
-    await saveInfo('cpSearchResults', results)
+    results = await cpForBusiness(results, info, info?.cpSubParentPlan, areaCode); await saveInfo('cpSearchResults', results)
     const numberLines = results.map((r, i) => {
       return numLine(r, i, info?.cpCountryCode, info?.cpNumberType)
     }).join('\n')
@@ -32733,7 +32739,7 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
       results.forEach(r => { r._provider = provider; r._bulkIvrCapable = true })
     }
     if (!results.length) return send(chatId, cpTxt.noSearchResults + '\nTry a different area code.', k.of([[pc.back]]))
-    await saveInfo('cpSearchResults', results)
+    results = await cpForBusiness(results, info, info?.cpSubParentPlan, areaCode); await saveInfo('cpSearchResults', results)
     const numberLines = results.map((r, i) => {
       return numLine(r, i, info?.cpCountryCode, info?.cpNumberType)
     }).join('\n')
@@ -32774,7 +32780,7 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
         results.forEach(r => { r._provider = provider; r._bulkIvrCapable = true })
       }
       if (!results.length) return send(chatId, cpTxt.noSearchResults, k.of([[pc.back]]))
-      await saveInfo('cpSearchResults', results)
+      results = await cpForBusiness(results, info, info?.cpSubParentPlan, info?.cpAreaCode); await saveInfo('cpSearchResults', results)
       const numberLines = results.map((r, i) => {
         return numLine(r, i, info?.cpCountryCode, info?.cpNumberType)
       }).join('\n')
@@ -41671,7 +41677,7 @@ const bankApis = {
     if (!(await telnyxNeedsVerification(provider, countryCode, info?.cpNumberType))) sendMessage(chatId, phoneConfig.getMsg(lang).purchasingNumber)
     let orderResult = await telnyxPaidCheckout(chatId, selectedNumber, {
       countryCode, countryName, numberType: info?.cpNumberType || 'local', areaCode: info?.cpAreaCode || null,
-      capabilities: info?.cpSelectedCapabilities, numberCost: info?.cpNumberCost, isSubNumber: !!info?.cpIsSubNumber, planKey, price,
+      capabilities: info?.cpSelectedCapabilities, numberCost: info?.cpNumberCost, isSubNumber: !!info?.cpIsSubNumber, provider: info?.cpProvider, planKey, price,
       refund: { currency: 'ngn', amount: ngnPaid }, paymentMethod: 'bank_ngn', lang,
     })
     if (orderResult?._verification) return res.send(html())
@@ -42713,7 +42719,7 @@ app.get('/crypto-pay-phone', auth, async (req, res) => {
   if (!(await telnyxNeedsVerification(provider, countryCode, info?.cpNumberType))) sendMessage(chatId, phoneConfig.getMsg(lang).purchasingNumber)
   const orderResult = await telnyxPaidCheckout(chatId, selectedNumber, {
     countryCode, countryName, numberType: info?.cpNumberType || 'local', areaCode: info?.cpAreaCode || null,
-    capabilities: info?.cpSelectedCapabilities, numberCost: info?.cpNumberCost, isSubNumber: !!info?.cpIsSubNumber, planKey, price: Number(price),
+    capabilities: info?.cpSelectedCapabilities, numberCost: info?.cpNumberCost, isSubNumber: !!info?.cpIsSubNumber, provider: info?.cpProvider, planKey, price: Number(price),
     refund: { currency: 'usd', amount: Number(price) }, paymentMethod: 'crypto_' + coin, lang,
   })
   if (orderResult?._verification) {
@@ -48066,7 +48072,7 @@ app.post('/dynopay/crypto-pay-phone', authDyno, async (req, res) => {
   if (!(await telnyxNeedsVerification(provider, countryCode, info?.cpNumberType))) sendMessage(chatId, phoneConfig.getMsg(lang).purchasingNumber)
   const orderResult = await telnyxPaidCheckout(chatId, selectedNumber, {
     countryCode, countryName, numberType: info?.cpNumberType || 'local', areaCode: info?.cpAreaCode || null,
-    capabilities: info?.cpSelectedCapabilities, numberCost: info?.cpNumberCost, isSubNumber: !!info?.cpIsSubNumber, planKey, price: Number(price),
+    capabilities: info?.cpSelectedCapabilities, numberCost: info?.cpNumberCost, isSubNumber: !!info?.cpIsSubNumber, provider: info?.cpProvider, planKey, price: Number(price),
     refund: { currency: 'usd', amount: Number(price) }, paymentMethod: 'crypto_dynopay_' + coin, lang,
   })
   if (orderResult?._verification) {
