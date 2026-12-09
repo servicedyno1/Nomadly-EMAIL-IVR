@@ -3772,7 +3772,7 @@ async function handleOutboundSipCall(payload) {
       }
       // Tag the NEW PSTN leg so its own call.initiated is skipped (no reverse lookup / re-route).
       _markSelfPstnLeg(payload.connection_id, destination, outFrom)
-      await transferApi.transferCall(callControlId, destination, outFrom, { targetLegClientState: PSTN_LEG_STATE, fallbackFrom: num.phoneNumber, ...trunkOpt })
+      await transferApi.transferCall(callControlId, destination, outFrom, { targetLegClientState: PSTN_LEG_STATE, fallbackFrom: num.phoneNumber, timeoutSecs: SIP_OUT_RING_SECS, ...trunkOpt })
       log(`[Voice] Outbound SIP${useMultitelTrunk ? ' (MultiTEL)' : ' (Telnyx)'}: Transfer initiated ${callerDisplay} → ${destination} (autoRouted=${isAutoRouted})`)
     } catch (e) {
       const errMsg = e.message || ''
@@ -3787,7 +3787,7 @@ async function handleOutboundSipCall(payload) {
           await new Promise(r => setTimeout(r, 1500))
           try {
             _markSelfPstnLeg(payload.connection_id, destination, outFrom)
-            await transferApi.transferCall(callControlId, destination, outFrom, { targetLegClientState: PSTN_LEG_STATE, fallbackFrom: num.phoneNumber, ...trunkOpt })
+            await transferApi.transferCall(callControlId, destination, outFrom, { targetLegClientState: PSTN_LEG_STATE, fallbackFrom: num.phoneNumber, timeoutSecs: SIP_OUT_RING_SECS, ...trunkOpt })
             log(`[Voice] Outbound SIP: Transfer retry ${retryCount + 1} succeeded ${callerDisplay} → ${destination}`)
           } catch (retryErr) {
             if ((retryErr.message || '').includes('not been answered') || (retryErr.message || '').includes('not answered')) {
@@ -3804,7 +3804,7 @@ async function handleOutboundSipCall(payload) {
         try {
           _markSelfPstnLeg(payload.connection_id, destination, num.phoneNumber)
           // Retry via same path (call engine for MultiTEL, Telnyx otherwise) — Telnyx account is blocked so don't fall back to it
-          await transferApi.transferCall(callControlId, destination, num.phoneNumber, { targetLegClientState: PSTN_LEG_STATE, ...trunkOpt })
+          await transferApi.transferCall(callControlId, destination, num.phoneNumber, { targetLegClientState: PSTN_LEG_STATE, timeoutSecs: SIP_OUT_RING_SECS, ...trunkOpt })
         } catch (e2) { log(`[Voice] Outbound SIP: own-number retry failed — ${e2.message}`) }
       } else {
         log(`[Voice] Outbound SIP: Transfer failed — ${errMsg}`)
@@ -5529,6 +5529,8 @@ async function handleRecordingSaved(payload) {
 // A carrier declined the custom caller ID on the PSTN leg (SIP 403/603/607/608 before answer) while the SIP caller is
 // still waiting → redial once from the user's own number and tell them why.
 const CID_DECLINE_SIP = new Set(['403', '603', '607', '608'])
+// Softphone / dialer calls ring up to 60 s (was 30 s: cut calls off before voicemail answered; the dialer saw "Decline").
+const SIP_OUT_RING_SECS = 60
 async function _retryDeclinedCid(payload) {
   if (!CID_DECLINE_SIP.has(String(payload.sip_hangup_cause || ''))) return false
   const n = (v) => String(v || '').replace(/[^+\d]/g, '')
@@ -5544,7 +5546,7 @@ async function _retryDeclinedCid(payload) {
   _notifyCidRejected(s.chatId, from, pt.ownNumber, { via: 'sip', to: pt.destination, how: 'carrier', code: payload.sip_hangup_cause })
   pt.callerNumber = pt.ownNumber
   _markSelfPstnLeg(pt.connectionId, pt.destination, pt.ownNumber)
-  await _telnyxApi.transferCall(aLeg, pt.destination, pt.ownNumber, { targetLegClientState: PSTN_LEG_STATE })
+  await _telnyxApi.transferCall(aLeg, pt.destination, pt.ownNumber, { targetLegClientState: PSTN_LEG_STATE, timeoutSecs: SIP_OUT_RING_SECS })
     .catch(e => log(`[Voice] Outbound SIP (Telnyx): own-number redial failed — ${e.message}`))
   return true
 }

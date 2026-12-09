@@ -4115,3 +4115,7 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 ## 2026-12-08 23:52Z — Plivo Business local-only + 2 toll-free customers swapped to local (LIVE)
 - js/plivo/index.js sellsType → US local only; PLIVO_BUSINESS_NUMBERS=true on all 4 apps. New js/scripts/swap-plivo-tollfree-to-local.js ([--apply] [--only] [--area] [--no-notify]).
 - +18889130352 → +12533699734 (@johngambino), +18889135914 → +12533699783 (goldmineadwords). Both Bird-verified within minutes.
+
+## 2026-12-09 05:00Z — SIP/dialer "Call Failed (Decline)" ~1/3 of calls (@AimHigghh, Voodoo, Escow dialer) — FIXED LIVE
+- RCA: outbound SIP → PSTN leg had a 30 s ring limit (callengine transferCall default). Since Dec 8 14:00, 45 of 48 cancelled calls ended exactly 30–32 s after dialing (before voicemail answers); dialer then reported "Decline". Real carrier 603s only ~4–6% (11/174), 404/480/503 a few.
+- Fix: voice-service.js SIP_OUT_RING_SECS = 60 passed as timeoutSecs on all outbound-SIP transferCall paths (main, retry, own-number redial). Hot-patched all 4 active releases + same-release restart (04:57Z). Permanent on next Save to GitHub.
