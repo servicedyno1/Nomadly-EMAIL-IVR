@@ -4128,8 +4128,13 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 
 ## 2026-12-09 ~16:30Z — @AimHigghh calling broken + SIP unauthorized post-migration — FIXED LIVE
 - **Calling RCA:** Infobip landing number +16593450319 (the bridge between Retell number +18779782478 and the app) was still routed to `callsConfigurationId: "voodooland"` instead of `"nomadly"`. After migration, Voodoo's voice-service rejected calls as "ORPHANED NUMBER" (SIP 603). Production logs confirmed: Dec 8 22:10 call worked on app-voodoo (pre-migration); Dec 9 15:39 three calls rejected by app-voodoo as orphaned (post-migration).
-- **Fix:** Deleted old Infobip voice config, recreated with `callsConfigurationId: "nomadly"`. Verified landing → chatId 7516113198 → AI Agent "Receptionist" mapping intact. Cleaned stale Telnyx connectionId/messagingProfileId from DB.
-- **SIP RCA:** Server-side confirmed working — SIP self-test from production `status: 200, contacts: 0`. `/sip-auth/cv5mf6fc5w` returns correct password. Kamailio (sip.speechcue.com) ports 5060/5061 reachable. sipAuthAsks: only 1 request at 05:44 (before password reset at 15:31); zero since. User's Ecsow dialer is NOT reaching sip.speechcue.com — likely still configured with old Voodoo SIP settings.
+- **Calling fix:** Deleted old Infobip voice config, recreated with `callsConfigurationId: "nomadly"`. Verified: 16:08:33 call from +16466426715 routed correctly through app-main, AI "Receptionist" answered. Cleaned stale Telnyx connectionId/messagingProfileId from DB.
+- **SIP RCA:** Server-side confirmed working — SIP self-test from production `status: 200, contacts: 0`. `/sip-auth/cv5mf6fc5w` returns correct password. Retrieved user's Ecsow screenshots from Telegram escalation media — found all 3 SIP fields swapped AND misspelled:
+  - Username field had "Bomba" (display name, not SIP user)
+  - Domain field had "cv5m6fc5w" (the SIP username, misspelled — missing 'f')
+  - Authorization User had "sp.speechcue.com" (the domain, misspelled — "sp." instead of "sip.")
+  - Dialer can't reach sip.speechcue.com because domain field has gibberish hostname.
+- **SIP fix:** Sent detailed correction message to @AimHigghh via NomadlyBot (msg 3573878) with exact field-by-field instructions. Awaiting user to reconfigure.
 - **Lesson:** Migration script now also reroutes Infobip landing numbers from source brand's callsConfigurationId to target brand's + strips stale Telnyx connectionId/messagingProfileId.
 
 ## 2026-12-09 13:15Z — Hosting File Manager "extracted but nothing appears" (@Davils000) — FIXED LIVE
