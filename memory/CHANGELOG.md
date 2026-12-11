@@ -4146,3 +4146,9 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - Plivo live check: +18889135914 and +18889130352 → 404 (released 2026-12-08 23:40Z in the toll-free → local swap). Account owns only +12533699783 and +12533699734 (both on our Plivo app, voice on, Bird VERIFIED).
 - Bird/carrier tested after the release → busy is expected. While owned (Dec 7 13:00 – Dec 8 23:40Z) Plivo delivered 4 answered inbound calls from other carriers; none of ~25 Bird verification arms produced a call at Plivo (cause never proven, cannot be retested now).
 - Action: tell Bird to close the ticket. No code change.
+
+## 2026-12-11 10:10Z — New Plivo toll-free bought to retest Bird linking: +18883695301 (TEST, no customer)
+- Bought on Plivo ($1/mo, attached to cloudivr app, voice on), not on any customer record. Balance was $5.72 before.
+- 3 Bird verification arms (10:10, 10:14, 10:19Z, vvn_01m9j9b3…, vvn_01m9j9jk…, vvn_01m9j9t4…): Bird "pending" each time, 0 calls at Plivo. Ordinary Bird-trunk call to it at 10:16Z ended cause 34 (congestion) after 17 s, also never reached Plivo.
+- Watcher running on droplet (js/scripts/_tf_watch.js in app-main release, log /opt/nomadly/logs/bird_tf_watch_1211.log): Bird-trunk control call every ~15 min for 3 h; arms Bird verify as soon as a call shows at Plivo.
+- TODO: read watcher log; give Bird the number + timestamps while active; release +18883695301 on Plivo and delete its Bird entry + birdCallerIdVerify doc when done; remove _tf_watch.js/_bird_tf_test.js from the release dir.
