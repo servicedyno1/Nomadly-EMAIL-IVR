@@ -4171,3 +4171,18 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 
 ### Files changed
 - `/app/js/store-routes.js`: +forensic capture in crypto-webhook handler (line ~678), +sweepPendingWebOrders function + scheduler (line ~1156)
+
+## 2026-12-12 15:23Z — User help1249 upgraded to Golden plan + Web store upgrade endpoints added
+
+### Manual upgrade for help1249 (helpreviewinfo.com)
+- WHM changePackage: Premium-Anti-Red-HostPanel-1-Month → Golden-Anti-Red-HostPanel-1-Month ✅
+- WHM modifyacct: MAXSQL=unlimited, MAXADDON=unlimited ✅
+- DB: plan, renewalPriceUsd, upgradedAt, upgradedFrom, planChangeHistory updated ✅
+- User can now toggle captcha page and use geo features.
+- Verified: WHM accountsummary confirms Golden package, unlimited addons/mysql, not suspended.
+
+### New web store upgrade endpoints (store-routes.js)
+- `GET /store/my-hosting/:cpUser/plan-options` (webAuth) — returns available upgrade/downgrade options with prorated pricing, wallet balance, and sufficient-balance flag per option. Uses the same hosting-plan-change.js logic as the reseller API and bot.
+- `POST /store/my-hosting/:cpUser/upgrade` (webAuth) — executes the upgrade: atomic wallet debit, WHM changePackage, DB update (plan, renewalPriceUsd, planChangeHistory), anti-red redeploy, admin notification. Full refund on any failure. Supports `dryRun: true` for preview.
+- `POST /store/admin/upgrade-hosting` (admin key auth) — admin force-upgrade with no wallet debit, for operator/support use. Also supports `dryRun: true`.
+- Prorated pricing uses the existing `hostingPlanOptions` / `hostingQuote` from hosting-plan-change.js — same logic as the bot/reseller, so users see the same prices on the web as in the bot.
