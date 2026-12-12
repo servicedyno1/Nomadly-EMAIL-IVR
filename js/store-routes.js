@@ -675,6 +675,25 @@ function createStoreRoutes(deps = {}) {
       const paymentId = req.body?.payment_id
       const refId = req.body?.meta_data?.refId
 
+      // ── Forensic capture (parity with authDyno's dynopayWebhooks) ──
+      // Store EVERY inbound webhook so stuck-order investigations have a trail.
+      try {
+        const b = req.body || {}
+        await col('dynopayWebhooks').insertOne({
+          receivedAt: new Date(),
+          event: event || null,
+          endpoint: '/store/crypto-webhook',
+          paymentId: paymentId || b.payment_id || null,
+          refId: refId || null,
+          currency: b.currency || b.coin || null,
+          amount: b.amount || null,
+          baseAmount: b.base_amount != null ? Number(b.base_amount) : null,
+          address: b.pay_address || b.address || null,
+          status: b.status || null,
+          metaData: b.meta_data || null,
+        })
+      } catch (_) { /* forensic-only — never block the payment path */ }
+
       // ── Signature gate. DynoPay signs webhooks (X-Dynopay-Signature-V2 =
       // HMAC-SHA256 over "<t>.<rawBody>") ONLY when a whsec_ secret is
       // configured on the endpoint. If we hold a secret and a signature is
@@ -1133,6 +1152,62 @@ function createStoreRoutes(deps = {}) {
       res.status(500).json({ error: 'Could not fetch order.' })
     }
   })
+
+  // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  // Pending web-order sweep — polls DynoPay for orders stuck at 'pending'
+  // longer than 10 min and auto-fulfils when the gateway confirms payment.
+  // Closes the gap where a webhook is lost/held and the customer never
+  // revisits the order-status page (the only other poll trigger).
+  // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  const SWEEP_INTERVAL_MS = 10 * 60 * 1000     // every 10 min
+  const SWEEP_MIN_AGE_MS  = 10 * 60 * 1000     // orders pending > 10 min
+  const SWEEP_MAX_AGE_MS  = 72 * 60 * 60 * 1000 // ignore orders older than 72h (likely abandoned)
+
+  async function sweepPendingWebOrders() {
+    try {
+      const dbHandle = getDb()
+      if (!dbHandle) return
+      const now = Date.now()
+      const orders = await col('webOrders').find({
+        status: 'pending',
+        provider: 'dynopay',
+        createdAt: {
+          $gte: new Date(now - SWEEP_MAX_AGE_MS),
+          $lte: new Date(now - SWEEP_MIN_AGE_MS),
+        },
+        $or: [{ payAddress: { $exists: true, $ne: null } }, { paymentId: { $exists: true, $ne: null } }],
+      }).limit(20).toArray()
+
+      if (!orders.length) return
+      log(`[StoreSweep] checking ${orders.length} pending order(s)`)
+
+      for (const o of orders) {
+        try {
+          const st = await fetchAuthoritativeStatus(o)
+          if (!st || !isPaidStatus(st.status)) continue
+          log(`[StoreSweep] order ${o._id} (${o.domain || o.kind}) gateway says ${st.status} — fulfilling`)
+          if (o.kind === 'hosting') {
+            await fulfillHostingOrder(o, authoritativeUsd(st), st.fee_payer, o.paymentId || st.payment_id, 'sweep')
+          } else {
+            await creditTopup(o, authoritativeUsd(st), st.fee_payer, o.paymentId || st.payment_id, 'sweep')
+          }
+          try { notifyAdmin(`🔄 <b>StoreSweep auto-fulfilled</b>\nOrder: <code>${o._id}</code>\nKind: ${o.kind}\nDomain: ${o.domain || '—'}\nCustomer: ${o.email || o.webUserId || '—'}\nAmount: $${o.amountUsd} (${o.coin})`) } catch {}
+        } catch (err) {
+          log(`[StoreSweep] order ${o._id} error: ${err.message}`)
+        }
+      }
+    } catch (err) {
+      log(`[StoreSweep] sweep error: ${err.message}`)
+    }
+  }
+
+  // Start the sweep after a short delay, then repeat on interval
+  const sweepTimer = setTimeout(() => {
+    sweepPendingWebOrders()
+    setInterval(sweepPendingWebOrders, SWEEP_INTERVAL_MS)
+  }, 60 * 1000) // first run 60s after boot
+  sweepTimer.unref?.()
+  log(`[StoreSweep] Pending web-order sweep scheduled every ${SWEEP_INTERVAL_MS / 60000} min`)
 
   return router
 }
