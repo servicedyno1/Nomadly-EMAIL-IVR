@@ -1063,6 +1063,251 @@ function createStoreRoutes(deps = {}) {
     }
   })
 
+  // ═══════════════════════ HOSTING PLAN UPGRADES (web store parity with bot) ═══════════════════════
+  // Uses the same hosting-plan-change.js logic as the reseller API and the bot.
+  // Routes:
+  //   GET  /my-hosting/:cpUser/plan-options   — available upgrades with prorated pricing
+  //   POST /my-hosting/:cpUser/upgrade         — execute the upgrade (wallet debit)
+  //   POST /admin/upgrade-hosting              — admin force-upgrade (no wallet debit)
+  const hostingPlanChange = require('./hosting-plan-change')
+  function hostingPlans() { return plansCatalog() }
+
+  router.get('/my-hosting/:cpUser/plan-options', webAuth, async (req, res) => {
+    try {
+      const cpUser = String(req.params.cpUser || '').toLowerCase()
+      const acct = await col('cpanelAccounts').findOne({ _id: cpUser, deleted: { $ne: true } })
+      if (!acct) return res.status(404).json({ error: 'Hosting account not found.' })
+      // Allow if owner matches webUserId OR guest chatId matches
+      const isOwner = (acct.webUserId && acct.webUserId === req.webUserId)
+        || (acct.chatId && acct.chatId === `guest_${req.webUserId}`)
+        || (acct.chatId && acct.chatId === req.webUserId)
+      if (!isOwner) return res.status(403).json({ error: 'Not your hosting account.' })
+
+      const plans = hostingPlans()
+      let po
+      try { po = hostingPlanChange.hostingPlanOptions(acct, plans) }
+      catch (e) {
+        if (e instanceof hostingPlanChange.HostingPlanChangeError) return res.status(e.status).json({ error: e.code, message: e.message })
+        throw e
+      }
+      // Fetch wallet balance for the web user
+      const wu = await col('webUsers').findOne({ _id: req.webUserId })
+      const balance = wu?.walletUsd || 0
+      res.json({
+        username: acct._id, domain: acct.domain, plan: acct.plan,
+        expiryDate: acct.expiryDate,
+        ...po,
+        walletBalanceUsd: balance,
+        options: po.options.map(o => ({
+          ...o,
+          sufficientBalance: balance >= o.charge_now_usd,
+        })),
+      })
+    } catch (err) {
+      log(`[Store] plan-options error: ${err.message}`)
+      res.status(500).json({ error: 'Could not load plan options.' })
+    }
+  })
+
+  router.post('/my-hosting/:cpUser/upgrade', webAuth, async (req, res) => {
+    try {
+      const cpUser = String(req.params.cpUser || '').toLowerCase()
+      const planId = req.body?.planId
+      if (!planId) return res.status(400).json({ error: 'planId is required.' })
+
+      const acct = await col('cpanelAccounts').findOne({ _id: cpUser, deleted: { $ne: true } })
+      if (!acct) return res.status(404).json({ error: 'Hosting account not found.' })
+      const isOwner = (acct.webUserId && acct.webUserId === req.webUserId)
+        || (acct.chatId && acct.chatId === `guest_${req.webUserId}`)
+        || (acct.chatId && acct.chatId === req.webUserId)
+      if (!isOwner) return res.status(403).json({ error: 'Not your hosting account.' })
+      if (acct.suspended) return res.status(409).json({ error: 'Account is suspended — contact support.' })
+
+      const plans = hostingPlans()
+      let q
+      try { q = hostingPlanChange.hostingQuote(acct, plans, planId) }
+      catch (e) {
+        if (e instanceof hostingPlanChange.HostingPlanChangeError) return res.status(e.status).json({ error: e.code, message: e.message })
+        throw e
+      }
+      const opt = q.option
+      if (!opt.allowed) return res.status(409).json({ error: opt.blocked_reason, message: opt.blocked_message })
+      const target = planById(opt.plan_id)
+      if (!target) return res.status(400).json({ error: 'Target plan not found.' })
+      const charge = opt.charge_now_usd
+
+      // Dry-run preview
+      if (req.body?.dryRun === true) {
+        const wu = await col('webUsers').findOne({ _id: req.webUserId })
+        const balance = wu?.walletUsd || 0
+        return res.json({
+          dryRun: true, username: acct._id, domain: acct.domain,
+          currentPlan: acct.plan, targetPlan: target.name,
+          direction: opt.direction, billing: opt.billing,
+          chargeUsd: charge, unusedCreditUsd: opt.unused_credit_usd,
+          expiryChanges: !!opt.expiry_changes, expiresAt: opt.expires_at,
+          renewalPriceUsd: opt.renewal_price_usd,
+          walletBalanceUsd: balance, sufficientBalance: balance >= charge,
+        })
+      }
+
+      // Atomically debit wallet
+      if (charge > 0) {
+        const debit = await col('webUsers').findOneAndUpdate(
+          { _id: req.webUserId, walletUsd: { $gte: charge } },
+          { $inc: { walletUsd: -charge } },
+          { returnDocument: 'after' }
+        )
+        const debited = debit && (debit.value || debit)
+        if (!debited || typeof debited.walletUsd !== 'number') {
+          const wu = await col('webUsers').findOne({ _id: req.webUserId })
+          return res.status(402).json({
+            error: `Insufficient balance. Upgrade costs $${charge}; your balance is $${wu?.walletUsd || 0}.`,
+            needTopup: true, required: charge, balanceUsd: wu?.walletUsd || 0,
+          })
+        }
+        await col('webWalletTxns').insertOne({
+          webUserId: req.webUserId, type: 'hosting_upgrade', amount: -charge,
+          description: `Hosting upgrade: ${acct.plan} → ${target.name} for ${acct.domain}`,
+          cpUser: acct._id, domain: acct.domain, createdAt: now(),
+        })
+      }
+
+      // Execute the WHM package change
+      let refunded = false
+      try {
+        const whm = require('./whm-service')
+        const cr = await whm.changePackage(acct._id, target.name)
+        if (!cr || !cr.success) {
+          // Refund the wallet debit
+          if (charge > 0) {
+            await col('webUsers').updateOne({ _id: req.webUserId }, { $inc: { walletUsd: charge } })
+            await col('webWalletTxns').insertOne({
+              webUserId: req.webUserId, type: 'hosting_upgrade_refund', amount: charge,
+              description: `Refund: upgrade failed for ${acct.domain}`, createdAt: now(),
+            })
+            refunded = true
+          }
+          return res.status(500).json({ error: `Upgrade failed: ${cr?.error || 'WHM error'}`, refunded })
+        }
+
+        // Update DB
+        const at = now()
+        const setFields = {
+          plan: target.name,
+          renewalPriceUsd: target.priceUsd,
+          planChangedAt: at,
+          upgradedAt: at,
+          upgradedFrom: acct.plan,
+        }
+        if (opt.expiry_changes) {
+          setFields.expiryDate = new Date(opt.expires_at)
+          setFields.expiryNotified = false
+          setFields.termMonths = opt.term_months
+        }
+        await col('cpanelAccounts').updateOne({ _id: acct._id }, {
+          $set: setFields,
+          ...(opt.expiry_changes ? { $unset: { expiryUserNotified: '' } } : {}),
+          $push: {
+            planChangeHistory: {
+              id: require('crypto').randomUUID(), at, status: 'completed',
+              from: acct.plan, to: target.name, direction: opt.direction,
+              billing: opt.billing, charged_usd: charge,
+              unused_credit_usd: opt.unused_credit_usd,
+              previous_expires_at: q.term_ends_at, expires_at: opt.expires_at,
+              renewal_price_usd: opt.renewal_price_usd, term_months: opt.term_months,
+              via: 'web-store',
+            },
+          },
+        })
+
+        // Re-deploy anti-red protection for the new plan tier
+        try {
+          require('./anti-red-service').deployFullProtection(acct._id, acct.domain, target.name)
+            .catch(e => log(`[Store] upgrade anti-red redeploy warn for ${acct.domain}: ${e.message}`))
+        } catch (_) { /* best-effort */ }
+
+        try {
+          notifyAdmin(`⬆️ <b>Web Store Hosting Upgrade</b>\nUser: ${req.webUserId}\nDomain: <b>${acct.domain}</b>\ncPanel: <code>${acct._id}</code>\n${acct.plan} → ${target.name}\nCharged: $${charge.toFixed(2)} (${opt.billing})`)
+        } catch {}
+
+        log(`[Store] Hosting upgraded: ${acct._id} ${acct.plan} → ${target.name} ($${charge.toFixed(2)})`)
+        return res.json({
+          ok: true, username: acct._id, domain: acct.domain,
+          previousPlan: acct.plan, plan: target.name, planId: target.id,
+          direction: opt.direction, chargedUsd: charge,
+          expiresAt: opt.expires_at, renewalPriceUsd: opt.renewal_price_usd,
+        })
+      } catch (err) {
+        // Refund on any crash
+        if (charge > 0 && !refunded) {
+          try {
+            await col('webUsers').updateOne({ _id: req.webUserId }, { $inc: { walletUsd: charge } })
+            await col('webWalletTxns').insertOne({
+              webUserId: req.webUserId, type: 'hosting_upgrade_refund', amount: charge,
+              description: `Refund: upgrade crashed for ${acct.domain}`, createdAt: now(),
+            })
+          } catch (re) { log(`[Store] CRITICAL: upgrade refund failed for ${req.webUserId}: ${re.message}`) }
+        }
+        log(`[Store] upgrade error for ${cpUser}: ${err.message}`)
+        return res.status(500).json({ error: 'Upgrade failed. Your wallet has been refunded.' })
+      }
+    } catch (err) {
+      log(`[Store] upgrade outer error: ${err.message}`)
+      res.status(500).json({ error: 'Could not process upgrade.' })
+    }
+  })
+
+  // Admin force-upgrade (no wallet debit — for operator/support use)
+  router.post('/admin/upgrade-hosting', async (req, res) => {
+    if (req.query.key !== (process.env.SESSION_SECRET || '').slice(0, 16)) {
+      return res.status(403).json({ error: 'forbidden' })
+    }
+    try {
+      const cpUser = String(req.body?.cpUser || '').toLowerCase()
+      const planId = req.body?.planId
+      if (!cpUser || !planId) return res.status(400).json({ error: 'cpUser and planId are required.' })
+
+      const acct = await col('cpanelAccounts').findOne({ _id: cpUser, deleted: { $ne: true } })
+      if (!acct) return res.status(404).json({ error: 'Hosting account not found.' })
+
+      const target = planById(planId)
+      if (!target) return res.status(400).json({ error: `Unknown planId: ${planId}` })
+
+      if (req.body?.dryRun === true) {
+        return res.json({ dryRun: true, cpUser: acct._id, domain: acct.domain, currentPlan: acct.plan, targetPlan: target.name, targetPlanId: target.id })
+      }
+
+      const whm = require('./whm-service')
+      const cr = await whm.changePackage(acct._id, target.name)
+      if (!cr || !cr.success) return res.status(500).json({ error: `WHM changePackage failed: ${cr?.error || 'unknown'}` })
+
+      const at = now()
+      await col('cpanelAccounts').updateOne({ _id: acct._id }, {
+        $set: { plan: target.name, renewalPriceUsd: target.priceUsd, planChangedAt: at, upgradedAt: at, upgradedFrom: acct.plan },
+        $push: {
+          planChangeHistory: {
+            id: require('crypto').randomUUID(), at, status: 'completed',
+            from: acct.plan, to: target.name, direction: 'upgrade',
+            billing: 'admin', charged_usd: 0, via: 'admin',
+          },
+        },
+      })
+
+      try {
+        require('./anti-red-service').deployFullProtection(acct._id, acct.domain, target.name)
+          .catch(e => log(`[Store] admin upgrade anti-red warn: ${e.message}`))
+      } catch (_) {}
+
+      try { notifyAdmin(`⬆️ <b>Admin Hosting Upgrade</b>\nDomain: <b>${acct.domain}</b>\ncPanel: <code>${acct._id}</code>\n${acct.plan} → ${target.name}\n(no charge — admin)`) } catch {}
+      log(`[Store] Admin upgraded: ${acct._id} ${acct.plan} → ${target.name}`)
+      return res.json({ ok: true, cpUser: acct._id, domain: acct.domain, previousPlan: acct.plan, plan: target.name })
+    } catch (err) {
+      log(`[Store] admin upgrade error: ${err.message}`)
+      res.status(500).json({ error: err.message })
+    }
+  })
+
   // ── Direct crypto payment for a plan (logged-in OR guest) ──
   async function createHostingCryptoOrder({ webUserId, email, planId, domain, domainMode, coin }) {
     const plan = planById(planId)
