@@ -4152,3 +4152,22 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - 3 Bird verification arms (10:10, 10:14, 10:19Z, vvn_01m9j9b3…, vvn_01m9j9jk…, vvn_01m9j9t4…): Bird "pending" each time, 0 calls at Plivo. Ordinary Bird-trunk call to it at 10:16Z ended cause 34 (congestion) after 17 s, also never reached Plivo.
 - Watcher running on droplet (js/scripts/_tf_watch.js in app-main release, log /opt/nomadly/logs/bird_tf_watch_1211.log): Bird-trunk control call every ~15 min for 3 h; arms Bird verify as soon as a call shows at Plivo.
 - TODO: read watcher log; give Bird the number + timestamps while active; release +18883695301 on Plivo and delete its Bird entry + birdCallerIdVerify doc when done; remove _tf_watch.js/_bird_tf_test.js from the release dir.
+
+## 2026-12-12 14:50Z — Web store BTC hosting order stuck at 'pending' — RECONCILED + ROOT CAUSE FIXED
+
+### Investigation
+- Order `429d90fd-cba0-4522-85c6-b4756a4fcf73`: customer `owbdnjfpanx@gmail.com`, domain `helpreviewinfo.com`, plan Premium Anti-Red 1-Month + domain buy = $105 BTC via DynoPay.
+- Created 2026-12-11T23:45:50Z. Blockchain confirmed 0.00223809 BTC received at 23:46 (tx 98c973d4...), DynoPay swept at 23:53. Order updatedAt 23:53:13 (pending webhook reached the server), but status stayed `pending` for 15+ hours.
+- Root cause: the store crypto webhook (`/store/crypto-webhook`) has no forensic logging (unlike authDyno's dynopayWebhooks capture), and no periodic sweep for stuck pending orders. When the payment.confirmed/settled webhook was either not sent or was `hold`-ed by classifyStoreWebhook (gateway-unreachable + unsigned = hold), the order had NO fallback recovery path. The only existing poll trigger is `GET /store/order/:orderId` (user visits the status page), which the customer apparently never did.
+
+### Immediate fix
+- Triggered admin reconciliation: `POST /store/admin/reconcile-order/429d90fd...?confirm=true&amountUsd=105&feePayer=company`.
+- Result: `ok:true, status:provisioned, username:help1249`. cPanel created on WHM 68.183.77.106, domain registered via OpenProvider, Cloudflare NS anderson+leanna, PIN 433883, expiry 2027-01-11.
+- Email with hosting credentials sent to `owbdnjfpanx@gmail.com` via the existing sendEmail template in `cr-register-domain-&-create-cpanel.js`.
+
+### Root cause fixes (store-routes.js)
+1. **StoreSweep**: Periodic sweep (every 10 min) for `webOrders` stuck at `pending` with a DynoPay address/paymentId, aged 10 min – 72 h. Polls `fetchAuthoritativeStatus` for each; if DynoPay confirms paid, auto-fulfils via `fulfillHostingOrder` or `creditTopup` with source `'sweep'`. Sends admin Telegram notification on each auto-fulfil. This is parity with the bot path's callBillingReconciler sweep.
+2. **Forensic logging**: Every inbound `/store/crypto-webhook` event is now captured in the `dynopayWebhooks` collection (parity with authDyno). Fields: receivedAt, event, endpoint='/store/crypto-webhook', paymentId, refId, currency, amount, baseAmount, address, status, metaData. Try/catch ensures it never blocks the payment path.
+
+### Files changed
+- `/app/js/store-routes.js`: +forensic capture in crypto-webhook handler (line ~678), +sweepPendingWebOrders function + scheduler (line ~1156)
