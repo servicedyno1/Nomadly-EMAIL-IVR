@@ -43,7 +43,7 @@ function createOrders(h) {
   // Gives the booking its lines: rested lines first, then new ones (Idempotency-Key per booking + sequence: retries never double-buy).
   async function allocate(b, c) {
     const cu = await verifiedEmail(b.cid); if (!cu) return { error: 'no verified email' }
-    if (!(await h.lock('provision', 180000))) return { need: needOf(b, c), missing: needOf(b, c), error: 'busy' }
+    if (!(await h.lock('provision', 600000))) return { need: needOf(b, c), missing: needOf(b, c), error: 'busy' }
     try {
       const need = needOf(b, c), have = await C('bsEsims').countDocuments({ orderBooking: b._id, status: LIVE })
       const d = { orderCampaign: b.campaignId, orderBooking: b._id, orderEmail: cu.email, orderName: [cu.firstName, cu.lastName].filter(Boolean).join(' ') || cu.username || 'Customer' }
@@ -58,6 +58,7 @@ function createOrders(h) {
       }
       let funds = false
       while (left > 0) {
+        if (bought) await new Promise(r => setTimeout(r, process.env.WEB_CLOUDIVR_DRY_RUN === 'true' ? 0 : 8000)) // see BUY_GAP_MS
         const seq = await C('bsEsims').countDocuments({ orderBooking: b._id })
         const r = await h.provisionOne(`order ${b._id}`, 'system', 'service', null, { dedicate: d, key: `${b._id}-n${seq + 1}` })
         if (!r.ok) { error = r.error || 'purchase failed'; funds = isFunds(r); break }

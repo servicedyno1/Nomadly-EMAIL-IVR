@@ -294,9 +294,12 @@ async function provisionOne(reason, by, role = 'service', account = null, { want
     return { error: err.message, kind: err.kind || null }
   }
 }
+const BUY_GAP_MS = process.env.WEB_CLOUDIVR_DRY_RUN === 'true' ? 0 : 8000
+const sleep = (ms) => new Promise(r => setTimeout(r, ms))
 async function provisionMany(n, reason, by, role = 'service') {
   let ok = 0, error = null
-  for (let i = 0; i < n; i++) { const r = await provisionOne(reason, by, role); if (r.error) { error = r.error; break } ok++ }
+  // Spaced out: two orders with the same device IMEI in the same second can fail at Spenza ("Transaction failed").
+  for (let i = 0; i < n; i++) { if (i) await sleep(BUY_GAP_MS); const r = await provisionOne(reason, by, role); if (r.error) { error = r.error; break } ok++ }
   return { ok, error }
 }
 // Tester line (customers' 2 test texts) is bought as soon as the account is connected; the monitor only once there is demand.
@@ -2033,7 +2036,7 @@ function init({ db, log = console.log, notifyAdmin }) {
     ensureStatusWebhook().catch(e => log(`[BulkESIM] status webhook: ${e.message}`))
     setInterval(tick, 2000)
     every(2 * MIN, creditWatch, 'credit'); every(5 * MIN, syncInventory, 'sync'); every(MIN, async () => { await finishCampaigns(); await expireHolds(); const c = await cfg(); await checkTimeouts(c); await dlrWatch(); await volumeChecks(c); await warmBookings(c) }, 'campaigns')
-    every(10 * MIN, healthCheck, 'health'); every(2 * MIN, provisionCheck, 'provisionCheck'); every(5 * MIN, dailyTesterRenumber, 'testerRenumber'); every(2 * MIN, processLineQueue, 'lineQueue'); every(30 * MIN, autoscale, 'autoscale'); every(HOUR, async () => cancelDead(await cfg()), 'cancelDead'); every(10 * MIN, async () => orders.sweep(await cfg()), 'orders'); every(10 * MIN, linkSweep, 'linkSweep')
+    every(10 * MIN, healthCheck, 'health'); every(2 * MIN, provisionCheck, 'provisionCheck'); every(5 * MIN, dailyTesterRenumber, 'testerRenumber'); every(2 * MIN, processLineQueue, 'lineQueue'); every(30 * MIN, autoscale, 'autoscale'); every(HOUR, async () => cancelDead(await cfg()), 'cancelDead'); every(10 * MIN, async () => { const c = await cfg(); if (c.perOrderSims) await ensureRoles(c, { monitor: false }); await orders.sweep(c) }, 'orders'); every(10 * MIN, linkSweep, 'linkSweep')
     log(`[BulkESIM] engine ready (${P.dry() ? 'simulated provider' : 'live Spenza'}${url ? ', shared DB' : ''})`)
   })
 }
