@@ -6355,6 +6355,16 @@ async function handleOutboundIvrAnswered(payload) {
   session.answerTime = Date.now()
   log(`[OutboundIVR] Answered: ${session.targetNumber} — playing IVR audio`)
 
+  // Free trial calls: hard length cap, transfer included (hanging up this leg also ends any bridged leg).
+  if (session.isTrial) {
+    const capSec = require('./cloudivr-web/trial-guard').TRIAL_MAX_SEC
+    session._trialCap = setTimeout(() => {
+      if (!outboundIvrCalls[callControlId] || isCallEnded(callControlId)) return
+      log(`[OutboundIVR] Free trial call ${capSec}s cap reached on ${session.targetNumber} (chat ${session.chatId}) — hanging up`)
+      _telnyxApi.hangupCall(callControlId).catch(() => {})
+    }, capSec * 1000)
+  }
+
   // Bulk campaigns with a voicemail drop: hard cap per call (default 60 s, hung up VM_CAP_MARGIN_MS early so it stays
   // inside the billed minute) unless the lead was connected to the owner or a voicemail message is being left.
   if (session.maxCallMs) {

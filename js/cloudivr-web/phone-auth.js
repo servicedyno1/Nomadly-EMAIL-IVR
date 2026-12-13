@@ -168,7 +168,7 @@ function createPhoneAuth(db, { accounts, createAccount, finishLogin, lockState, 
       const c = await useCode(req, res, { linkTo: String(req.webChatId), purpose: { $exists: false }, email: { $exists: true } })
       if (!c) return
       if (await takenBy('email', c.email, req.webChatId)) return bad(res, 409, 'email_taken', 'This email is already used by another CloudIVR account.')
-      const r = await accounts.updateOne({ _id: req.webUser._id, email: { $exists: false } }, { $set: { email: c.email, emailVerifiedAt: new Date() } })
+      const r = await accounts.updateOne({ _id: req.webUser._id, email: { $exists: false } }, { $set: { email: c.email, emailCanon: require('./trial-guard').canonEmail(c.email), emailVerifiedAt: new Date() } })
       if (!r.modifiedCount) return bad(res, 400, 'has_email', 'Your account already has an email.')
       onEmailChange(req.webChatId).catch(e => log(`[CloudIVR-Web] email change sync: ${e.message}`))
       res.json({ account: publicAccount(await accounts.findOne({ _id: req.webUser._id })) })

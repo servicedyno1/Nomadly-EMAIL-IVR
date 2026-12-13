@@ -11,6 +11,7 @@ const callerIds = require('./caller-ids')
 const { normPhone, E164, parseBackups } = require('./numbers')
 const { dialIssue } = require('../dial-check')
 const obActions = require('../ob-actions')
+const trialGuard = require('./trial-guard')
 
 const dryRun = () => process.env.WEB_CLOUDIVR_DRY_RUN === 'true'
 const MAX_TARGETS = 10
@@ -136,13 +137,14 @@ function otpState(chatId, ccid, voiceService) {
 // ivrTrialUsed_<id>); a started free call is held for TRIAL_HOLD_MS so it can't run twice at once.
 const TRIAL_HOLD_MS = 5 * 60000
 async function trialStatus(db, numbersApi, chatId) {
-  const [p, st, nums] = await Promise.all([
+  const [p, st, nums, tries] = await Promise.all([
     db.collection('webPrefs').findOne({ _id: chatId }),
     db.collection('state').findOne({ _id: `ivrTrialUsed_${chatId}` }),
     numbersApi.myNumbers(chatId),
+    db.collection('webQuickCalls').countDocuments({ chatId, trial: true }),
   ])
   const hasCaller = nums.some(n => n.status === 'active' && ['telnyx', 'signalwire', 'multitel', 'infobip', 'retell', '2chat', 'plivo'].includes(n.provider) && phoneConfig.canAccessFeature(n.plan, 'ivrOutbound'))
-  const used = !!p?.ivrTrialUsed || st?.val === true
+  const used = !!p?.ivrTrialUsed || st?.val === true || tries >= trialGuard.MAX_ATTEMPTS
   const heldUntil = p?.ivrTrialPendingAt ? new Date(p.ivrTrialPendingAt).getTime() + TRIAL_HOLD_MS : 0
   const inProgress = !used && heldUntil > Date.now()
   return { available: !used && !hasCaller, used, inProgress, retryAt: inProgress ? new Date(heldUntil) : null, callerId: ivrOb.SYSTEM_CALLERS()[0] || ivrOb.TRIAL_CALLER_ID, callerIds: ivrOb.SYSTEM_CALLERS(), customCallerId: callerIds.enabled() }
@@ -156,6 +158,8 @@ function routes(router, { db, h, numbersApi, audioLibraryService, voiceService, 
   const history = db.collection('webQuickCalls')
   const scheduled = db.collection('scheduledCalls')
   history.createIndex({ chatId: 1, at: -1 }).catch(() => {})
+  history.createIndex({ trial: 1, at: -1 }).catch(() => {})
+  history.createIndex({ 'cfg.targets': 1 }).catch(() => {})
   const getPrefs = async (chatId) => (await prefs.findOne({ _id: chatId })) || {}
   const businessTier = (plan) => phoneConfig.canAccessFeature(plan, 'ivrRedial') // Business-only outbound extras
 
@@ -292,13 +296,13 @@ function routes(router, { db, h, numbersApi, audioLibraryService, voiceService, 
   const publicCall = (d) => ({ id: d._id, at: d.at, callerId: d.cfg.callerId, showAs: d.cfg.showAs || null, targets: d.cfg.targets, mode: d.cfg.mode, templateName: d.cfg.templateName, hasMenu: !!d.cfg.menu, transferTo: d.cfg.transferTo, results: d.results || [], dryRun: !!d.dryRun, trial: !!d.trial, scheduledFor: d.scheduledFor || null })
 
   // Places (or validates, in preview) the call to every target; records it for Recent / Redial.
-  async function run(chatId, body, cfg, { trial = false } = {}) {
+  async function run(chatId, body, cfg, { trial = false, ip = null } = {}) {
     const rate = rateOf(cfg)
     if (!trial) {
       const bal = await w.balance(chatId)
       if (bal < Math.max(MIN_WALLET, rate)) return { status: 402, body: { error: 'insufficient_balance', message: `Quick IVR calls bill about $${rate.toFixed(2)}/min from your wallet. They need at least $${Math.max(MIN_WALLET, rate).toFixed(2)} in it; your balance is $${bal.toFixed(2)}.`, cost: Math.max(MIN_WALLET, rate) } }
     }
-    const doc = { _id: uid(), chatId, at: new Date(), body: { ...body, scheduleAt: undefined }, cfg, trial, dryRun: dryRun() }
+    const doc = { _id: uid(), chatId, at: new Date(), body: { ...body, scheduleAt: undefined }, cfg, trial, dryRun: dryRun(), ...(ip ? { ip } : {}) }
     if (!trial && dryRun()) callerIds.rememberLast(chatId, cfg.callerId, cfg.showAs)
     if (dryRun()) {
       doc.results = cfg.targets.map(to => ({ to, ok: true, preview: true, callControlId: cfg.mode === 'otp' ? otpSim.start(chatId, to, cfg) : null }))
@@ -459,10 +463,16 @@ function routes(router, { db, h, numbersApi, audioLibraryService, voiceService, 
     if (t.inProgress) return bad(res, 409, 'trial_in_progress', busyMsg)
     const { cfg, err } = await buildCall(chatId, trialBody(req.body), { trial: true })
     if (err) return bad(res, ...err)
+    const ip = require('./auth').clientIp(req)
+    const blocked = await trialGuard.trialBlock(db, { chatId, ip, numbers: [...cfg.targets, cfg.transferTo], account: req.webUser })
+    if (blocked) {
+      log(`[CloudIVR-Web] free call refused (${blocked}) for ${chatId} → ${cfg.targets.join(',')} from ${ip}`)
+      return bad(res, 403, 'trial_used', trialGuard.MESSAGES[blocked])
+    }
     const now = new Date()
     const claim = await prefs.updateOne({ _id: chatId, ivrTrialUsed: { $ne: true }, $or: [{ ivrTrialPendingAt: null }, { ivrTrialPendingAt: { $lt: new Date(now - TRIAL_HOLD_MS) } }] }, { $set: { ivrTrialPendingAt: now } }, { upsert: true }).catch(() => ({ modifiedCount: 0, upsertedCount: 0 }))
     if (!claim.modifiedCount && !claim.upsertedCount) return bad(res, 409, 'trial_in_progress', busyMsg)
-    const r = await run(chatId, req.body, cfg, { trial: true })
+    const r = await run(chatId, req.body, cfg, { trial: true, ip })
     if (r.status >= 400) await prefs.updateOne({ _id: chatId }, { $unset: { ivrTrialPendingAt: '' } })
     else if (dryRun()) await prefs.updateOne({ _id: chatId }, { $set: { ivrTrialUsed: true, ivrTrialAt: now }, $unset: { ivrTrialPendingAt: '' } })
     res.status(r.status).json({ ...r.body, trial: await trialStatus(db, numbersApi, chatId) })

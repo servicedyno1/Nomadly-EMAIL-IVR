@@ -8,6 +8,7 @@ const phoneConfig = require('../phone-config')
 const { normPhone, E164 } = require('./numbers')
 const { dialIssue } = require('../dial-check')
 const { secret, clientIp, sendMail, normEmail, EMAIL_RE } = require('./auth')
+const { canonEmail } = require('./trial-guard')
 
 // WEB_TRYCALL_LIVE=true places real demo calls (and emails real codes) even on a dry-run preview.
 const dryRun = () => process.env.WEB_CLOUDIVR_DRY_RUN === 'true' && process.env.WEB_TRYCALL_LIVE !== 'true'
@@ -47,7 +48,10 @@ function routes(router, { db, h, voiceService, telnyxApi, getTelnyxResources = (
   }
 
   async function limit(req, email, to) {
-    if (email && await calls.findOne({ email }, { projection: { _id: 1 } })) return [409, 'already_used', 'This email has already had its free test call. Get your own number to keep calling.']
+    const canon = email ? canonEmail(email) : null
+    if (email && await calls.findOne({ $or: [{ email }, { emailCanon: canon }] }, { projection: { _id: 1 } })) return [409, 'already_used', 'This email has already had its free test call. Get your own number to keep calling.']
+    const ip = clientIp(req)
+    if (await db.collection('webAccounts').findOne({ disabled: true, $or: [{ signupIp: ip }, { lastIp: ip }, ...(canon ? [{ emailCanon: canon }] : [])] }, { projection: { _id: 1 } })) return [403, 'not_available', 'Free test calls aren’t available here. Get your own number to keep calling.']
     const since = new Date(Date.now() - 86400000), device = deviceOf(req)
     const byNet = await calls.countDocuments({ ip: clientIp(req), createdAt: { $gt: since } })
     const byDevice = device ? await calls.countDocuments({ deviceId: device, createdAt: { $gt: since } }) : 0
@@ -56,7 +60,7 @@ function routes(router, { db, h, voiceService, telnyxApi, getTelnyxResources = (
     return null
   }
   // Unanswered "we call you" demo: frees the email and number for another try (still counts toward the daily limit).
-  const markNoAnswer = (c) => calls.updateOne({ _id: c._id, noAnswer: { $ne: true } }, { $set: { noAnswer: true, email: `${c.email}#noanswer#${c._id}`, triedEmail: c.email } })
+  const markNoAnswer = (c) => calls.updateOne({ _id: c._id, noAnswer: { $ne: true } }, { $set: { noAnswer: true, email: `${c.email}#noanswer#${c._id}`, triedEmail: c.email }, $unset: { emailCanon: '' } })
   function destination(raw) {
     const s = String(raw || '').trim()
     // Must start with + or 00: guessing the country of a bare number could ring someone abroad.
@@ -67,7 +71,7 @@ function routes(router, { db, h, voiceService, telnyxApi, getTelnyxResources = (
     return { to }
   }
   const record = async (req, email, kind, to, extra) => {
-    const doc = { _id: crypto.randomUUID(), email, kind, to, ip: clientIp(req), deviceId: deviceOf(req), dryRun: dryRun(), createdAt: new Date(), ...extra }
+    const doc = { _id: crypto.randomUUID(), email, emailCanon: canonEmail(email), kind, to, ip: clientIp(req), deviceId: deviceOf(req), dryRun: dryRun(), createdAt: new Date(), ...extra }
     try { await calls.insertOne(doc) } catch (e) { if (e.code === 11000) return null; throw e }
     return doc
   }

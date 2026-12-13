@@ -11,6 +11,7 @@ const { appPathPrefix } = require('./domain-guard')
 const { createTwoFactor } = require('./twofa')
 const { createPhoneAuth } = require('./phone-auth')
 const { emailProblem } = require('./email-check')
+const { canonEmail } = require('./trial-guard')
 
 const COOKIE = 'civr_session'
 const SESSION_DAYS = 7
@@ -128,6 +129,9 @@ function createAuth(db, { log = console.log, notifyAdmin = () => {} } = {}) {
   // googleSub is only stored for Google accounts; the partial index ignores email-only accounts.
   accounts.dropIndex('googleSub_1').catch(() => {}).then(() => accounts.updateMany({ googleSub: null }, { $unset: { googleSub: '' } }))
     .then(() => accounts.createIndex({ googleSub: 1 }, { unique: true, name: 'googleSub_partial', partialFilterExpression: { googleSub: { $type: 'string' } } })).catch(e => log(`[CloudIVR-Web] googleSub index: ${e.message}`))
+  accounts.createIndex({ emailCanon: 1 }).catch(() => {})
+  accounts.createIndex({ signupIp: 1 }).catch(() => {})
+  accounts.createIndex({ lastIp: 1 }).catch(() => {})
   attempts.createIndex({ updatedAt: 1 }, { expireAfterSeconds: 86400 }).catch(() => {})
   resets.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }).catch(() => {})
 
@@ -166,7 +170,7 @@ function createAuth(db, { log = console.log, notifyAdmin = () => {} } = {}) {
 
   async function createAccount({ email = null, phone = null, name, passwordHash = null, googleSub = null, referredBy = null, ip = null, country = null }) {
     const _id = await nextChatId()
-    const acc = { _id, ...(email ? { email } : {}), ...(phone ? { phone } : {}), name: String(name || '').trim().slice(0, 80), passwordHash, ...(googleSub ? { googleSub } : {}), ...(referredBy ? { referredBy } : {}), signupIp: ip, lastIp: ip, tokenVersion: 0, createdAt: new Date(), lastLoginAt: new Date() }
+    const acc = { _id, ...(email ? { email, emailCanon: canonEmail(email) } : {}), ...(phone ? { phone } : {}), name: String(name || '').trim().slice(0, 80), passwordHash, ...(googleSub ? { googleSub } : {}), ...(referredBy ? { referredBy } : {}), signupIp: ip, lastIp: ip, tokenVersion: 0, createdAt: new Date(), lastLoginAt: new Date() }
     await accounts.insertOne(acc)
     await db.collection('walletOf').updateOne({ _id: String(_id) }, { $setOnInsert: { usdIn: 0, usdOut: 0 } }, { upsert: true })
     await db.collection('state').updateOne({ _id: String(_id) }, { $setOnInsert: { userLanguage: 'en', webAccount: true } }, { upsert: true })
@@ -222,7 +226,7 @@ function createAuth(db, { log = console.log, notifyAdmin = () => {} } = {}) {
       if (req.body.acceptPolicy !== true) return res.status(400).json({ error: 'policy_needed', message: 'Tick the box to accept the CloudIVR usage policy.' })
       const ipKey = `reg|${clientIp(req)}`
       if (await lockState(ipKey)) return res.status(429).json({ error: 'too_many_attempts', message: 'Too many sign-ups from this network. Try again later.' })
-      if (await accounts.findOne({ email })) return res.status(409).json({ error: 'email_taken', message: 'An account with this email already exists. Sign in instead.' })
+      if (await accounts.findOne({ $or: [{ email }, { emailCanon: canonEmail(email) }] })) return res.status(409).json({ error: 'email_taken', message: 'An account with this email already exists. Sign in instead.' })
       await recordFailure(ipKey, 15) // counts sign-ups per IP (15 per 15 min)
       const ip = clientIp(req)
       const acc = await createAccount({ email, name: req.body.name, passwordHash: await bcrypt.hash(password, 12), referredBy: await referrerFor(req.body.ref, ip), ip, country: countryOf(req) })
