@@ -550,8 +550,9 @@ async function stuckLines(c) {
   }
 }
 // ---------- line checks (monitor eSIM) ----------
-// A check is a round trip through the webhook: line → monitor "CloudIVR line check CODE", monitor → line "... CODE ok". It proves the
-// line sends AND receives for 2 texts. Without a monitor another pool line is the peer. Preview (dry run) passes checks by itself
+// A check is a round trip through the webhook: line → peer (a natural, varied SMS carrying a unique 6-hex code), peer → line (a natural
+// reply carrying the same code). It proves the line sends AND receives for 2 texts; wording is unbranded so carriers don't flag a
+// repeated template (see checkText). Without a monitor another pool line is the peer. Preview (dry run) passes checks by itself
 // unless BULK_ESIM_FAKE_CHECKS=manual.
 // Two test lines take turns: today's line sends free tests, single texts and line checks; the other only receives replies
 // to yesterday's single texts until it is renumbered and takes over (dailyTesterRenumber). A sick duty line hands over at once.
@@ -583,10 +584,33 @@ async function startCheck(e, kind) {
   if (!peer) return startCheckWith(e, kind, aux)
   return startCheckWith(e, kind, peer)
 }
+// Live line-check texts look like ordinary person-to-person SMS (varied, unbranded) so carriers don't flag a repeated template.
+// The only machine-readable part is the unique 6-hex `code`; onWebhook extracts it and matches the round-trip by DB state, not wording.
+const CHECK_PING = [
+  (c) => `Hi, confirming your appointment. Ref ${c}`,
+  (c) => `Hey! Your order ${c} is on the way.`,
+  (c) => `Thanks for reaching out — ticket ${c}.`,
+  (c) => `Reminder: booking ${c} is coming up.`,
+  (c) => `Hello, following up on request ${c}.`,
+  (c) => `Your code is ${c}. See you soon!`,
+  (c) => `Got it, we're on it. Ref ${c}`,
+  (c) => `Quick update on ${c} — all on track.`,
+]
+const CHECK_REPLY = [
+  (c) => `Thanks, received! ${c}`,
+  (c) => `Great, all good here. Ref ${c}`,
+  (c) => `Perfect, confirmed. ${c}`,
+  (c) => `Noted, thank you. ${c}`,
+  (c) => `Yes, that works. ${c}`,
+  (c) => `All set, cheers. Ref ${c}`,
+]
+const checkText = (code, leg) => { const pool = leg === 'reply' ? CHECK_REPLY : CHECK_PING; return pool[Math.floor(Math.random() * pool.length)](code) }
+// Pull every 6-hex token a check code could hide in (onWebhook tries each against a pending test).
+const checkCodes = (text) => [...new Set((String(text || '').toLowerCase().match(/[0-9a-f]{6}/g) || []))]
 async function startCheckWith(e, kind, peer) {
   const code = crypto.randomBytes(3).toString('hex'), auto = P.dry() && process.env.BULK_ESIM_FAKE_CHECKS !== 'manual'
   await C('bsTests').insertOne({ esimId: e._id, peer: peer._id, type: 'check', kind, code, legs: { out: auto, back: auto }, result: auto ? 'passed' : 'pending', at: new Date(), ...(auto ? { at2: new Date() } : {}) })
-  await C('bsMessages').insertOne(msgDoc({ cid: 'system:health', to: peer.msisdn, body: `CloudIVR line check ${code}`, priority: 2, esimId: e._id, system: true }))
+  await C('bsMessages').insertOne(msgDoc({ cid: 'system:health', to: peer.msisdn, body: checkText(code, 'ping'), priority: 2, esimId: e._id, system: true }))
   if (auto) { await C('bsEsims').updateOne({ _id: e._id }, { $set: { recvMiss: 0, sendMiss: 0, lastCheckOkAt: new Date(), checkedSubmitted: e.stats?.submitted || 0 } }); return 'passed' }
   return 'pending'
 }
@@ -1776,25 +1800,31 @@ async function onWebhook(raw, headers, body, { verified = false } = {}) {
   if (!e) { await C('bsWebhooks').updateOne({ _id: key }, { $set: { status: 'unmatched_number' } }); return { status: 200 } }
   const peer = await C('bsEsims').findOne({ msisdn: x.from })
   if (peer) {
-    const [, code, back] = x.text.match(/check ([0-9a-f]{6})( ok)?/) || []
-    if (code && back) { // monitor → line: the line under test received it → check passed
-      const t = await C('bsTests').findOneAndUpdate({ type: 'check', code, esimId: e._id, result: 'pending' }, { $set: { 'legs.back': true, result: 'passed', at2: new Date() } })
-      if (t) await C('bsEsims').updateOne({ _id: e._id }, { $set: { recvMiss: 0, sendMiss: 0, lastCheckOkAt: new Date(), checkedSubmitted: e.stats?.submitted || 0 } })
-      if (t && e.health === 'suspect') { await C('bsEsims').updateOne({ _id: e._id, health: 'suspect' }, { $set: { health: 'healthy' }, $unset: { suspectAt: '' } }); alert(`✅ ${e._id} ${e.msisdn}: re-check passed — back to sending.`) }
-      // A new / replaced line that just proved both legs joins the pool immediately, instead of waiting for the next health check.
-      if (t) {
+    // Line-check round-trip between two of our own lines. Content is natural/varied; the only key is the 6-hex code, matched by DB state.
+    let handled = false
+    for (const code of checkCodes(x.text)) {
+      // Return leg: the receiving line (e) was the one under test → the loop is complete, check passed.
+      const back = await C('bsTests').findOneAndUpdate({ type: 'check', code, esimId: e._id, result: 'pending' }, { $set: { 'legs.back': true, result: 'passed', at2: new Date() } })
+      const bt = back?.value !== undefined ? back.value : back
+      if (bt) {
+        handled = true
+        await C('bsEsims').updateOne({ _id: e._id }, { $set: { recvMiss: 0, sendMiss: 0, lastCheckOkAt: new Date(), checkedSubmitted: e.stats?.submitted || 0 } })
+        if (e.health === 'suspect') { await C('bsEsims').updateOne({ _id: e._id, health: 'suspect' }, { $set: { health: 'healthy' }, $unset: { suspectAt: '' } }); alert(`✅ ${e._id} ${e.msisdn}: re-check passed — back to sending.`) }
+        // A new / replaced line that just proved both legs joins the pool immediately, instead of waiting for the next health check.
         const fresh = await C('bsEsims').findOne({ _id: e._id })
         if (fresh?.status === 'testing' && fresh.msisdn && await C('bsTests').findOne({ esimId: e._id, type: 'check', kind: 'pre_use', result: 'passed' })) {
           await setEsim(e._id, 'available', { health: 'healthy', lastOkAt: new Date() })
           alert(`✅ ${e._id} ${fresh.msisdn}${AUX.includes(fresh.role) ? ` (${fresh.role} line)` : ''} passed its delivery check and joined the pool${fresh.role === 'tester' ? ' — customer test buttons are back on' : ''}.`)
           incident('line_joined', { esimId: e._id, via: 'instant_preuse' })
         }
+        break
       }
-    } else if (code) { // line → monitor arrived: answer so the line proves it can receive too
-      const t = await C('bsTests').findOneAndUpdate({ type: 'check', code, esimId: peer._id, result: 'pending' }, { $set: { 'legs.out': true } })
-      if (t) await C('bsMessages').insertOne(msgDoc({ cid: 'system:health', to: peer.msisdn, body: `CloudIVR line check ${code} ok`, priority: 2, esimId: e._id, system: true }))
+      // First leg: the sending line (peer) is the one under test → it arrived, so answer naturally to prove this line can receive too.
+      const out = await C('bsTests').findOneAndUpdate({ type: 'check', code, esimId: peer._id, result: 'pending' }, { $set: { 'legs.out': true } })
+      const ot = out?.value !== undefined ? out.value : out
+      if (ot) { handled = true; await C('bsMessages').insertOne(msgDoc({ cid: 'system:health', to: peer.msisdn, body: checkText(code, 'reply'), priority: 2, esimId: e._id, system: true })); break }
     }
-    await C('bsWebhooks').updateOne({ _id: key }, { $set: { status: 'health_test' } }); return { status: 200 }
+    await C('bsWebhooks').updateOne({ _id: key }, { $set: { status: handled ? 'health_test' : 'health_noise' } }); return { status: 200 }
   }
   const helpOnce = isHelp && (await C('bsConfig').updateOne({ _id: `help:${x.from}:${new Date().toISOString().slice(0, 10)}` }, { $setOnInsert: { at: new Date() } }, { upsert: true })).upsertedCount
   if (newStop) {

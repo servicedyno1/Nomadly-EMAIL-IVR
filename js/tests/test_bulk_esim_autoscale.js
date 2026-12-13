@@ -92,7 +92,7 @@ const DAY = 86400000, d = (n) => new Date(Date.now() + n * DAY).toISOString().sl
   ok('pre-use check: text queued from the new line to the monitor', !!vt && vt.peer === mon._id && (await db.collection('bsMessages').countDocuments({ esimId: repl._id, system: true, body: new RegExp(vt.code) })) === 1 && (await db.collection('bsEsims').findOne({ _id: repl._id })).status === 'testing')
   await B.claimWorker(); await B.tick()
   await B.onWebhook('', {}, { data: { From: repl.msisdn, Owner: mon.msisdn, Message_Body: `CloudIVR line check ${vt.code}`, Message_ID: 'v1' } })
-  const back = await db.collection('bsMessages').findOne({ esimId: mon._id, system: true, body: `CloudIVR line check ${vt.code} ok` })
+  const back = await db.collection('bsMessages').findOne({ esimId: mon._id, system: true, body: new RegExp(vt.code) })
   ok('monitor received it → answers from the monitor line', !!back && back.to === repl.msisdn && (await db.collection('bsTests').findOne({ _id: vt._id })).legs.out === true)
   await B.claimWorker(); await B.tick()
   await B.onWebhook('', {}, { data: { From: mon.msisdn, Owner: repl.msisdn, Message_Body: `CloudIVR line check ${vt.code} ok`, Message_ID: 'v2' } })

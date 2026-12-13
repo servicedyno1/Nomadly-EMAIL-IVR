@@ -114,16 +114,23 @@ function createOrders(h) {
 
   async function sweep(c) {
     if (!c.perOrderSims) return
-    // Email not confirmed: reminders at 1 h and 12 h, refund to wallet at emailRefundHours.
+    // Email not confirmed: nudge the customer until verified; refund to wallet at emailRefundHours. Reminders get more frequent, and an
+    // urgent one fires when the start is close (lines are bought allocAheadHours before start, so a late email would delay sending).
     for (const b of await C('bsBookings').find({ status: 'awaiting_email' }).toArray()) {
-      const age = Date.now() - new Date(b.awaitingEmailAt || b.updatedAt).getTime(), leftH = Math.max(1, Math.ceil((c.emailRefundHours * HOUR - age) / HOUR))
+      const now = Date.now(), age = now - new Date(b.awaitingEmailAt || b.updatedAt).getTime(), leftH = Math.max(1, Math.ceil((c.emailRefundHours * HOUR - age) / HOUR))
       if (age >= c.emailRefundHours * HOUR) {
         const r = await h.cancelBooking(b._id, { by: 'system' }).catch((x) => ({ error: x.message }))
         if (!r?.error) { await h.notify(b.cid, 'campaign', 'n_email_expired', [b.volume]); h.alert(`📧 Booking ${b._id}: email never confirmed — cancelled, $${b.price} back to wallet.`) }
         continue
       }
-      for (const [hrs, flag] of [[1, 'r1'], [12, 'r12']]) {
-        if (age < hrs * HOUR || (b.emailReminders || []).includes(flag)) continue
+      const done = b.emailReminders || [], startIn = b.startAt ? new Date(b.startAt).getTime() - now : Infinity
+      // Urgent: the campaign start is close (within 8 h) and we still have no email → tell the customer once, so sending isn't delayed.
+      if (startIn > 0 && startIn <= 8 * HOUR && !done.includes('urgent')) {
+        await C('bsBookings').updateOne({ _id: b._id }, { $addToSet: { emailReminders: 'urgent' } })
+        await h.notify(b.cid, 'email_needed', 'n_email_urgent', [b.volume, Math.max(1, Math.ceil(startIn / HOUR))], { bookingId: b._id }); continue
+      }
+      for (const [hrs, flag] of [[1, 'r1'], [3, 'r3'], [6, 'r6'], [12, 'r12'], [18, 'r18']]) {
+        if (age < hrs * HOUR || done.includes(flag)) continue
         await C('bsBookings').updateOne({ _id: b._id }, { $addToSet: { emailReminders: flag } })
         await h.notify(b.cid, 'email_needed', 'n_email_reminder', [b.volume, leftH], { bookingId: b._id }); break
       }
