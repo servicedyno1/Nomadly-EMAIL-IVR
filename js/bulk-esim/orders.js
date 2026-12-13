@@ -5,7 +5,8 @@
 // nobody takes are cancelled before their plan renews. Lines that fail mid-order are replaced for the same order.
 function createOrders(h) {
   const { C, P, DAY, HOUR } = h
-  const needOf = (b, c) => Math.max(1, Math.ceil((b.volume || 0) / c.textsPerSim))
+  // textsPerSim per eSIM, plus up to simOverflowPct extra so a small remainder rides on the same eSIMs (520 → 1, 800 → 2).
+  const needOf = (b, c) => Math.max(1, Math.ceil((b.volume || 0) / Math.ceil(c.textsPerSim * (1 + c.simOverflowPct / 100))))
   const dueForLines = (b, c) => new Date(b.startAt).getTime() - Date.now() <= c.allocAheadHours * HOUR
   const isFunds = (r) => r.kind === 'credit' || /credit|balance|budget/i.test(r.error || '')
   const LIVE = { $nin: [...h.GONE, 'suspended', 'resting'] }
