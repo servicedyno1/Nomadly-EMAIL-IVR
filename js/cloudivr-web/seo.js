@@ -25,14 +25,16 @@ const apexOf = (v) => String(v || '').trim().toLowerCase()
 const DOMAIN = apexOf(process.env.CLOUDIVR_WEB_DOMAIN) || 'cloudivr.net'
 const CANONICAL = (process.env.CLOUDIVR_CANONICAL_URL || `https://${DOMAIN}`).replace(/\/+$/, '')
 const BRAND = 'CloudIVR'
-const OG_IMAGE = `${CANONICAL}/civr/brand/og-cover.png`
+// Link-preview card (Telegram / WhatsApp / X): small JPEG so WhatsApp shows it too. Re-render: node scripts/promo-banners/render.js
+const OG_IMAGE = `${CANONICAL}/civr/brand/og-share.jpg`
+// What Telegram / WhatsApp show under the title when the home page is shared.
+const SHARE_DESC = 'Reach out: Quick IVR and Bulk IVR campaigns call your list, play your message, connect interested leads and collect codes.'
 const LOGO = `${CANONICAL}/civr/brand/icon-512.png`
 
 // ── Formatting helpers ──────────────────────────────────────────────────────
 const esc = (s) => String(s == null ? '' : s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const usd = (n) => { const v = Number(n) || 0; return '$' + (Number.isInteger(v) ? v : v.toFixed(2)) }
-const perMin = (n) => { const v = Number(n) || 0; return '$' + (Number.isInteger(v) ? v.toFixed(0) : v.toFixed(2)) }
 const andList = (a) => { const x = (a || []).filter(Boolean); return x.length <= 1 ? (x[0] || '') : `${x.slice(0, -1).join(', ')} and ${x[x.length - 1]}` }
 
 // ── Live catalogue (plans, rates, countries) — safe if engine not ready ──────
@@ -55,25 +57,35 @@ function cat() {
 const startPrice = (c) => (c && c.plans && c.plans.length ? Math.min(...c.plans.map((p) => Number(p.price) || 0)) : null)
 const plansWith = (c, key) => (c && c.plans ? c.plans.filter((p) => p.access && p.access[key]).map((p) => p.name) : [])
 
+// Objection FAQs — what the platform does today when things don't go to plan. Shared with the landing page copy.
+function objectionFaqs() {
+  return [
+    ['What happens if the AI agent can’t help?',
+      'It never pretends to be human and never asks for card numbers, passwords or one-time codes. When a caller wants a person, the agent transfers the call to the number you set — or, if you have not set one, offers to take a message with a name, callback number and the message, which lands in your inbox. On a keypad menu, callers can always reach voicemail. Anyone who asks not to be called again is removed from the list and the call ends politely.'],
+    ['Do you scrub numbers or enforce quiet hours?',
+      'Your do-not-call list is enforced on every campaign — Bulk IVR and AI agent, web and Telegram bot: numbers on it are never dialed and never billed. We do not check public Do-Not-Call registries for you and we do not enforce quiet hours automatically: you schedule each campaign, set a daily call limit and repeat it daily or weekly, and you are responsible for calling only people who have agreed to hear from you, at reasonable hours where they live.'],
+  ]
+}
+
 // ── Marketing facts (single source for head, noscript, llms.txt) ─────────────
 const FEATURES = [
-  ['Virtual phone numbers', 'Local, mobile and toll-free numbers across the US, Canada and many international countries.'],
+  ['Virtual phone numbers', 'Local and toll-free numbers across the US and Canada, with more countries as they come online.'],
   ['Keypad menus (IVR) for incoming calls', 'Callers hear your greeting and press a key to reach the right person, hear a message or leave voicemail, with key-press stats.'],
-  ['AI voice agents', 'A natural-sounding agent that answers calls, qualifies callers, answers questions, books appointments and takes messages.'],
+  ['AI voice agents', 'A natural-sounding agent that answers calls, qualifies callers, answers questions, books appointments and takes messages — in 20 languages, switching when the caller does.'],
   ['Call forwarding', 'Ring any phone number, with backup destinations and hold music.'],
   ['SMS inbox', 'Receive and reply to texts in-app, with automatic replies and text triggers.'],
   ['Voicemail', 'Custom greetings, transcription and delivery to your email.'],
-  ['Browser phone & SIP', 'Make and take calls from the built-in browser phone (no install) or connect a SIP app or desk phone.'],
+  ['Browser phone on every plan', 'Make and take calls in any browser tab with the built-in browser phone — nothing to install. Pro and up also connect SIP apps and desk phones.'],
   ['Call recording', 'Record calls and play them back from your logs.'],
   ['Quick IVR calls & Bulk IVR campaigns', 'Automated outbound calls to up to 10 people at once or a whole list: play your message, then connect them on a key press, collect a code (OTP) or route each key.'],
   ['Ring groups, Text Triggers & text calls', 'Ring several phones at once, start a callback from an incoming text, or call by typing — a natural voice speaks for you and their words appear as live text.'],
   ['Logs, analytics & AI summaries', 'Searchable call and message history with AI-written call summaries.'],
-  ['Wallet & auto-renew', 'Fund a wallet by card or crypto; numbers auto-renew and usage is billed from the wallet.'],
+  ['Wallet & auto-renew', 'Top up a prepaid wallet; numbers auto-renew and usage is billed from it.'],
 ]
 
 const HOW = [
   ['Sign up free', 'Create a CloudIVR account with your email — no charge to start.'],
-  ['Choose a number', 'Pick a country and number type, search live availability, and buy by card, crypto or from your wallet.'],
+  ['Choose a number', 'Pick a country and number type, search live availability, and pay from your wallet.'],
   ['Set it up', 'Add a greeting, a keypad menu or an AI voice agent, call forwarding and voicemail.'],
   ['Start using it', 'Answer in the browser phone or a SIP app, forward to your phone, and manage SMS, voicemail, recordings, logs and campaigns from the dashboard.'],
 ]
@@ -83,7 +95,6 @@ function faqs() {
   const start = startPrice(c)
   const fromTxt = start != null ? ` (from ${usd(start)}/month)` : ''
   const minTopup = c && c.minTopup != null ? usd(c.minTopup) : '$10'
-  const ai = perMin(c && c.rates ? c.rates.aiAgentPerMin : 0.2)
   const extra = c && c.extraNumber ? usd(c.extraNumber.price) : '$25'
   const countries = c && c.countryCount ? c.countryCount : null
   const ivrPlans = andList(plansWith(c, 'ivr')) || 'the Business'
@@ -91,21 +102,22 @@ function faqs() {
     ['Is CloudIVR free to start?',
       `Yes. Creating a CloudIVR account is free. You only pay when you buy a phone number${fromTxt}, plus any usage beyond your plan's included minutes and SMS.`],
     ['How do I pay?',
-      `Pay by credit or debit card, with crypto, or top up your CloudIVR wallet (from ${minTopup}) and pay from it. Renewals and call charges come out of your wallet.`],
+      `Top up your CloudIVR wallet (from ${minTopup}) and pay from it. Renewals and call charges come out of your wallet. Top-ups are by crypto today; card payments are coming soon.`],
     ['What is a keypad menu (IVR)?',
       `An IVR is a phone keypad menu: callers hear your greeting and press a key to reach the right person, hear a message or leave voicemail. It runs on your plan's included minutes. The keypad menu is on the ${ivrPlans} plan.`],
     ['What can an AI voice agent do?',
-      `Instead of a keypad menu, an AI voice agent talks naturally with callers — it answers questions, books appointments and takes messages. It is billed ${ai}/min from your wallet. Each number uses either a keypad menu or an AI agent.`],
+      `Instead of a keypad menu, an AI voice agent talks naturally with callers — it answers questions, books appointments and takes messages. It is paid from your wallet. Each number uses either a keypad menu or an AI agent.`],
     ['Are outgoing calls included in my minutes?',
       'No. Plan minutes cover incoming calls you answer. Outgoing calls — the browser phone, SIP, Quick IVR calls, campaigns and AI agent calls — and forwarded calls are billed per minute from your wallet, and the price is shown before you call.'],
     ['Can I use my number from a browser or a SIP app?',
-      'Yes. Use the built-in browser phone with no app to install, connect a SIP app or desk phone, or simply forward calls to any phone number.'],
+      'Yes. Every plan includes the built-in browser phone — make and take calls in any browser tab, nothing to install — and call forwarding to any phone. Pro and up also connect SIP apps and desk phones.'],
     ['Which countries can I get a number in?',
       countries
         ? `Numbers are available in ${countries} countries, including the US and Canada, plus international local, mobile and toll-free numbers.`
         : 'Numbers are available across the US, Canada and many international countries, including local, mobile and toll-free numbers.'],
     ['Can I put several numbers on one plan?',
       `Yes. Add extra numbers from ${extra}/month each; they share the plan's minutes and SMS and get the same features.`],
+    ...objectionFaqs(),
     ['Is this the same account as the Telegram bot?',
       'No. CloudIVR web accounts are separate from any Telegram bot account — sign up here with your email.'],
   ]
@@ -115,7 +127,43 @@ function tagline() {
   const c = cat()
   const start = startPrice(c)
   const countries = c && c.countryCount ? ` in ${c.countryCount} countries` : ''
-  return `Virtual phone numbers${countries} with keypad menus (IVR), AI voice agents, call forwarding, voicemail and an SMS inbox. Free to start${start != null ? `, numbers from ${usd(start)}/month` : ''}. Pay with crypto, run it from your browser.`
+  return `Virtual phone numbers${countries} with a browser phone, keypad menus (IVR), AI voice agents, call forwarding, voicemail, call recording, an SMS inbox and outbound IVR campaigns. Free to start${start != null ? `, numbers from ${usd(start)}/month` : ''}. Run your whole phone system from the browser.`
+}
+
+// ── SIP sales page (/sip) — the SIP server itself (sip.<domain>) is a phone-only address, never a web page ──
+const sipServer = () => { try { return require('../phone-config').WEB_SIP_DOMAIN || `sip.${DOMAIN}` } catch (_) { return `sip.${DOMAIN}` } }
+const sipPlansOf = (c) => (c && c.plans ? c.plans.filter((p) => p.access && p.access.sipCredentials).sort((a, b) => a.price - b.price) : [])
+
+function sipDesc() {
+  const sp = sipPlansOf(cat())
+  const from = sp.length ? ` SIP logins from ${usd(sp[0].price)}/month.` : ''
+  return `Put a real phone number on Zoiper, MicroSIP, Linphone or any SIP desk phone. Server ${sipServer()}, port 5060 (UDP/TCP) or 5061 (TLS), with voicemail, a keypad menu, call recording and an SMS inbox built in.${from} No contracts.`
+}
+
+function sipFaqs() {
+  const c = cat()
+  const sp = sipPlansOf(c)
+  const server = sipServer()
+  const names = andList(sp.map((p) => p.name)) || 'the Pro plan and up'
+  const from = sp.length ? `, from ${usd(sp[0].price)}/month` : ''
+  const basic = c && c.plans ? c.plans.filter((p) => !(p.access && p.access.sipCredentials)).sort((a, b) => a.price - b.price)[0] : null
+  return [
+    [`Why doesn't ${server} open in my browser?`,
+      `Because it isn't a website. ${server} is the server address your phone app connects to, so a browser has nothing to show there. Type it into your softphone or desk phone as the SIP server or domain.`],
+    ['Which plan do I need for SIP?', `SIP logins come with ${names}${from}.${basic ? ` ${basic.name} includes the browser phone and call forwarding, but no SIP logins.` : ''}`],
+    ['Which apps and phones work?', 'Any softphone or desk phone that takes a standard SIP account. Zoiper, MicroSIP and Linphone are free and take a minute to set up.'],
+    ['What do I enter in my app?', `Server or domain: ${server}. Port 5060 over UDP or TCP, or 5061 for TLS. Your username and password are on the number's SIP tab in your dashboard.`],
+    ['What do calls cost?', 'Incoming calls use your plan minutes. Outgoing calls from a softphone are billed per minute from your wallet.'],
+  ]
+}
+
+// Audience pages (/for/<slug>): [title, description].
+const AUDIENCE_META = {
+  nomads: ['Virtual phone number for digital nomads & travellers', 'Keep a USA, Canada or UK number that rings in your browser anywhere. Voicemail by email, month to month, no contract.'],
+  founders: ['Business phone number for entrepreneurs & solo founders', 'A business number with a greeting, a keypad menu and an AI receptionist, so every caller is answered while you build.'],
+  'small-business': ['Phone system for small businesses & shops', 'A menu routes callers, closed hours get their own message, and texts, voicemails and faxes land in one inbox.'],
+  teams: ['Cloud phone system for remote teams & agencies', 'Numbers in several countries, ring groups, softphone logins and one call history in a single account.'],
+  sales: ['Call campaigns for sales & outreach teams', 'Call a whole list, connect the people who press 1 straight to you, and watch every call live.'],
 }
 
 // ── Per-page <head> metadata ─────────────────────────────────────────────────
@@ -127,6 +175,7 @@ function metaFor(pathname) {
     '/': {
       title: `${BRAND} — Virtual Phone Numbers, IVR & AI Voice Agents`,
       desc: tagline(),
+      share: SHARE_DESC,
     },
     '/login': {
       title: `Sign in · ${BRAND}`,
@@ -134,7 +183,7 @@ function metaFor(pathname) {
     },
     '/signup': {
       title: `Create your ${BRAND} account`,
-      desc: `Get a virtual phone number with keypad menus (IVR), voicemail, an SMS inbox and AI voice agents. Free to sign up; pay by card or crypto.${fromTxt}`,
+      desc: `Get a virtual phone number with keypad menus (IVR), voicemail, an SMS inbox and AI voice agents. Free to sign up, no contract.${fromTxt}`,
     },
     '/forgot': {
       title: `Reset your password · ${BRAND}`,
@@ -144,9 +193,14 @@ function metaFor(pathname) {
       title: `Terms of Service · ${BRAND}`,
       desc: `The rules for using ${BRAND}: accounts, phone numbers, plans and wallet payments, free calls, acceptable use, recordings and AI features.`,
     },
+    '/sip': {
+      title: `SIP Phone Numbers for Softphones & Desk Phones · ${BRAND}`,
+      desc: sipDesc(),
+    },
   }
-  const indexable = !(p.startsWith('/app') || p.startsWith('/reset-password'))
-  const meta = pages[p] || pages['/']
+  const indexable = !(p.startsWith('/app') || p.startsWith('/reset-password') || p === '/help')
+  const aud = p.startsWith('/for/') ? AUDIENCE_META[p.slice(5)] : null
+  const meta = aud ? { title: `${aud[0]} · ${BRAND}`, desc: aud[1] } : pages[p] || pages['/']
   return { ...meta, path: p === '/' ? '/' : p, url: `${CANONICAL}${p === '/' ? '/' : p}`, indexable }
 }
 
@@ -162,6 +216,7 @@ function jsonLd(pathname) {
       url: CANONICAL,
       logo: LOGO,
       description: tagline(),
+      sameAs: ['https://x.com/CloudIVR', 'https://t.me/CloudIVRNet'],
     },
     {
       '@type': 'WebSite',
@@ -205,12 +260,13 @@ function jsonLd(pathname) {
   }
   nodes.push(app)
 
-  // FAQ only on the home page (where the FAQ actually renders).
-  if (m.path === '/') {
+  // FAQ only where the FAQ actually renders: the home page and the SIP page.
+  const faqList = m.path === '/' ? faqs() : m.path === '/sip' ? sipFaqs() : null
+  if (faqList) {
     nodes.push({
       '@type': 'FAQPage',
-      '@id': `${CANONICAL}/#faq`,
-      mainEntity: faqs().map(([q, a]) => ({
+      '@id': `${m.url}#faq`,
+      mainEntity: faqList.map(([q, a]) => ({
         '@type': 'Question',
         name: q,
         acceptedAnswer: { '@type': 'Answer', text: a },
@@ -226,6 +282,8 @@ function jsonLd(pathname) {
 function headTags(pathname) {
   const m = metaFor(pathname)
   const robots = m.indexable ? 'index, follow, max-image-preview:large, max-snippet:-1' : 'noindex, follow'
+  const share = m.share || m.desc
+  const authPage = m.path === '/login' || m.path === '/signup'
   return [
     `<title>${esc(m.title)}</title>`,
     `<meta name="description" content="${esc(m.desc)}" />`,
@@ -238,9 +296,11 @@ function headTags(pathname) {
     `<meta property="og:site_name" content="${BRAND}" />`,
     `<meta property="og:type" content="website" />`,
     `<meta property="og:title" content="${esc(m.title)}" />`,
-    `<meta property="og:description" content="${esc(m.desc)}" />`,
+    `<meta property="og:description" content="${esc(share)}" />`,
     `<meta property="og:url" content="${esc(m.url)}" />`,
     `<meta property="og:image" content="${OG_IMAGE}" />`,
+    `<meta property="og:image:secure_url" content="${OG_IMAGE}" />`,
+    `<meta property="og:image:type" content="image/jpeg" />`,
     `<meta property="og:image:width" content="1200" />`,
     `<meta property="og:image:height" content="630" />`,
     `<meta property="og:image:alt" content="${BRAND} — virtual phone numbers, IVR and AI voice agents" />`,
@@ -248,11 +308,13 @@ function headTags(pathname) {
     // Twitter
     `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:title" content="${esc(m.title)}" />`,
-    `<meta name="twitter:description" content="${esc(m.desc)}" />`,
+    `<meta name="twitter:description" content="${esc(share)}" />`,
     `<meta name="twitter:image" content="${OG_IMAGE}" />`,
     // Icons (brand)
     `<link rel="icon" type="image/png" href="/civr/brand/parrot-icon-48.png" />`,
     `<link rel="apple-touch-icon" href="/civr/brand/apple-touch-icon.png" />`,
+    // Sign-in pages: fetch Google's sign-in script while the app boots, so the Google button paints at once.
+    ...(authPage ? ['<link rel="preconnect" href="https://accounts.google.com" />', '<link rel="preload" as="script" href="https://accounts.google.com/gsi/client" />'] : []),
     // AI-readable overview
     `<link rel="alternate" type="text/markdown" href="${CANONICAL}/llms.txt" title="${BRAND} — overview for AI assistants" />`,
     // JSON-LD structured data
@@ -266,7 +328,6 @@ function bodyNoscript() {
   const start = startPrice(c)
   const minTopup = c && c.minTopup != null ? usd(c.minTopup) : '$10'
   const extra = c && c.extraNumber ? usd(c.extraNumber.price) : null
-  const r = (c && c.rates) || {}
 
   const featuresHtml = FEATURES.map(([t, d]) => `<li><strong>${esc(t)}:</strong> ${esc(d)}</li>`).join('')
   const howHtml = HOW.map(([t, d]) => `<li><strong>${esc(t)}.</strong> ${esc(d)}</li>`).join('')
@@ -276,20 +337,15 @@ function bodyNoscript() {
   if (c && c.plans && c.plans.length) {
     const rows = c.plans.map((p) => {
       const feats = (p.webFeatures || []).filter((f) => f.included).map((f) => f.label)
-      return `<li><strong>${esc(p.name)} — ${esc(usd(p.price))}/month per number.</strong> ${esc(p.minutes)} incoming minutes and ${esc(p.sms)} SMS included each month.${feats.length ? ' Includes: ' + esc(feats.join(', ')) + '.' : ''}</li>`
+      return `<li><strong>${esc(p.name)} — ${esc(usd(p.price))}/month per number.</strong>${feats.length ? ' Includes: ' + esc(feats.join(', ')) + '.' : ''}</li>`
     }).join('')
-    const usage = []
-    if (r.overagePerMin != null) usage.push(`extra incoming minutes ${perMin(r.overagePerMin)}/min`)
-    if (r.overagePerSms != null) usage.push(`extra SMS ${perMin(r.overagePerSms)} each`)
-    if (r.forwardingPerMin != null) usage.push(`forwarding to a phone ${perMin(r.forwardingPerMin)}/min`)
-    if (r.aiAgentPerMin != null) usage.push(`AI voice agent ${perMin(r.aiAgentPerMin)}/min`)
     pricingHtml =
       `<h2>Pricing</h2>` +
-      `<p>Free to sign up. Plans are billed monthly per number — pay by card, crypto or from your CloudIVR wallet (top up from ${esc(minTopup)}). Auto-renew keeps your number; cancel any time. No contracts.</p>` +
+      `<p>Free to sign up. Plans are billed monthly per number — paid from your CloudIVR wallet (top up from ${esc(minTopup)}). Auto-renew keeps your number; cancel any time. No contracts.</p>` +
       `<ul>${rows}</ul>` +
-      (usage.length ? `<p>Usage beyond your plan is billed from your wallet: ${esc(usage.join(', '))}. Outgoing calls show their price before you dial.${extra ? ` Extra numbers cost from ${esc(extra)}/month each and share a plan's minutes and SMS.` : ''}</p>` : '')
+      `<p>Outgoing calls, forwarding and AI agent calls are paid from your wallet.${extra ? ` Extra numbers cost from ${esc(extra)}/month each and share a plan's features.` : ''}</p>`
   } else {
-    pricingHtml = `<h2>Pricing</h2><p>Free to sign up. Numbers are billed monthly per number and paid by card, crypto or from your CloudIVR wallet. Auto-renew keeps your number; cancel any time.</p>`
+    pricingHtml = `<h2>Pricing</h2><p>Free to sign up. Numbers are billed monthly per number and paid from your CloudIVR wallet. Auto-renew keeps your number; cancel any time.</p>`
   }
 
   const html =
@@ -299,7 +355,7 @@ function bodyNoscript() {
     `<p>${esc(tagline())}</p>` +
     `<p><a href="/signup">Create a free account</a> · <a href="/login">Sign in</a>${start != null ? ` · Numbers from ${esc(usd(start))}/month` : ''}</p>` +
     `<h2>What CloudIVR does</h2>` +
-    `<p>${BRAND} turns a virtual phone number into a full cloud phone system you run from your browser. Give callers a keypad menu or an AI voice agent, forward calls to any phone, receive SMS and voicemail, record calls, and run outbound IVR campaigns — all managed online and paid for with crypto.</p>` +
+    `<p>${BRAND} turns a virtual phone number into a full cloud phone system you run from your browser. Give callers a keypad menu or an AI voice agent, forward calls to any phone, receive SMS and voicemail, record calls, and run outbound IVR campaigns — all managed online.</p>` +
     `<h2>Features</h2><ul>${featuresHtml}</ul>` +
     `<h2>How it works</h2><ol>${howHtml}</ol>` +
     pricingHtml +
@@ -370,10 +426,11 @@ function llmsTxt() {
     '',
     `> ${tagline()}`,
     '',
-    `${BRAND} is a cloud phone platform. You buy a virtual phone number and run it entirely online: give callers a keypad menu (IVR) or an AI voice agent, forward calls, take SMS and voicemail, record calls, use a browser phone or SIP, and run outbound IVR campaigns. Accounts are free; numbers are billed monthly per number${start != null ? ` from ${usd(start)}/month` : ''} and paid with cryptocurrency.`,
+    `${BRAND} is a cloud phone platform. You buy a virtual phone number and run it entirely online: give callers a keypad menu (IVR) or an AI voice agent, forward calls, take SMS and voicemail, record calls, use a browser phone or SIP, and run outbound IVR campaigns. Accounts are free; numbers are billed monthly per number${start != null ? ` from ${usd(start)}/month` : ''} from a prepaid wallet.`,
     '',
     '## Key pages',
     `- [Home](${CANONICAL}/): product overview, live demo call, features, pricing and FAQ`,
+    `- [SIP numbers](${CANONICAL}/sip): use a CloudIVR number on any SIP softphone or desk phone — setup, plans and FAQ`,
     `- [Sign up](${CANONICAL}/signup): create a free account and get a number`,
     `- [Sign in](${CANONICAL}/login): access the dashboard`,
     '',
@@ -392,11 +449,10 @@ function llmsFullTxt() {
   const start = startPrice(c)
   const minTopup = c && c.minTopup != null ? usd(c.minTopup) : '$10'
   const extra = c && c.extraNumber ? usd(c.extraNumber.price) : null
-  const r = (c && c.rates) || {}
   const lines = []
   lines.push(`# ${BRAND} — full overview`, '', `> ${tagline()}`, '')
   lines.push(`## What ${BRAND} is`,
-    `${BRAND} turns a virtual phone number into a complete cloud phone system that you set up and run from your web browser — no hardware and no app to install. It is aimed at businesses and individuals who want a professional phone presence: an auto-attendant keypad menu or an AI voice agent to answer calls, call forwarding, voicemail, an SMS inbox, call recording, and automated outbound calls and campaigns. Accounts are paid by card or crypto, or from a prepaid wallet.`, '')
+    `${BRAND} turns a virtual phone number into a complete cloud phone system that you set up and run from your web browser — no hardware and no app to install. It is aimed at businesses and individuals who want a professional phone presence: an auto-attendant keypad menu or an AI voice agent to answer calls, call forwarding, voicemail, an SMS inbox, call recording, and automated outbound calls and campaigns. Accounts are paid from a prepaid wallet.`, '')
   lines.push('## Features')
   FEATURES.forEach(([t, d]) => lines.push(`- **${t}** — ${d}`))
   lines.push('')
@@ -404,19 +460,14 @@ function llmsFullTxt() {
   HOW.forEach(([t, d], i) => lines.push(`${i + 1}. **${t}.** ${d}`))
   lines.push('')
   lines.push('## Pricing')
-  lines.push(`Creating an account is free. Each number is billed monthly on the plan you choose and paid by card or crypto, or from a CloudIVR wallet you top up (from ${minTopup}). Numbers auto-renew and can be cancelled any time. There are no contracts.`, '')
+  lines.push(`Creating an account is free. Each number is billed monthly on the plan you choose and paid from a CloudIVR wallet you top up (from ${minTopup}). Numbers auto-renew and can be cancelled any time. There are no contracts.`, '')
   if (c && c.plans && c.plans.length) {
     c.plans.forEach((p) => {
       const feats = (p.webFeatures || []).filter((f) => f.included).map((f) => f.label)
-      lines.push(`- **${p.name} — ${usd(p.price)}/month per number.** ${p.minutes} incoming minutes and ${p.sms} SMS included per month.${feats.length ? ' Includes: ' + feats.join(', ') + '.' : ''}`)
+      lines.push(`- **${p.name} — ${usd(p.price)}/month per number.**${feats.length ? ' Includes: ' + feats.join(', ') + '.' : ''}`)
     })
     lines.push('')
-    const usage = []
-    if (r.overagePerMin != null) usage.push(`extra incoming minutes ${perMin(r.overagePerMin)}/min`)
-    if (r.overagePerSms != null) usage.push(`extra SMS ${perMin(r.overagePerSms)} each`)
-    if (r.forwardingPerMin != null) usage.push(`calls forwarded to a phone ${perMin(r.forwardingPerMin)}/min`)
-    if (r.aiAgentPerMin != null) usage.push(`AI voice agent calls ${perMin(r.aiAgentPerMin)}/min`)
-    if (usage.length) lines.push(`Usage beyond your plan is billed from your wallet: ${usage.join(', ')}. Outgoing calls (browser phone, SIP, Quick IVR, campaigns and AI agent) are billed per minute and show the price before you dial.${extra ? ` Extra numbers cost from ${extra}/month each and share the plan's minutes and SMS.` : ''}`, '')
+    lines.push(`Outgoing calls (browser phone, SIP, Quick IVR, campaigns and AI agent) and forwarding are paid from your wallet.${extra ? ` Extra numbers cost from ${extra}/month each and share the plan's features.` : ''}`, '')
   }
   lines.push('## Frequently asked questions')
   faqs().forEach(([q, a]) => lines.push(`### ${q}`, a, ''))
@@ -433,6 +484,8 @@ function sitemapXml() {
   const today = new Date().toISOString().slice(0, 10)
   const urls = [
     { loc: `${CANONICAL}/`, priority: '1.0', changefreq: 'weekly' },
+    { loc: `${CANONICAL}/sip`, priority: '0.9', changefreq: 'weekly' },
+    ...Object.keys(AUDIENCE_META).map((s) => ({ loc: `${CANONICAL}/for/${s}`, priority: '0.8', changefreq: 'monthly' })),
     { loc: `${CANONICAL}/signup`, priority: '0.8', changefreq: 'monthly' },
     { loc: `${CANONICAL}/login`, priority: '0.5', changefreq: 'monthly' },
     { loc: `${CANONICAL}/terms`, priority: '0.3', changefreq: 'yearly' },
@@ -447,5 +500,5 @@ module.exports = {
   CANONICAL, DOMAIN, OG_IMAGE,
   injectIndex, headTags, bodyNoscript,
   robotsTxt, llmsTxt, llmsFullTxt, sitemapXml,
-  faqs, tagline, // exported for tests
+  faqs, sipFaqs, tagline, objectionFaqs, // exported for tests
 }
