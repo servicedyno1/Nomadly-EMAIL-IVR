@@ -763,6 +763,8 @@ async function ready() {
   const has = async (f) => !paused && !!(await C('bsEsims').countDocuments({ ...lineQ(c), ...f }, { limit: 1 }))
   // While the tester line is being bought, replaced or re-checked, tests stay off (they would not use the tester line).
   const send = await has(SERVICE), tester = await has({ role: 'tester' }), testerBusy = !tester && !!(await C('bsEsims').countDocuments({ role: 'tester', status: { $in: TESTER_BUSY } }, { limit: 1 }))
+  // Per-order eSIMs are bought for each order, so campaigns can always be sent; tests and single texts need a test line.
+  if (c.perOrderSims) return { paused, send: !paused, one: tester, test: tester }
   return { paused, send, one: send || tester, test: tester || (send && !testerBusy) }
 }
 // A customer reply must go out on the line that carried the campaign text; if that line is gone the route has changed.
