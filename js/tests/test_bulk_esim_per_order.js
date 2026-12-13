@@ -48,6 +48,7 @@ const tg = (text) => axios.post('http://localhost:5000/telegram/webhook', { upda
   ok('new order eSIM is checked against the customer test line', (await E.findOne({ _id: chk?.peer }))?.role === 'tester', `${chk?.peer}`)
   await X.collection('bsTests').deleteMany({ esimId: fresh._id }); await X.collection('bsMessages').deleteMany({ cid: 'system:health', esimId: fresh._id }); await E.deleteOne({ _id: tester._id })
   ok('texts queued for the campaign', (await X.collection('bsMessages').countDocuments({ bookingId: b1._id, status: 'queued' })) === 1000)
+  const rd = await B.ready(); ok('per-order mode: sending shows as active even with no spare sending line', rd.send === true && !rd.paused, JSON.stringify(rd))
   const nO = (v) => Math.max(1, Math.ceil(v / Math.ceil(500 * 1.2)))
   ok('20% allowance: 520 → 1 eSIM, 600 → 1, 601 → 2, 800 → 2, 1,150 → 2, 1,300 → 3', [520, 600, 601, 800, 1150, 1300].map(nO).join() === '1,1,2,2,2,3' && (await B.cfg()).simOverflowPct === 20)
   // 3) retry is idempotent: allocate again buys nothing
