@@ -5,7 +5,7 @@ const CHAT = 990000113
 let pass = 0, fail = 0
 const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '❌'} ${n}${x ? ` — ${x}` : ''}`) }
 ;(async () => {
-  const cl = await MongoClient.connect(process.env.MONGO_URL), db = cl.db(process.env.DB_NAME); await B.init({ db, log: () => {} })
+  const cl = await MongoClient.connect(process.env.MONGO_URL), db = cl.db(process.env.DB_NAME); await B.init({ db, log: () => {} }); await B.setConfig({ perOrderSims: false }, 'test')
   if (!(await db.collection('bsEsims').countDocuments({ status: 'available' }))) { await B.setConfig({ monitorEsims: 0, testerEsims: 0 }, 'test'); for (let i = 0; i < 5; i++) await B.provisionOne('qa'); await B.healthCheck() }
   await B.creditWatch()
   const cid = B.cidOf(BOT.brand(), CHAT); await B.customer(BOT.brand(), String(CHAT)); const cr = await B.createCampaign(cid, { name: 'Pay', content: 'x', consent: true, contacts: Array.from({ length: 500 }, (_, i) => `+1212555${3000 + i}`) }), cp = cr.campaign

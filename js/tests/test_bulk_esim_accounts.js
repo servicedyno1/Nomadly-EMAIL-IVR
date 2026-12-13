@@ -15,7 +15,7 @@ const DAY = 86400000, d = (n) => new Date(Date.now() + n * DAY).toISOString().sl
   const cl = await MongoClient.connect(process.env.MONGO_URL), db = cl.db(process.env.DB_NAME)
   for (const c of COLS) await db.collection(c).deleteMany({})
   const alerts = []
-  await B.init({ db, log: () => {}, notifyAdmin: (t) => alerts.push(t) })
+  await B.init({ db, log: () => {}, notifyAdmin: (t) => alerts.push(t) }); await B.setConfig({ perOrderSims: false }, 'test')
   await B.setConfig({ minCredit: 10, reserveBooking: true, monitorEsims: 1, rateMargin: 0, quietStart: 8, quietEnd: 21 }, 'test') // LEGACY_DEFAULTS: this suite covers the floor / spare-reserve / monitor paths
   process.env.BULK_ESIM_WORKER = ''
   const E = db.collection('bsEsims')

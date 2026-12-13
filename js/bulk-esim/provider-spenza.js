@@ -12,8 +12,14 @@ const env = (name, n) => process.env[`${name}${n === 1 ? '' : `_${n}`}`]
 // Pool user email on Spenza: a made-up Gmail derived from the account key (Spenza emails are global and unverified; never our domain).
 const poolEmail = (key) => { const h = require('crypto').createHash('sha256').update(`pool:${key}`).digest('hex'); return `textpool.${h.slice(0, 10)}@gmail.com` }
 // Accounts present in the environment, in order. In preview without keys: one (or BULK_ESIM_FAKE_ACCOUNTS) simulated account(s).
+// BULK_ESIM_USE_MAIN=true: BulkSMS runs on the main eSIM sales account (SPENZA_API_KEY/SECRET) as its only account.
+const sharedMain = () => process.env.BULK_ESIM_USE_MAIN === 'true'
 function accounts() {
   const out = []
+  if (sharedMain() && process.env.SPENZA_API_KEY && process.env.SPENZA_API_SECRET) {
+    const key = process.env.SPENZA_API_KEY
+    return [{ id: 'spenza1', n: 1, key, secret: process.env.SPENZA_API_SECRET, imei: process.env.SPENZA_BULK_IMEI || process.env.SPENZA_TEXT_LINE_IMEI || '', email: poolEmail(key), main: true }]
+  }
   for (let n = 1; n <= MAX_ACCOUNTS; n++) { const key = env('SPENZA_BULK_API_KEY', n), secret = env('SPENZA_BULK_API_SECRET', n); if (key && secret) out.push({ id: `spenza${n}`, n, key, secret, imei: env('SPENZA_BULK_IMEI', n) || process.env.SPENZA_BULK_IMEI || '', email: env('SPENZA_BULK_EMAIL', n) || poolEmail(key) }) }
   if (dry()) { const want = Math.max(out.length, Number(process.env.BULK_ESIM_FAKE_ACCOUNTS || 1)); for (let n = out.length + 1; n <= want; n++) out.push({ id: `spenza${n}`, n, key: `preview-key-${n}`, secret: 'preview', imei: '', email: poolEmail(`preview-key-${n}`) }) }
   return out
@@ -78,14 +84,17 @@ async function plan(account) {
 // New line: Spenza needs a device IMEI (the platform's own handset, SPENZA_BULK_IMEI[_n]) and a user email.
 let fakeFails = 0
 const resetFakeFails = () => { fakeFails = 0 }
-async function provision({ key, zipcode, account }) {
+async function provision({ key, zipcode, account, email = null, name = null }) {
   if (dry() && process.env.BULK_ESIM_FAKE_PROVISION_FAIL) { const [kind, n] = process.env.BULK_ESIM_FAKE_PROVISION_FAIL.split(':'); fakeFails++; if (!(Number(n) > 0) || fakeFails <= Number(n)) throw Object.assign(new Error(`Spenza ${kind} error (simulated)`), { kind, status: kind === 'credit' ? 402 : kind === 'temporary' ? 503 : 422 }) }
   if (dry()) return { transactionId: `preview-${key}`, simulated: true, phoneNumber: `+1201555${String(Math.floor(1000 + Math.random() * 8999))}`, iccid: `89${crypto.randomBytes(8).toString('hex').replace(/\D/g, '').padEnd(17, '7').slice(0, 17)}` }
   const a = acct(account), p = await plan(a.id), imei = String(a.imei).replace(/\D/g, '')
   if (!p || imei.length !== 15) { const e = new Error(!p ? `No plan on the BulkSMS Spenza account ${a.id}` : `SPENZA_BULK_IMEI${a.n === 1 ? '' : `_${a.n}`} is not set`); e.kind = 'permanent'; throw e }
-  const r = await call('post', '/api/v1.1/esim', { imei, simId: p.simId, planId: p.planId, activateNow: true, email: a.email, user: { name: 'BulkSMS pool', email: a.email, ...(zipcode ? { zipcode } : {}) }, ...(zipcode ? { zipcode } : {}) }, { 'Idempotency-Key': key }, a.id)
+  const owner = email || a.email
+  const r = await call('post', '/api/v1.1/esim', { imei, simId: p.simId, planId: p.planId, activateNow: true, email: owner, user: { name: name || 'BulkSMS pool', email: owner, ...(zipcode ? { zipcode } : {}) }, ...(zipcode ? { zipcode } : {}) }, { 'Idempotency-Key': key }, a.id)
   return { transactionId: r?.data?.transactionId || r?.transactionId || null }
 }
+// Moves a SIM to another Spenza user (created if new) — a reused line goes to the next order's customer.
+const assign = async (iccid, email, name, account) => (dry() ? { ok: true, simulated: true } : call('post', `/api/v1.1/sims/${encodeURIComponent(iccid)}/assign`, { email, name: name || 'Customer' }, {}, account))
 // Ends the plan at the current period end (Spenza bills the balance for every active line each month).
 const cancelSubscription = async (iccid, account) => (dry() ? { ok: true, simulated: true } : call('post', `/api/v1.1/subscriptions/${encodeURIComponent(iccid)}/cancel`, {}, {}, account))
 const replaceNumber = async (iccid, account) => (dry() ? (String(process.env.BULK_ESIM_FAKE_RENEW_FAIL || '').split(',').includes(iccid) ? Promise.reject(Object.assign(new Error('Number change not supported by the operator (simulated 501)'), { kind: 'permanent' })) : { ok: true, simulated: true }) : call('post', `/api/v1.1/sims/${encodeURIComponent(iccid)}/renew-number`, {}, {}, account))
@@ -119,4 +128,4 @@ function parseInbound(body) {
   return { event: b.eventType || body?.eventType || null, from: norm(b.From || b.from || b.fromNumber), to: norm(b.Owner || first(b.To) || b.to || b.toNumber || b.mdn), text: String(b.Message_Body || b.text || b.message || b.body || '').slice(0, 2000), providerId: b.Message_ID || b.id || null, direction: String(b.Direction || 'inbound').toLowerCase() }
 }
 
-module.exports = { parseStatus, resetFakeFails, name: 'spenza', MAX_ACCOUNTS, dry, configured, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription, credit, plan, provision, replaceNumber, setSms, registerWebhook, verify, parseInbound, norm }
+module.exports = { parseStatus, resetFakeFails, name: 'spenza', MAX_ACCOUNTS, dry, configured, sharedMain, assign, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription, credit, plan, provision, replaceNumber, setSms, registerWebhook, verify, parseInbound, norm }

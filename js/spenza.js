@@ -236,6 +236,16 @@ async function provision(doc) {
     await createAtSpenza(doc)
     return { item: pub(doc) }
   } catch (e) {
+    // Spenza says the balance is short (even above our low-balance mark): wait for the top-up like the low-balance path.
+    if (e.status === 402 || /INSUFFICIENT|CREDIT|BALANCE/i.test(`${e.code || e.errorCode || ''} ${e.message || ''}`)) {
+      await S.col.updateOne({ _id }, { $set: { status: 'awaiting_funds', updatedAt: new Date() } })
+      if (!doc.fundsAlerted) {
+        await S.col.updateOne({ _id }, { $set: { fundsAlerted: true } })
+        say(chatId, '⏳ Payment received — your eSIM is being set up. We’ll message and email you as soon as it’s ready (usually within a few hours).', { kind: 'billing', meta: { esim: _id } })
+        require('./provider-health').alert(`⏳ eSIM ${_id} for ${chatId} ($${price}) is waiting for a Spenza top-up (Spenza: ${e.message}). It completes automatically after the top-up; refunded after 48 h.`)
+      }
+      return { item: pub({ ...doc, status: 'provisioning' }), pending: true }
+    }
     if (await retryLater(doc, e.message, e)) return { item: pub(doc) }
     failAlert(doc, e.message)
     await S.w.credit(chatId, price); await txn(chatId, 'esim-refund', price, { lineId: _id })
@@ -690,6 +700,11 @@ async function onWebhook(raw, headers, body) {
   const first = (v) => (Array.isArray(v) ? v[0] : v)
   const from = norm(b.From || b.from || b.fromNumber || b.source), to = norm(b.Owner || first(b.To) || b.to || b.toNumber || b.mdn), text = String(b.Message_Body || b.text || b.message || b.body || '').slice(0, 2000)
   const mid = b.Message_ID || null
+  // BulkSMS runs on this same Spenza account (one SMS webhook per account): texts to its lines go to the BulkSMS engine.
+  if (process.env.BULK_ESIM_USE_MAIN === 'true' && !(to && await S.col.findOne({ phoneNumber: to }, { projection: { _id: 1 } }))) {
+    const BE = require('./bulk-esim/core')
+    if (BE.configured()) { const r = await BE.onWebhook(raw, headers, body, { verified: true }).catch(e => { S.log(`[eSIM] BulkSMS hand-off: ${e.message}`); return null }); return { status: r?.status || 200 } }
+  }
   if (String(b.Direction || 'inbound').toLowerCase() !== 'inbound') return { status: 200 }
   const d = to && await S.col.findOne({ phoneNumber: to, status: { $in: ['active', 'suspended'] } })
   if (!d || !text) { S.log(`[eSIM] webhook unmatched (${body?.event || '?'})`); return { status: 200 } }
