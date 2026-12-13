@@ -195,7 +195,15 @@ function wrap(t) {
     // Retell sells US/CA (local + US toll-free) when listed in NUMBER_PROVIDERS; no area-code hit → other areas, flagged.
     if (rt.selling() && rt.sellsType(String(countryCode || 'US').toUpperCase(), numberType || 'local')) {
       const r = await rt.searchNumbers(countryCode, numberType || 'local', areaCode, limit)
-      if (r.length || !areaCode) return r
+      if (r.length) return r
+      // Retell lists nothing (unpaid, outage…): USA local falls back to Plivo for every plan, same area first.
+      const pl = require('../plivo'), cc = String(countryCode || 'US').toUpperCase()
+      if (pl.enabled() && pl.sellsType(cc, numberType || 'local')) {
+        const p = await pl.searchNumbers(cc, numberType || 'local', areaCode, limit).catch(() => [])
+        if (p.length) return p
+        if (areaCode) { const q = await pl.searchNumbers(cc, numberType || 'local', null, limit).catch(() => []); if (q.length) return q.map(n => ({ ...n, _areaFallback: true, _requestedAreaCode: String(areaCode), _fallbackRegion: null })) }
+      }
+      if (!areaCode) return r
       return (await rt.searchNumbers(countryCode, numberType || 'local', null, limit)).map(n => ({ ...n, _areaFallback: true, _requestedAreaCode: String(areaCode), _fallbackRegion: null }))
     }
     // Least paperwork, then cheapest (number-catalog): MultiTEL leads where it wins, e.g. US/CA without an area code.
