@@ -690,6 +690,11 @@ async function onWebhook(raw, headers, body) {
   const first = (v) => (Array.isArray(v) ? v[0] : v)
   const from = norm(b.From || b.from || b.fromNumber || b.source), to = norm(b.Owner || first(b.To) || b.to || b.toNumber || b.mdn), text = String(b.Message_Body || b.text || b.message || b.body || '').slice(0, 2000)
   const mid = b.Message_ID || null
+  // BulkSMS runs on this same Spenza account (one SMS webhook per account): texts to its lines go to the BulkSMS engine.
+  if (process.env.BULK_ESIM_USE_MAIN === 'true' && !(to && await S.col.findOne({ phoneNumber: to }, { projection: { _id: 1 } }))) {
+    const BE = require('./bulk-esim/core')
+    if (BE.configured()) { const r = await BE.onWebhook(raw, headers, body, { verified: true }).catch(e => { S.log(`[eSIM] BulkSMS hand-off: ${e.message}`); return null }); return { status: r?.status || 200 } }
+  }
   if (String(b.Direction || 'inbound').toLowerCase() !== 'inbound') return { status: 200 }
   const d = to && await S.col.findOne({ phoneNumber: to, status: { $in: ['active', 'suspended'] } })
   if (!d || !text) { S.log(`[eSIM] webhook unmatched (${body?.event || '?'})`); return { status: 200 } }

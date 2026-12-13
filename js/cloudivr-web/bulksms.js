@@ -38,6 +38,14 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
 
   // Single text / reply: free intro texts, then $1 each with a $20 wallet minimum (charged on send, refunded on failure).
   // api: true → always the paid rate ($1 a text, $20 wallet minimum — same as the bot after its free intro texts).
+  // Per-order eSIMs are registered to the customer's email: the CloudIVR account email counts as confirmed.
+  const NO_EMAIL = 'Add an email address to your account (Settings) first — your campaign’s lines are registered to it.'
+  async function ensureEmail(chatId, cid) {
+    if (!(await B.cfg()).perOrderSims || await B.verifiedEmail(cid)) return true
+    const a = await db.collection('webAccounts').findOne({ _id: Number(chatId) }, { projection: { email: 1 } })
+    if (!a?.email) return false
+    await B.setEmail(cid, a.email); return true
+  }
   async function sendSingle(req, to, text, sessionId, optOut, api = false) {
     const cid = cidOf(req), chatId = req.webChatId, mode = await B.singleTextMode(cid).catch(() => ({ paid: false })), c = await B.cfg()
     const bill = api ? { paid: true, price: B.SINGLE_TEXT_PRICE ?? 1, minBalance: B.SINGLE_TEXT_MIN_BALANCE ?? 20 } : mode
@@ -151,6 +159,7 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
     }))
     r.post('/bulksms/bookings/:id/pay', h(async (req, res) => {
       const cid = cidOf(req), chatId = req.webChatId, k = await B.db().collection('bsBookings').findOne({ _id: req.params.id, cid }); if (!k) return bad(res, 'not_found', 'Booking not found.', 404)
+      if (!(await ensureEmail(chatId, cid))) return bad(res, 'email_required', NO_EMAIL, 400)
       if (!(await debit(chatId, k.price))) return bad(res, 'low_balance', `This campaign costs $${k.price}. Top up your wallet and pay again (the slot is held ${(await B.cfg()).holdMinutes} minutes).`, 402)
       const x = await B.confirmBooking(k._id, { method: 'wallet', amount: k.price })
       if (x.error) { await credit(chatId, k.price); return bad(res, x.error, `${msgOf(x)} You were not charged.`) }
@@ -238,6 +247,7 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
     const bk = await B.createBooking(cid, { campaignId: cr.campaign._id, ...(at ? { date: at.toISOString().slice(0, 10), hour: at.getUTCHours() } : { now: true }) })
     if (bk.error) return { status: 409, body: { error: bk.error, message: msgOf(bk), campaignId: cr.campaign._id } }
     const x = bk.booking
+    if (!(await ensureEmail(chatId, cid))) { await B.cancelBooking(x._id, { cid }).catch(() => {}); return { status: 400, body: { error: 'email_required', message: NO_EMAIL } } }
     if (!(await debit(chatId, x.price))) { await B.cancelBooking(x._id, { cid }).catch(() => {}); return { status: 402, body: { error: 'low_balance', message: `This campaign costs $${x.price}. Top up your CloudIVR wallet and try again.` } } }
     const cf = await B.confirmBooking(x._id, { method: 'wallet', amount: x.price })
     if (cf.error) { await credit(chatId, x.price); return { status: 409, body: { error: cf.error, message: `${msgOf(cf)} You were not charged.` } } }

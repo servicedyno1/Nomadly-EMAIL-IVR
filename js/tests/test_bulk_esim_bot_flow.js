@@ -9,7 +9,7 @@ const tg = async (text) => { await axios.post('http://localhost:5000/telegram/we
 const until = async (get, want) => { for (let i = 0; i < 50; i++) { const a = await get(); if (a === want) return a; await sleep(500) } return get() }
 ;(async () => {
   const cl = await MongoClient.connect(process.env.MONGO_URL), db = cl.db(process.env.DB_NAME)
-  await B.init({ db, log: () => {} })
+  await B.init({ db, log: () => {} }); await B.setConfig({ perOrderSims: false }, 'test')
   if (!(await B.ready()).send || !(await B.ready()).test) { for (let i = 0; i < 4; i++) await B.provisionOne('qa'); for (let i = 0; i < 3; i++) await B.healthCheck() } // other suites leave the shared preview DB with test-only lines
   const st = async () => (await db.collection('state').findOne({ _id: String(CHAT) })) || {}, cid = B.cidOf(BOT.brand(), CHAT)
   const day = new Date(Date.now() + 86400000).toISOString().slice(0, 10), hour = (await B.availability(day)).slots.find(s => s.free >= 600)?.hour

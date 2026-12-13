@@ -67,6 +67,11 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
   const hoLabel = ['ho_now', 'ho_later', 'ho_file'].some(k => allLabels(k).includes(message))
   if (hoLabel && action !== 'bse-handoff' && await B.db().collection('bsHandoff').findOne({ _id: cid }, { projection: { _id: 1 } })) { await go('bse-handoff'); return flow({ chatId, msg, message, info: { ...info, action: 'bse-handoff' }, set, state, send, saveInfo, goto, bot }) }
   if (!action.startsWith('bse-')) return false
+  if (action === 'bse-email' || action === 'bse-email-code') {
+    // A menu button leaves the email step (the paid booking keeps waiting; reminders follow).
+    if (message !== L.back && Object.values(L).includes(message)) { await go('bse-home'); return flow({ chatId, msg, message, info: { ...info, action: 'bse-home' }, set, state, send, saveInfo, goto, bot }) }
+    return emailStep({ chatId, cid, message, action, go, send, say, lang, L })
+  }
   const RD = { ...(await B.ready()), oneLeft: await oneLeftFor(chatId) }, HK = homeKb(L, RD)
   const askContacts = async (pre = '') => { const c = await B.cfg(), lists = (await B.savedLists(cid)).length; return send(chatId, `${pre}${say('contacts_q', { min: c.minVolume, max: c.maxVolume })}\n\n${say('val_tip', { sms: c.pricePlain.toFixed(2), val: valRate().toFixed(3) })}`, kb([...(lists ? [[L.lists]] : []), [L.validate_first], [L.back]])) }
   // Validated numbers (hand-off or a saved list) → Step 1 done, straight to the consent screen.
@@ -455,7 +460,7 @@ async function runValidation(chatId, b, cp, method, amount, lang) {
 async function paid(chatId, info, amount, method) {
   const lang = info?.userLanguage || 'en', r = await confirmPaid(chatId, info?.bseBookingId, method, Number(amount), lang)
   if (r.error) { await wallet(T.db).credit(chatId, Number(amount)); return { ok: false, text: `⚠️ ${errText(lang, r)} ${t(lang, 'to_wallet', amount)}` } }
-  return { ok: true, text: r.validating ? t(lang, 'val_running', r.n) : t(lang, 'paid_ok') }
+  return { ok: true, text: r.validating ? t(lang, 'val_running', r.n) : r.needEmail ? t(lang, 'paid_email') : t(lang, 'paid_ok') }
 }
 
 // Wallet chosen on the shared checkout screen.
@@ -464,7 +469,7 @@ async function paidFromWallet(chatId, info, price) {
   if (!(await w.debit(chatId, price))) return { ok: false, text: t(lang, 'wallet_low', price) }
   const r = await confirmPaid(chatId, info?.bseBookingId, 'wallet', price, lang)
   if (r.error) { await w.credit(chatId, price); return { ok: false, text: `⚠️ ${errText(lang, r)} ${t(lang, 'not_charged')}` } }
-  return { ok: true, text: r.validating ? t(lang, 'val_running', r.n) : t(lang, 'paid_ok') }
+  return { ok: true, text: r.validating ? t(lang, 'val_running', r.n) : r.needEmail ? t(lang, 'paid_email') : t(lang, 'paid_ok') }
 }
 
 // Admin commands (bot admins only): /bulk, /bulkoff, /bulkon, /bulkpause, /bulkresume, /bulkset key value, /bulkprovision, /bulktest, /bulkreplace ESIM-0001 reason,
@@ -545,6 +550,8 @@ function startNotices(bot, db) {
         if (n.type === 'channel_campaign') { await require('./review-post').postCampaign(bot, db, n.campaign).catch(e => console.log(`[CampaignPost] ${e.message}`)); continue }
         const lang = (await db.collection('state').findOne({ _id: String(n.chatId) }, { projection: { userLanguage: 1 } }).catch(() => null))?.userLanguage || 'en'
         const text = n.key ? t(lang, n.key, ...(n.args || [])) : n.text
+        // Paid booking waiting for the email check: the next message the customer types is their email.
+        if (n.type === 'email_needed') { await db.collection('state').updateOne({ _id: String(n.chatId) }, { $set: { action: 'bse-email' } }).catch(() => {}); await bot.sendMessage(n.chatId, text, { parse_mode: 'HTML', ...kb([[btn(lang).back]]) }).catch(() => {}); continue }
         await bot.sendMessage(n.chatId, text, { disable_web_page_preview: true, ...(n.type === 'inbound' && n.canReply !== false ? { reply_markup: { inline_keyboard: [[{ text: t(lang, 'reply_btn'), callback_data: `bse-reply:${n.sessionId}` }]] } } : {}) }).catch(() => {})
       }
     } catch (_) { /* next round */ }
@@ -634,6 +641,43 @@ async function onCallback(q, { set, state, saveInfo, send, lang = 'en' }) {
   await send(chatId, t(lang, 'replying', s.to), kb([[btn(lang).back]])); return true
 }
 const homeBtn = (lang) => btn(lang || 'en').home
+
+// Email check (per-order eSIMs are registered to it): 6-digit code by email, 15 min, 5 tries; then waiting bookings start.
+const crypto = require('crypto')
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i
+const DISPOSABLE = (() => { try { const d = require('../disposable-domains.json'); return new Set([...(Array.isArray(d) ? d : Object.keys(d)), 'lespedia.com', 'jarars.com', 'envoes.com']) } catch (_) { return new Set() } })()
+const codes = () => B.db().collection('bsEmailCodes')
+const codeHash = (cid, code) => crypto.createHash('sha256').update(`${cid}:${code}`).digest('hex')
+async function sendEmailCode(cid, email, lang) {
+  const now = Date.now(), n = await codes().findOne({ _id: cid })
+  if (n?.sentAt && now - new Date(n.sentAt).getTime() < 60000) return 'email_wait'
+  const hourStart = n?.hourStart && now - new Date(n.hourStart).getTime() < 3600e3 ? new Date(n.hourStart) : new Date(now), hourCount = n?.hourStart && hourStart.getTime() === new Date(n.hourStart).getTime() ? (n.hourCount || 0) : 0
+  if (hourCount >= 5) return 'email_wait'
+  const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0'), name = require('../sms-app-brand').brandName()
+  await require('../mailer').send({ from: { name: process.env.MAIL_SENDER_NAME || name, address: process.env.MAIL_SENDER }, to: email, subject: t(lang, 'email_subject', code), html: `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5"><p>${esc(t(lang, 'email_body'))}</p><p style="font-size:28px;font-weight:700;letter-spacing:6px">${code}</p><p style="color:#666;font-size:13px">${esc(t(lang, 'email_foot'))}</p></div>` })
+  await codes().updateOne({ _id: cid }, { $set: { email, hash: codeHash(cid, code), sentAt: new Date(now), expiresAt: new Date(now + 15 * 60000), tries: 0, hourStart, hourCount: hourCount + 1 } }, { upsert: true })
+  return null
+}
+async function emailStep({ chatId, cid, message, action, go, send, say, lang, L }) {
+  const text = String(message || '').trim(), back = kb([[L.back]])
+  if (text === L.back || isHome(text)) { await go('bse-home'); await send(chatId, say('email_later')); return home(send, chatId, lang) }
+  if (EMAIL_RE.test(text)) {
+    const email = text.toLowerCase()
+    if (DISPOSABLE.has(email.split('@')[1])) return send(chatId, say('email_bad'), back)
+    const err = await sendEmailCode(cid, email, lang).catch(e => { console.log(`[BulkESIM] email code to ${email}: ${e.message}`); return 'email_send_fail' })
+    if (err) return send(chatId, say(err), back)
+    await go('bse-email-code'); return send(chatId, say('email_sent', esc(email)), { parse_mode: 'HTML', ...back })
+  }
+  if (action === 'bse-email-code' && /^\d{6}$/.test(text.replace(/\s/g, ''))) {
+    const rec = await codes().findOne({ _id: cid })
+    if (!rec || new Date(rec.expiresAt) < new Date() || rec.tries >= 5) return send(chatId, say('email_code_old'), back)
+    if (rec.hash !== codeHash(cid, text.replace(/\s/g, ''))) { await codes().updateOne({ _id: cid }, { $inc: { tries: 1 } }); return send(chatId, say('email_code_bad'), back) }
+    await codes().deleteOne({ _id: cid }); await B.setEmail(cid, rec.email)
+    const n = await B.resumeEmail(cid); await go('bse-home')
+    await send(chatId, say('email_ok', esc(rec.email), n), { parse_mode: 'HTML' }); return home(send, chatId, lang)
+  }
+  return send(chatId, say(action === 'bse-email' ? 'email_bad' : 'email_code_bad'), back)
+}
 
 // Called after a validation or a leads purchase (USA/Canada): keeps the list and offers "Text them now / Schedule / Just the file".
 async function offerSend({ chatId, numbers, lang = 'en', fromBulk = false, send }) {
