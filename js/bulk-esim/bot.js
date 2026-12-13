@@ -664,7 +664,7 @@ async function emailStep({ chatId, cid, message, action, go, send, say, lang, L 
   if (EMAIL_RE.test(text)) {
     const email = text.toLowerCase()
     if (DISPOSABLE.has(email.split('@')[1])) return send(chatId, say('email_bad'), back)
-    const err = await sendEmailCode(cid, email, lang).catch(e => { console.log(`[BulkESIM] email code to ${email}: ${e.message}`); return 'email_send_fail' })
+    const err = await sendEmailCode(cid, email, lang).catch(e => { console.log(`[BulkESIM] email code to ${email}: ${e.message}`); B.adminAlert(`📧 BulkSMS email code could not be sent to ${esc(email)} (${esc(cid)}): ${esc(e.message)}. The paid booking keeps waiting; refund after 24 h.`); return 'email_send_fail' })
     if (err) return send(chatId, say(err), back)
     await go('bse-email-code'); return send(chatId, say('email_sent', esc(email)), { parse_mode: 'HTML', ...back })
   }

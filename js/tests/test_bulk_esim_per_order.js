@@ -7,9 +7,9 @@ let pass = 0, fail = 0
 const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '❌'} ${n}${x ? ` — ${x}` : ''}`) }
 const tg = (text) => axios.post('http://localhost:5000/telegram/webhook', { update_id: Date.now() + Math.floor(Math.random() * 1000), message: { message_id: Date.now() % 1e6, from: { id: CHAT, is_bot: false, first_name: 'Qa' }, chat: { id: CHAT, type: 'private' }, date: Math.floor(Date.now() / 1000), text } }).then(() => new Promise(r => setTimeout(r, 1800)))
 ;(async () => {
-  const cl = await MongoClient.connect(process.env.MONGO_URL), db = cl.db(process.env.DB_NAME); await B.init({ db, log: () => {} })
+  const cl = await MongoClient.connect(process.env.MONGO_URL), db = cl.db(process.env.DB_NAME); const alerts = []; await B.init({ db, log: () => {}, notifyAdmin: (t) => alerts.push(String(t)) })
   const X = B.db(), E = X.collection('bsEsims')
-  await B.setConfig({ perOrderSims: true, textsPerSim: 500, monitorEsims: 0, testerEsims: 0 }, 'test')
+  await B.setConfig({ perOrderSims: true, textsPerSim: 500, monitorEsims: 0, testerEsims: 0, allocAheadHours: 100, minCredit: 0 }, 'test')
   const cid = B.cidOf(BOT.brand(), CHAT)
   const clean = async () => { for (const c of ['bsBookings', 'bsCampaigns', 'bsMessages', 'bsPayments', 'bsDaily']) await X.collection(c).deleteMany({ cid }); await X.collection('bsNotify').deleteMany({ chatId: String(CHAT) }); await X.collection('bsCustomers').deleteOne({ _id: cid }); await X.collection('bsEmailCodes').deleteOne({ _id: cid }); await E.deleteMany({ 'orderEmail': 'qa.perorder@example.org' }); await E.deleteMany({ _id: /^QAPO-/ }) }
   await clean(); await B.customer(BOT.brand(), String(CHAT))
@@ -67,7 +67,30 @@ const tg = (text) => axios.post('http://localhost:5000/telegram/webhook', { upda
   await E.updateOne({ _id: rested[0]._id }, { $set: { status: 'resting', planCheckedAt: new Date(), expirationDate: new Date(Date.now() + 2 * 86400000), restUntil: new Date(Date.now() - 1000), lastOrder: { sent: 10, failed: 0, stops: 0 } } })
   await B.orderSweep()
   ok('unused rested line with < 3 days of plan left is cancelled before renewal', (await E.findOne({ _id: rested[0]._id })).status === 'released')
-  // 7) never confirmed: reminder at 1 h, refund at 24 h
+  // 7) Spenza balance too low: order waits, admin + customer told once; top-up → eSIMs bought, order goes on
+  await X.collection('bsCustomers').updateOne({ _id: cid }, { $set: { emailVerifiedAt: new Date() } })
+  process.env.BULK_ESIM_FAKE_PROVISION_FAIL = 'credit'; alerts.length = 0
+  const b5 = await book(1000); await B.confirmBooking(b5._id, { method: 'wallet', amount: b5.price })
+  const s5 = await X.collection('bsBookings').findOne({ _id: b5._id })
+  ok('low Spenza balance → order waits (provisioning, waitingFunds)', s5.status === 'provisioning' && s5.waitingFunds?.missing === 2, `${s5.status} ${JSON.stringify(s5.waitingFunds)}`)
+  ok('admin told to top up Spenza for this order', alerts.some(a => /Order waiting for a Spenza top-up/.test(a) && a.includes(b5._id)))
+  ok('customer told it takes a little longer (refund rule)', !!(await X.collection('bsNotify').findOne({ chatId: String(CHAT), key: 'n_order_wait', bookingId: b5._id })))
+  await B.orderSweep(); await B.orderSweep()
+  ok('retries do not repeat the alert or the customer notice', alerts.filter(a => /Order waiting for a Spenza top-up/.test(a)).length === 1 && (await X.collection('bsNotify').countDocuments({ key: 'n_order_wait', bookingId: b5._id })) === 1)
+  delete process.env.BULK_ESIM_FAKE_PROVISION_FAIL; process.env.BULK_ESIM_FAKE_CREDIT = '900'
+  await B.creditWatch(); await new Promise(r => setTimeout(r, 500))
+  const s5b = await X.collection('bsBookings').findOne({ _id: b5._id }), live5 = await E.countDocuments({ orderBooking: b5._id, status: { $nin: ['failed', 'released', 'retired', 'replaced', 'expired'] } })
+  ok('top-up → missing eSIMs bought automatically, wait cleared', live5 === 2 && !s5b.waitingFunds, `live=${live5} ${JSON.stringify(s5b.waitingFunds)}`)
+  ok('admin told the order is going again', alerts.some(a => a.includes(b5._id) && /topped up — all 2 eSIM/.test(a)))
+  await B.cancelBooking(b5._id, { by: 'admin' }); process.env.BULK_ESIM_FAKE_CREDIT = '500'
+  // 8) a booking days ahead: eSIMs are bought only allocAheadHours before the start
+  await B.setConfig({ allocAheadHours: 6 }, 'test')
+  const b6 = await book(500); await B.confirmBooking(b6._id, { method: 'wallet', amount: b6.price })
+  ok('booking 2 days ahead buys nothing yet', !(await E.countDocuments({ orderBooking: b6._id })) && (await X.collection('bsBookings').findOne({ _id: b6._id })).orderSims === 1)
+  await X.collection('bsBookings').updateOne({ _id: b6._id }, { $set: { startAt: new Date(Date.now() + 3600e3) } }); await B.orderSweep()
+  ok('…and buys its eSIM once the start is near', (await E.countDocuments({ orderBooking: b6._id })) === 1)
+  await B.cancelBooking(b6._id, { by: 'admin' }); await B.setConfig({ allocAheadHours: 100 }, 'test')
+  // 9) never confirmed: reminder at 1 h, refund at 24 h
   await X.collection('bsCustomers').updateOne({ _id: cid }, { $unset: { emailVerifiedAt: 1 } })
   const b4 = await book(500); await B.confirmBooking(b4._id, { method: 'wallet', amount: b4.price })
   await X.collection('bsBookings').updateOne({ _id: b4._id }, { $set: { awaitingEmailAt: new Date(Date.now() - 2 * 3600e3) } }); await B.orderSweep()

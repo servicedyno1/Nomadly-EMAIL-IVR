@@ -11,7 +11,7 @@ const state = {}
 const log = (...a) => console.log('[Providers]', ...a)
 // MultiTEL is no longer a number provider on this bot (NUMBER_PROVIDERS): its up/down changes are logged, not alerted.
 // Names admins read in alerts: Spenza has two kinds of accounts, and this one is the eSIM sales one (BulkSMS accounts alert from bulk-esim).
-const NAME = { spenza: 'Spenza eSIM sales account (Texting Numbers + USA eSIMs, not BulkSMS)', multitel: 'MultiTEL', infobip: 'Infobip', bird: 'Bird', '2chat': '2Chat' }
+const NAME = { spenza: process.env.BULK_ESIM_USE_MAIN === 'true' ? 'Spenza main account (USA eSIMs + Texting Numbers + BulkSMS eSIMs)' : 'Spenza eSIM sales account (Texting Numbers + USA eSIMs, not BulkSMS)', multitel: 'MultiTEL', infobip: 'Infobip', bird: 'Bird', '2chat': '2Chat' }
 const nameOf = (p) => NAME[p] || p
 const quiet = (p) => (p === 'multitel' && !require('./multitel').selling()) || (p === '2chat' && !require('./twochat').selling())
 let notify = () => {}

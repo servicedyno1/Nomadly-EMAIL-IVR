@@ -6,6 +6,8 @@
 function createOrders(h) {
   const { C, P, DAY, HOUR } = h
   const needOf = (b, c) => Math.max(1, Math.ceil((b.volume || 0) / c.textsPerSim))
+  const dueForLines = (b, c) => new Date(b.startAt).getTime() - Date.now() <= c.allocAheadHours * HOUR
+  const isFunds = (r) => r.kind === 'credit' || /credit|balance|budget/i.test(r.error || '')
   const LIVE = { $nin: [...h.GONE, 'suspended', 'resting'] }
 
   async function verifiedEmail(cid) {
@@ -53,14 +55,16 @@ function createOrders(h) {
         await C('bsTests').updateMany({ esimId: e._id, kind: 'pre_use' }, { $set: { kind: 'pre_use_prev' } }) // a fresh test text before it sends
         await h.setEsim(e._id, 'testing', { note: `reused for ${b._id}` }); reused++; left--
       }
+      let funds = false
       while (left > 0) {
         const seq = await C('bsEsims').countDocuments({ orderBooking: b._id })
         const r = await h.provisionOne(`order ${b._id}`, 'system', 'service', null, { dedicate: d, key: `${b._id}-n${seq + 1}` })
-        if (!r.ok) { error = r.error || 'purchase failed'; break }
+        if (!r.ok) { error = r.error || 'purchase failed'; funds = isFunds(r); break }
         bought++; left--
       }
       if (reused || bought) h.audit('order_lines', { bookingId: b._id, need, reused, bought, missing: left })
-      return { need, reused, bought, missing: left, error }
+      await outcome(b, c, { need, missing: left, funds, error })
+      return { need, reused, bought, missing: left, error, funds }
     } finally { await h.unlock('provision') }
   }
 
@@ -77,6 +81,27 @@ function createOrders(h) {
       if ([...h.GONE, 'suspended'].includes(e.status)) await C('bsEsims').updateOne({ _id: e._id }, { $set: set })
       else await h.setEsim(e._id, 'resting', set)
     }
+  }
+
+  // Tracks why an order is short of lines: Spenza balance (waits for the top-up, told once) or a real error (stops after allocMaxFails).
+  async function outcome(b, c, { need, missing, funds, error }) {
+    const cur = await C('bsBookings').findOne({ _id: b._id }, { projection: { waitingFunds: 1, allocFails: 1 } }) || {}
+    if (!missing) {
+      if (cur.waitingFunds) { await C('bsBookings').updateOne({ _id: b._id }, { $unset: { waitingFunds: 1 } }); h.alert(`✅ Order ${b._id}: Spenza topped up — all ${need} eSIM(s) bought, sending starts after their test text.`) }
+      if (cur.allocFails) await C('bsBookings').updateOne({ _id: b._id }, { $unset: { allocFails: 1 } })
+      return
+    }
+    if (funds) {
+      if (cur.waitingFunds) return
+      await C('bsBookings').updateOne({ _id: b._id }, { $set: { waitingFunds: { since: new Date(), missing } } })
+      const cost = await h.planCost().catch(() => null)
+      h.alert(`💳 <b>Order waiting for a Spenza top-up</b>\n🆔 ${b._id} · ${b.volume} SMS · ${await h.userTag(b.cid)}\nNeeds ${missing} more eSIM(s)${cost ? ` (≈ $${Math.round(missing * cost * 100) / 100})` : ''} on the main Spenza account (it keeps a $${c.sharedReserve} reserve for eSIM sales). Top up at web.spenza.com — the eSIMs are bought and the order starts automatically. Unsent texts are refunded if it can't start within 48 h.`)
+      await h.notify(b.cid, 'campaign', 'n_order_wait', [b.volume], { bookingId: b._id })
+      return
+    }
+    const n = (cur.allocFails || 0) + 1
+    await C('bsBookings').updateOne({ _id: b._id }, { $set: { allocFails: n, allocError: error } })
+    if (n === c.allocMaxFails) h.alert(`⚠️ Order ${b._id}: could not buy its eSIM(s) ${n} times (${h.esc(error || 'unknown error')}). Retries stop; unsent texts are refunded at the 48 h deadline. Fix the cause, then /bulkset or re-run the sweep.`)
   }
 
   async function cancelLine(e, why) {
@@ -105,7 +130,7 @@ function createOrders(h) {
     for (const b of await C('bsBookings').find({ status: { $in: ['provisioning', 'scheduled', 'processing'] }, orderSims: { $gt: 0 } }).toArray()) {
       const open = await C('bsMessages').countDocuments({ bookingId: b._id, status: 'queued' }, { limit: 1 })
       const have = await C('bsEsims').countDocuments({ orderBooking: b._id, status: LIVE })
-      if ((open || b.status === 'provisioning') && have < b.orderSims) await allocate(b, c)
+      if ((open || b.status === 'provisioning') && have < b.orderSims && dueForLines(b, c) && (b.allocFails || 0) < c.allocMaxFails) await allocate(b, c)
       if (b.status === 'provisioning' && await C('bsEsims').countDocuments({ orderBooking: b._id, status: { $in: h.USABLE } }, { limit: 1 })) await h.setBooking(b._id, 'scheduled')
     }
     // Idle rested lines: bad ones cancelled now, the rest before their plan renews.
@@ -117,7 +142,7 @@ function createOrders(h) {
     }
   }
 
-  return { needOf, verifiedEmail, setEmail, allocate, rest, sweep, reusable, cleanRecord }
+  return { needOf, dueForLines, verifiedEmail, setEmail, allocate, rest, sweep, reusable, cleanRecord }
 }
 
 module.exports = { createOrders }

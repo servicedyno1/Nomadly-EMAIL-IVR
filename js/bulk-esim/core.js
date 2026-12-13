@@ -16,7 +16,7 @@ const DEFAULTS = {
   minVolume: 500, validatedMinVolume: 100, maxVolume: 20000, pricePlain: 0.10, priceLink: 0.10, freeBookings: false, freeVolume: 500, holdMinutes: 15, testSends: 0, scheduleDiscountPct: 10, scheduleMinHours: 24, replyFee: 20, testsPerDay: 4, testsPerWeek: 10, freeTestsPerDay: 0, numberCheck: true, lookupCost: 0.0025, lookupDays: 30,
   minEsims: 2, monitorEsims: 0, testerEsims: 1, testerRenumberDaily: true, maxEsims: 0, autoProvision: true, manualApproval: false, provisionThreshold: 0.8, provisionBudget: 0,
   minCredit: 0, healthEveryMin: 10, testEveryHours: 6, sessionHours: 48, emergencyStop: false,
-  perOrderSims: false, textsPerSim: 500, restDays: 2, reuseMinPlanDays: 3, reuseMaxFailPct: 30, reuseMaxStopPct: 3, emailRefundHours: 24, sharedPerMin: 25,
+  perOrderSims: false, textsPerSim: 500, restDays: 2, reuseMinPlanDays: 3, reuseMaxFailPct: 30, reuseMaxStopPct: 3, emailRefundHours: 24, sharedPerMin: 25, sharedReserve: 50, allocAheadHours: 6, allocMaxFails: 3,
   esimDailyLimit: 400, warmupDays: 0, warmupStart: 50, leadDays: 1, reserveBooking: false, demandDays: 14, providerSmsCost: 0.01, creditWarnDays: 3, renewalWindowDays: 30, autoReplace: true, reorderProviderFails: false, maxReplacesPerDay: 3, cancelDeadAfterDays: 3, checkEveryTexts: 50, warmStaleMin: 60, warmLeadMin: 15, apiFailsToReplace: 3, platformPerMinAuto: true,
 }
 const today = () => new Date().toISOString().slice(0, 10)
@@ -68,6 +68,8 @@ async function cfg() {
   c.accounts = P.accounts().map(a => { const d = docs.find(x => x._id === a.id) || {}; return { id: a.id, n: a.n, perMin: Math.max(1, ((c.platformPerMinAuto && d.perMin) || c.platformPerMin) - (c.rateMargin || 0)), limitPerMin: (c.platformPerMinAuto && d.perMin) || c.platformPerMin, low: !!d.low, orderBlockedBal: d.orderBlockedBal ?? null, credit: d.credit ?? null, forecast: d.forecast || null, suspended: !!d.suspended, status: d.status || 'active' } }).filter(a => a.status !== 'disabled')
   // Shared with the eSIM sales account: BulkSMS keeps under its share of Spenza's per-account SMS limit.
   if (P.sharedMain()) for (const a of c.accounts) { a.perMin = Math.min(a.perMin, c.sharedPerMin); a.limitPerMin = Math.min(a.limitPerMin, c.sharedPerMin) }
+  // …and never spends the balance eSIM/Texting Number sales and their renewals need.
+  if (P.sharedMain()) c.minCredit = Math.max(c.minCredit || 0, c.sharedReserve)
   c.priceLink = c.pricePlain // one price for any content
   S.rateMargin = c.rateMargin || 0 // header pacing stops this many sends before Spenza's own limit
   return c
@@ -198,7 +200,7 @@ async function creditWatch() {
     await pause('provider_credit', `Spenza balance ${lowNotes.join(', ')} is below $${c.minCredit}. Existing lines keep sending — no new lines purchased until topped up. Add credit at web.spenza.com`)
     const st = await state(); if (Date.now() - (st.creditNagAt || 0) > HOUR) { await C('bsConfig').updateOne({ _id: 'state' }, { $set: { creditNagAt: Date.now() } }); if (st.creditNagAt) alert(`⏸ Low balance: Spenza ${lowNotes.join(', ')} (floor $${c.minCredit}). Service lines keep sending. ${f.committed ? `$${f.committed} of texts are waiting. ` : ''}Add credit at web.spenza.com to buy more lines.`) }
   } else { const was = (await state()).reasons?.includes('provider_credit'); await resume('provider_credit'); if (was) toppedUp = true }
-  if (toppedUp && !creditWatch.busy) { creditWatch.busy = true; try { await processLineQueue(); await autoscale() } finally { creditWatch.busy = false } }
+  if (toppedUp && !creditWatch.busy) { creditWatch.busy = true; try { await processLineQueue(); await autoscale(); await orders.sweep(c) } finally { creditWatch.busy = false } }
 }
 // Bookings stop while the balance can't cover what is already promised plus this one (no forecast yet → allowed).
 async function creditShort() { return !!(await state()).reasons?.includes('provider_credit') } // no floor: only a balance that is actually gone stops new bookings
@@ -399,7 +401,7 @@ async function orderOrQueue(reason, by, role = 'service', account = null, replac
   const old = replaces && await C('bsEsims').findOne({ _id: replaces }, { projection: Object.fromEntries(DEDICATION.map(k => [k, 1])) })
   const r = await provisionOne(reason, by, role, account, { dedicate: old?.orderCampaign ? old : null })
   if (r.ok || !(r.kind === 'credit' || ROOM.test(r.error || ''))) return r
-  const q = await C('bsLineQueue').findOneAndUpdate({ status: 'waiting', role, replaces }, { $setOnInsert: { _id: id('lq'), reason, by: by || 'system', role, account, replaces, status: 'waiting', at: new Date(), tries: 0 }, $set: { lastError: r.error } }, { upsert: true, returnDocument: 'after' })
+  const q = await C('bsLineQueue').findOneAndUpdate({ status: 'waiting', role, replaces }, { $setOnInsert: { _id: id('lq'), reason, by: by || 'system', role, account, replaces, dedicate: old?.orderCampaign ? Object.fromEntries(DEDICATION.map(k => [k, old[k] ?? null])) : null, status: 'waiting', at: new Date(), tries: 0 }, $set: { lastError: r.error } }, { upsert: true, returnDocument: 'after' })
   const qid = (q?.value || q)?._id
   if (await once(`lq-alert:${qid}`)) alert(`⏳ Line order QUEUED (${role}${replaces ? ` to replace ${replaces}` : ''}): ${r.error} It is ordered automatically as soon as the Spenza balance allows.`)
   return { ...r, queued: qid }
@@ -407,7 +409,7 @@ async function orderOrQueue(reason, by, role = 'service', account = null, replac
 async function processLineQueue() {
   for (const q of await C('bsLineQueue').find({ status: 'waiting' }).sort({ at: 1 }).toArray()) {
     if (q.replaces) { const old = await C('bsEsims').findOne({ _id: q.replaces }); if (old && USABLE.includes(old.status)) { await C('bsLineQueue').updateOne({ _id: q._id }, { $set: { status: 'dropped', note: 'line came back', doneAt: new Date() } }); continue } }
-    const r = await provisionOne(`queued: ${q.reason}`, q.by || 'system', q.role, q.account)
+    const r = await provisionOne(`queued: ${q.reason}`, q.by || 'system', q.role, q.account, { dedicate: q.dedicate || null })
     if (!r.ok) {
       const room = r.kind === 'credit' || ROOM.test(r.error || '')
       await C('bsLineQueue').updateOne({ _id: q._id }, { $inc: { tries: 1 }, $set: { lastError: r.error, lastTryAt: new Date(), ...(room ? {} : { status: 'dropped', doneAt: new Date() }) } })
@@ -890,9 +892,12 @@ async function launchBooking(bid, { method, amount, ref } = {}) {
   if (c.perOrderSims) {
     const need = orders.needOf(b, c)
     await C('bsBookings').updateOne({ _id: bid }, { $set: { orderSims: need } })
-    const a = await orders.allocate(b, c)
-    if (!(await C('bsEsims').countDocuments({ orderBooking: bid, status: { $in: USABLE } }, { limit: 1 }))) await setBooking(bid, 'provisioning')
-    alert(`📦 Order ${bid} (${b.volume} SMS): ${need} eSIM(s) — ${a.reused || 0} reused, ${a.bought || 0} bought${a.missing ? `, ${a.missing} still missing (${esc(a.error || 'busy')} — retried every 10 min)` : ''}.`)
+    // Lines are bought close to the start (allocAheadHours) so no paid plan days are wasted on a later booking.
+    if (orders.dueForLines(b, c)) {
+      const a = await orders.allocate(b, c)
+      if (!(await C('bsEsims').countDocuments({ orderBooking: bid, status: { $in: USABLE } }, { limit: 1 }))) await setBooking(bid, 'provisioning')
+      alert(`📦 Order ${bid} (${b.volume} SMS): ${need} eSIM(s) — ${a.reused || 0} reused, ${a.bought || 0} bought${a.missing ? `, ${a.missing} still missing (${esc(a.error || 'busy')} — retried every 10 min and right after a Spenza top-up)` : ''}.`)
+    } else alert(`📦 Order ${bid} (${b.volume} SMS): ${need} eSIM(s) will be prepared ${c.allocAheadHours} h before it starts (${fmtEt(b.startAt)}).`)
   } else {
   const r = await provisionFor(`booking ${bid}`, async () => Math.max(await linesShort(b.date, c), c.minEsims - await liveCount()), c.autoProvision && !c.manualApproval && b.type === 'paid')
   if (r.need) {
@@ -901,7 +906,8 @@ async function launchBooking(bid, { method, amount, ref } = {}) {
   }
   }
   if (b.campaignId) { await queueCampaign(b.campaignId, b); await refundTestCharges(b.campaignId, b.type === 'paid') }
-  await notify(b.cid, 'booking', 'n_booking', [b.volume, (b.mode === 'now' ? new Date() : b.startAt).toISOString(), b.mode === 'now'], { bookingId: bid })
+  const prep = c.perOrderSims && (await C('bsBookings').findOne({ _id: bid }, { projection: { status: 1 } }))?.status === 'provisioning'
+  await notify(b.cid, 'booking', prep ? 'n_booking_prep' : 'n_booking', [b.volume, (b.mode === 'now' ? new Date() : b.startAt).toISOString(), b.mode === 'now'], { bookingId: bid })
   const cpName = b.campaignId ? (await C('bsCampaigns').findOne({ _id: b.campaignId }))?.name : null
   const first = Object.keys((await C('bsBookings').findOne({ _id: bid }, { projection: { allocation: 1 } }))?.allocation || {}).sort()[0]
   const sendsAt = b.mode === 'now' || !first ? 'now' : fmtEt(new Date(`${first}:00:00Z`))
@@ -1237,7 +1243,7 @@ async function queueCampaign(campaignId, b) {
   const docs = cp.contacts.map((to, i) => {
     while (left <= 0 && si < slots.length - 1) { si++; left = slots[si][1] }
     left--; const notBefore = slots.length ? new Date(`${slots[si][0]}:00:00Z`) : b.startAt
-    const m = msgDoc({ cid: cp.cid, to, body: bodyOf(cp, i), campaignId, bookingId: b._id, notBefore, prepaid: true, quotaDay: b.quotaDay, expireAt: new Date(b.startAt.getTime() + 2 * DAY) })
+    const m = msgDoc({ cid: cp.cid, to, body: bodyOf(cp, i), campaignId, bookingId: b._id, notBefore, prepaid: true, quotaDay: b.quotaDay, expireAt: new Date(Math.max(b.startAt.getTime(), Date.now()) + 2 * DAY) })
     if ((cp.blockedVersions || []).includes(i % cp.content.length)) Object.assign(m, { status: 'blocked', failureReason: 'link flagged unsafe' })
     return m
   })
@@ -2013,5 +2019,5 @@ const db = () => S.db
 
 // Live (non-simulated) use needs the shared database so all bots use one pool and one Spenza rate limit.
 const configured = () => P.configured() && (P.dry() || !!process.env.BULK_ESIM_MONGO_URL)
-orders = require('./orders').createOrders({ C, P, DAY, HOUR, GONE, USABLE, lock, unlock, setEsim, setBooking, provisionOne, cancelBooking, notify, alert, audit, log: (m) => (S?.log || console.log)(m) })
+orders = require('./orders').createOrders({ C, P, DAY, HOUR, GONE, USABLE, lock, unlock, setEsim, setBooking, provisionOne, cancelBooking, notify, alert, audit, esc, userTag, planCost: () => planCost(), log: (m) => (S?.log || console.log)(m) })
 module.exports = { resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
