@@ -37316,7 +37316,7 @@ Select a category:`), k.of(catBtns))
   // is still handled by its own global handler (match-by-label), so this just
   // renders the keyboard. '🏠 Main Menu' returns home; kOf won't duplicate it.
   if (message === user.more) {
-    const rows = [[user.emailValidation, user.referEarn]]
+    const rows = [[user.emailValidation, user.referEarn], [botFax.T(lang).menu]] // 2026-12-13: Fax Numbers moved here (BulkSMS took its main-menu row)
     if (process.env.HIDE_BECOME_RESELLER !== 'true') rows.push([user.becomeReseller])
     rows.push(process.env.MARKETPLACE_ON === 'true' ? [user.marketplace, user.joinChannel] : [user.joinChannel])
     if (process.env.EMAIL_BLAST_ON === 'true') rows.push([user.emailBlast])
