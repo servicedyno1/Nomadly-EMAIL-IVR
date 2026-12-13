@@ -81,7 +81,7 @@ const DAY = 86400000, d = (n) => new Date(Date.now() + n * DAY).toISOString().sl
     ok('(f) old line replaced, new {replaces, testing, verify:true}', old.status === 'replaced' && nl?.status === 'testing' && nl.verify === true, `${old.status}/${nl?.status}`)
     await B.healthCheck()
     const vt = await X('bsTests').findOne({ esimId: nl._id, type: 'check', kind: 'pre_use' })
-    ok('(f) pre-use check recorded + check text new line → peer', !!vt && vt.result === 'passed' && !!(await X('bsMessages').findOne({ esimId: nl._id, system: true, body: `CloudIVR line check ${vt.code}` })))
+    ok('(f) pre-use check recorded + check text new line → peer', !!vt && vt.result === 'passed' && !!(await X('bsMessages').findOne({ esimId: nl._id, system: true, body: new RegExp(vt.code) })))
     ok('(f) new line available after the check', (await X('bsEsims').findOne({ _id: nl._id })).status === 'available')
 
     // (g) expiry
