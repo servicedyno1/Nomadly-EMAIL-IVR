@@ -16,7 +16,7 @@ const DEFAULTS = {
   minVolume: 500, validatedMinVolume: 100, maxVolume: 20000, pricePlain: 0.10, priceLink: 0.10, freeBookings: false, freeVolume: 500, holdMinutes: 15, testSends: 0, scheduleDiscountPct: 10, scheduleMinHours: 24, replyFee: 20, testsPerDay: 4, testsPerWeek: 10, freeTestsPerDay: 0, numberCheck: true, lookupCost: 0.0025, lookupDays: 30,
   minEsims: 2, monitorEsims: 0, testerEsims: 1, testerRenumberDaily: true, maxEsims: 0, autoProvision: true, manualApproval: false, provisionThreshold: 0.8, provisionBudget: 0,
   minCredit: 0, healthEveryMin: 10, testEveryHours: 6, sessionHours: 48, emergencyStop: false,
-  perOrderSims: false, textsPerSim: 500, restDays: 2, reuseMinPlanDays: 3, reuseMaxFailPct: 30, reuseMaxStopPct: 3, emailRefundHours: 24, sharedPerMin: 25, allocAheadHours: 6, allocMaxFails: 3,
+  perOrderSims: false, textsPerSim: 500, simOverflowPct: 20, restDays: 2, reuseMinPlanDays: 3, reuseMaxFailPct: 30, reuseMaxStopPct: 3, emailRefundHours: 24, sharedPerMin: 25, allocAheadHours: 6, allocMaxFails: 3,
   esimDailyLimit: 400, warmupDays: 0, warmupStart: 50, leadDays: 1, reserveBooking: false, demandDays: 14, providerSmsCost: 0.01, creditWarnDays: 3, renewalWindowDays: 30, autoReplace: true, reorderProviderFails: false, maxReplacesPerDay: 3, cancelDeadAfterDays: 3, checkEveryTexts: 50, warmStaleMin: 60, warmLeadMin: 15, apiFailsToReplace: 3, platformPerMinAuto: true,
 }
 const today = () => new Date().toISOString().slice(0, 10)
@@ -1579,7 +1579,7 @@ async function pickEsim(m, c) {
   if (ded) m._ded = true
   const pool = await C('bsEsims').find({ ...SERVICE, ...(ded ? { orderCampaign: m.campaignId } : c.perOrderSims ? { orderCampaign: null } : {}), status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }).sort({ 'stats.submitted': 1 }).toArray(), d = dayKey(Date.now(), c)
   const used = Object.fromEntries((await C('bsEsimDaily').find({ _id: { $in: pool.map(e => `${e._id}:${d}`) } }).toArray()).map(x => [x._id, x.n]))
-  const fits = (e) => (used[`${e._id}:${d}`] || 0) < Math.max(lineCap(c, lineAge(e.activationDate || e.createdAt, d)), e.orderCampaign ? c.textsPerSim : 0)
+  const fits = (e) => (used[`${e._id}:${d}`] || 0) < Math.max(lineCap(c, lineAge(e.activationDate || e.createdAt, d)), e.orderCampaign ? Math.ceil(c.textsPerSim * (1 + c.simOverflowPct / 100)) : 0)
   // Campaigns fall back to a shared line rather than stall (an ambiguous reply is held for admin review).
   const hit = pool.find(e => ok(e) && fits(e)) || (m.campaignId && taken.size ? pool.find(e => taken.has(e._id) && USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health) && onOpen(e) && roomIn(win.esim[e._id] ||= [], c.esimPerMin) && fits(e)) : null)
   // Admin unlimited text to a number another customer is talking to: share their line; no session, so replies stay with them.
