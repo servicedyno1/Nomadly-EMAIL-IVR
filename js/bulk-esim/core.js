@@ -70,6 +70,7 @@ async function cfg() {
   if (P.sharedMain()) for (const a of c.accounts) { a.perMin = Math.min(a.perMin, c.sharedPerMin); a.limitPerMin = Math.min(a.limitPerMin, c.sharedPerMin) }
   // …and never spends the balance eSIM/Texting Number sales and their renewals need.
   if (P.sharedMain()) c.minCredit = Math.max(c.minCredit || 0, c.sharedReserve)
+  if (c.perOrderSims) c.testerEsims = Math.max(c.testerEsims, 2) // two test lines take turns (dutyTester)
   c.priceLink = c.pricePlain // one price for any content
   S.rateMargin = c.rateMargin || 0 // header pacing stops this many sends before Spenza's own limit
   return c
@@ -310,7 +311,7 @@ async function ensureRoles(c, { monitor = true } = {}) {
     if (r.ok) alert(role === 'tester' ? `🧪 Bought ${r.ok} tester eSIM(s) — customers' test texts go out through it.` : `🩺 Bought ${r.ok} monitor eSIM(s) — it only receives and answers line checks.`)
   }
   // The tester always needs another number to check delivery against: no service line and no monitor → buy one monitor.
-  if ((await roleCount('tester')) && !(await liveCount()) && !(await monitorCount())) {
+  if (!c.perOrderSims && (await roleCount('tester')) && !(await liveCount()) && !(await monitorCount())) {
     const r = await provisionOne('peer for the tester line', 'system', 'monitor', null, { want: 1 }); ok += r.ok ? 1 : 0
     if (r.ok) alert(`🩺 Bought a monitor eSIM (${r.esimId}) so the tester line has another number to check delivery against.`)
   }
@@ -551,9 +552,29 @@ async function stuckLines(c) {
 // A check is a round trip through the webhook: line → monitor "CloudIVR line check CODE", monitor → line "... CODE ok". It proves the
 // line sends AND receives for 2 texts. Without a monitor another pool line is the peer. Preview (dry run) passes checks by itself
 // unless BULK_ESIM_FAKE_CHECKS=manual.
+// Two test lines take turns: today's line sends free tests, single texts and line checks; the other only receives replies
+// to yesterday's single texts until it is renumbered and takes over (dailyTesterRenumber). A sick duty line hands over at once.
+const TESTER_OK = { role: 'tester', status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }
+async function dutyTester() {
+  const d = await C('bsConfig').findOne({ _id: 'testerDuty' }) || {}
+  if (d.next) { const n = await C('bsEsims').findOne({ _id: d.next, ...TESTER_OK }); if (n) { await C('bsConfig').updateOne({ _id: 'testerDuty' }, { $set: { esimId: n._id, since: new Date() }, $unset: { next: 1 } }); return n } }
+  const cur = d.esimId && await C('bsEsims').findOne({ _id: d.esimId, ...TESTER_OK })
+  if (cur) return cur
+  const any = await C('bsEsims').findOne({ ...TESTER_OK, ...(d.next ? { _id: { $ne: d.next } } : {}) }, { sort: { activationDate: -1 } }) || await C('bsEsims').findOne(TESTER_OK)
+  if (any) await C('bsConfig').updateOne({ _id: 'testerDuty' }, { $set: { esimId: any._id, since: new Date() } }, { upsert: true })
+  return any
+}
 const monitorLine = () => C('bsEsims').findOne({ role: 'monitor', status: { $in: [...USABLE, 'testing'] }, health: { $nin: ['suspended', 'technically_failed', 'provider_restricted'] }, msisdn: { $ne: null } })
 async function startCheck(e, kind) {
   if (await C('bsTests').findOne({ esimId: e._id, type: 'check', result: 'pending' })) return 'pending'
+  if ((await cfg()).perOrderSims) {
+    // Per-order eSIMs: the customer test line is the check partner (never another customer's eSIM); the test line itself is
+    // checked against the monitor or a live order line when there is one.
+    const good = { _id: { $ne: e._id }, status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }
+    const duty = await dutyTester()
+    const peer = (duty && duty._id !== e._id ? duty : null) || await C('bsEsims').findOne({ ...good, role: 'tester' }) || await monitorLine() || (e.role === 'tester' && await C('bsEsims').findOne({ ...good, ...SERVICE }))
+    return peer && peer._id !== e._id ? startCheckWith(e, kind, peer) : 'no_peer'
+  }
   const mon = await monitorLine(), peer = mon && mon._id !== e._id ? mon : await C('bsEsims').findOne({ _id: { $ne: e._id }, ...SERVICE, status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } })
   // Last resort: the tester and the monitor check each other while there is no service line.
   const aux = peer ? null : await C('bsEsims').findOne({ _id: { $ne: e._id }, role: { $in: AUX }, status: { $in: [...USABLE, 'testing'] }, health: { $in: [...GOOD_HEALTH, 'unknown'] }, msisdn: { $ne: null } })
@@ -906,8 +927,7 @@ async function launchBooking(bid, { method, amount, ref } = {}) {
   }
   }
   if (b.campaignId) { await queueCampaign(b.campaignId, b); await refundTestCharges(b.campaignId, b.type === 'paid') }
-  const prep = c.perOrderSims && (await C('bsBookings').findOne({ _id: bid }, { projection: { status: 1 } }))?.status === 'provisioning'
-  await notify(b.cid, 'booking', prep ? 'n_booking_prep' : 'n_booking', [b.volume, (b.mode === 'now' ? new Date() : b.startAt).toISOString(), b.mode === 'now'], { bookingId: bid })
+  await notify(b.cid, 'booking', 'n_booking', [b.volume, (b.mode === 'now' ? new Date() : b.startAt).toISOString(), b.mode === 'now'], { bookingId: bid })
   const cpName = b.campaignId ? (await C('bsCampaigns').findOne({ _id: b.campaignId }))?.name : null
   const first = Object.keys((await C('bsBookings').findOne({ _id: bid }, { projection: { allocation: 1 } }))?.allocation || {}).sort()[0]
   const sendsAt = b.mode === 'now' || !first ? 'now' : fmtEt(new Date(`${first}:00:00Z`))
@@ -1459,11 +1479,13 @@ async function lineUsage(eid, days = 14) {
 // and right after a deploy if today's has not run yet.
 async function dailyTesterRenumber() {
   const c = await cfg(); if (c.testerRenumberDaily === false) return null
-  const t = await C('bsEsims').findOne({ role: 'tester', status: { $in: USABLE }, msisdn: { $ne: null }, iccid: { $ne: null } }); if (!t) return null
+  const duty = c.perOrderSims ? await dutyTester() : null
+  const t = await C('bsEsims').findOne({ role: 'tester', status: { $in: USABLE }, msisdn: { $ne: null }, iccid: { $ne: null }, ...(duty ? { _id: { $ne: duty._id } } : {}) }) || (duty && !(await C('bsEsims').countDocuments({ role: 'tester', _id: { $ne: duty._id }, status: { $nin: GONE } })) ? duty : null); if (!t) return null
   if (!(await once(`tester-renumber:${new Date().toISOString().slice(0, 10)}`))) return null
   const usage = await lineUsage(t._id).catch(() => '')
   const r = await replaceEsim(t._id, 'daily fresh test number', 'daily', { keepOnFail: true })
   const n = r.newEsimId && await C('bsEsims').findOne({ _id: r.newEsimId })
+  if (duty && r.newEsimId) await C('bsConfig').updateOne({ _id: 'testerDuty' }, { $set: { next: r.newEsimId } }, { upsert: true }) // takes over once its check passes
   alert(`🔄 Daily test-line renumber: ${t._id} ${t.msisdn} → ${r.ok ? `${n?._id} ${n?.msisdn || '(new number arrives within minutes)'} — joins after its delivery check` : `refused by Spenza (${r.error}) — current number kept`}.\n📊 Old number, last 14 days:\n${usage}`)
   return r
 }
@@ -1545,7 +1567,7 @@ const mark = (m, status, extra = {}) => C('bsMessages').updateOne({ _id: m._id }
 async function pickEsim(m, c) {
   const open = openAccounts(c), onOpen = (e) => e && open.includes(e.account || firstAccount(c))
   if (m.esimId) { const e = await C('bsEsims').findOne({ _id: m.esimId, msisdn: { $ne: null } }); return onOpen(e) ? e : null }
-  if (m.test) { const t = await C('bsEsims').findOne({ role: 'tester', status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }); if (t) return onOpen(t) && roomIn(win.esim[t._id] ||= [], c.esimPerMin) ? t : null }
+  if (m.test) { const t = c.perOrderSims ? await dutyTester() : await C('bsEsims').findOne({ role: 'tester', status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }); if (t) return onOpen(t) && roomIn(win.esim[t._id] ||= [], c.esimPerMin) ? t : null }
   // A customer reply is pinned to its session's line — never moved to another line.
   if (m.sessionId) { const ss = await C('bsSessions').findOne({ _id: m.sessionId }), e = ss && await C('bsEsims').findOne({ _id: ss.esimId, msisdn: { $ne: null } }); return e && USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health) && onOpen(e) && roomIn(win.esim[e._id] ||= [], c.esimPerMin) ? e : null }
   const s = await C('bsSessions').findOne({ cid: m.cid, to: m.to, status: 'active' }, { sort: { lastActivityAt: -1 } })
@@ -1566,8 +1588,8 @@ async function pickEsim(m, c) {
   const shareOk = (e) => e && taken.has(e._id) && USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health) && onOpen(e) && roomIn(win.esim[e._id] ||= [], c.esimPerMin)
   if (!hit && m.unlimited && taken.size) { const sh = pool.find(e => shareOk(e) && fits(e)); if (sh) { m._shared = true; return sh } }
   if (hit || m.campaignId || pool.length) return hit || null
-  // No service line yet: a single text goes out on the tester line.
-  const t = await C('bsEsims').findOne({ role: 'tester', status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } })
+  // No service line yet (always so with per-order eSIMs): a single text goes out on the (duty) tester line.
+  const t = c.perOrderSims ? await dutyTester() : await C('bsEsims').findOne({ role: 'tester', status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } })
   if (!ok(t) && m.unlimited && shareOk(t)) { m._shared = true; return t }
   return ok(t) ? t : null
 }
@@ -2020,4 +2042,4 @@ const db = () => S.db
 // Live (non-simulated) use needs the shared database so all bots use one pool and one Spenza rate limit.
 const configured = () => P.configured() && (P.dry() || !!process.env.BULK_ESIM_MONGO_URL)
 orders = require('./orders').createOrders({ C, P, DAY, HOUR, GONE, USABLE, lock, unlock, setEsim, setBooking, provisionOne, cancelBooking, notify, alert, audit, esc, userTag, planCost: () => planCost(), log: (m) => (S?.log || console.log)(m) })
-module.exports = { resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
+module.exports = { dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
