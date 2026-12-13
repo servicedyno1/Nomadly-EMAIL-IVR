@@ -4197,3 +4197,7 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - Tests: test_bulk_esim_per_order.js 19/19. Legacy suites unchanged in pool mode; pre-existing failures (engine daily default 2,000, autoscale demand targets, bot_nextday full day, ai_support LLM wording) also fail on the previous commit.
 - Go-live: BULK_ESIM_USE_MAIN=true + SPENZA_API_KEY/SECRET in all 4 bot envs → deploy → one live eSIM check → `/bulkset sessionHours 48` (if stored) → `/bulkon`.
 - 2026-12-13 (later): per-order edge cases — Spenza top-up wait/resume for BulkSMS orders (+ shared $50 reserve for eSIM sales), lead-time buying, failure cap, deadline from launch, honest "preparing" notice, email-send failure alert. test_bulk_esim_per_order.js 27/27. accounts suite "current hour pro rata" failure is pre-existing (fails on the previous commit too).
+
+## 2026-12-13 — USA/Canada number search empty (Retell unpaid)
+- Cause: Retell (only US/CA seller, NUMBER_PROVIDERS=retell,infobip,2chat) returned "Payment overdue, service stopped" → 0 numbers for every plan/type on web + bots. Infobip countries (FR/MX/AT/PL…) were fine. Also: 2Chat expired (UK hidden), MultiTEL 401 since Dec 9. Owner paid Retell → US local/212/toll-free/CA return 12 again (verified live).
+- Backup: signalwire/index.js searchNumbers — Retell lists nothing → Plivo USA local for every plan (same area first, then other areas flagged). CA/toll-free no backup. Test: tests/test_retell_plivo_fallback.js 6/6.
