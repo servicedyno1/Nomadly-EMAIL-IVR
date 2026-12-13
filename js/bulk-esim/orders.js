@@ -95,7 +95,7 @@ function createOrders(h) {
       if (cur.waitingFunds) return
       await C('bsBookings').updateOne({ _id: b._id }, { $set: { waitingFunds: { since: new Date(), missing } } })
       const cost = await h.planCost().catch(() => null)
-      h.alert(`💳 <b>Order waiting for a Spenza top-up</b>\n🆔 ${b._id} · ${b.volume} SMS · ${await h.userTag(b.cid)}\nNeeds ${missing} more eSIM(s)${cost ? ` (≈ $${Math.round(missing * cost * 100) / 100})` : ''} on the main Spenza account (it keeps a $${c.sharedReserve} reserve for eSIM sales). Top up at web.spenza.com — the eSIMs are bought and the order starts automatically. Unsent texts are refunded if it can't start within 48 h.`)
+      h.alert(`💳 <b>Order waiting for a Spenza top-up</b>\n🆔 ${b._id} · ${b.volume} SMS · ${await h.userTag(b.cid)}\nNeeds ${missing} more eSIM(s)${cost ? ` (≈ $${Math.round(missing * cost * 100) / 100})` : ''} on the main Spenza account. Top up at web.spenza.com — the eSIMs are bought and the order starts automatically. Unsent texts are refunded if it can't start within 48 h.`)
       await h.notify(b.cid, 'campaign', 'n_order_wait', [b.volume], { bookingId: b._id })
       return
     }

@@ -236,6 +236,16 @@ async function provision(doc) {
     await createAtSpenza(doc)
     return { item: pub(doc) }
   } catch (e) {
+    // Spenza says the balance is short (even above our low-balance mark): wait for the top-up like the low-balance path.
+    if (e.status === 402 || /INSUFFICIENT|CREDIT|BALANCE/i.test(`${e.code || e.errorCode || ''} ${e.message || ''}`)) {
+      await S.col.updateOne({ _id }, { $set: { status: 'awaiting_funds', updatedAt: new Date() } })
+      if (!doc.fundsAlerted) {
+        await S.col.updateOne({ _id }, { $set: { fundsAlerted: true } })
+        say(chatId, '⏳ Payment received — your eSIM is being set up. We’ll message and email you as soon as it’s ready (usually within a few hours).', { kind: 'billing', meta: { esim: _id } })
+        require('./provider-health').alert(`⏳ eSIM ${_id} for ${chatId} ($${price}) is waiting for a Spenza top-up (Spenza: ${e.message}). It completes automatically after the top-up; refunded after 48 h.`)
+      }
+      return { item: pub({ ...doc, status: 'provisioning' }), pending: true }
+    }
     if (await retryLater(doc, e.message, e)) return { item: pub(doc) }
     failAlert(doc, e.message)
     await S.w.credit(chatId, price); await txn(chatId, 'esim-refund', price, { lineId: _id })

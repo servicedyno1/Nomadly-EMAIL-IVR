@@ -16,7 +16,7 @@ const DEFAULTS = {
   minVolume: 500, validatedMinVolume: 100, maxVolume: 20000, pricePlain: 0.10, priceLink: 0.10, freeBookings: false, freeVolume: 500, holdMinutes: 15, testSends: 0, scheduleDiscountPct: 10, scheduleMinHours: 24, replyFee: 20, testsPerDay: 4, testsPerWeek: 10, freeTestsPerDay: 0, numberCheck: true, lookupCost: 0.0025, lookupDays: 30,
   minEsims: 2, monitorEsims: 0, testerEsims: 1, testerRenumberDaily: true, maxEsims: 0, autoProvision: true, manualApproval: false, provisionThreshold: 0.8, provisionBudget: 0,
   minCredit: 0, healthEveryMin: 10, testEveryHours: 6, sessionHours: 48, emergencyStop: false,
-  perOrderSims: false, textsPerSim: 500, restDays: 2, reuseMinPlanDays: 3, reuseMaxFailPct: 30, reuseMaxStopPct: 3, emailRefundHours: 24, sharedPerMin: 25, sharedReserve: 50, allocAheadHours: 6, allocMaxFails: 3,
+  perOrderSims: false, textsPerSim: 500, restDays: 2, reuseMinPlanDays: 3, reuseMaxFailPct: 30, reuseMaxStopPct: 3, emailRefundHours: 24, sharedPerMin: 25, allocAheadHours: 6, allocMaxFails: 3,
   esimDailyLimit: 400, warmupDays: 0, warmupStart: 50, leadDays: 1, reserveBooking: false, demandDays: 14, providerSmsCost: 0.01, creditWarnDays: 3, renewalWindowDays: 30, autoReplace: true, reorderProviderFails: false, maxReplacesPerDay: 3, cancelDeadAfterDays: 3, checkEveryTexts: 50, warmStaleMin: 60, warmLeadMin: 15, apiFailsToReplace: 3, platformPerMinAuto: true,
 }
 const today = () => new Date().toISOString().slice(0, 10)
@@ -68,8 +68,6 @@ async function cfg() {
   c.accounts = P.accounts().map(a => { const d = docs.find(x => x._id === a.id) || {}; return { id: a.id, n: a.n, perMin: Math.max(1, ((c.platformPerMinAuto && d.perMin) || c.platformPerMin) - (c.rateMargin || 0)), limitPerMin: (c.platformPerMinAuto && d.perMin) || c.platformPerMin, low: !!d.low, orderBlockedBal: d.orderBlockedBal ?? null, credit: d.credit ?? null, forecast: d.forecast || null, suspended: !!d.suspended, status: d.status || 'active' } }).filter(a => a.status !== 'disabled')
   // Shared with the eSIM sales account: BulkSMS keeps under its share of Spenza's per-account SMS limit.
   if (P.sharedMain()) for (const a of c.accounts) { a.perMin = Math.min(a.perMin, c.sharedPerMin); a.limitPerMin = Math.min(a.limitPerMin, c.sharedPerMin) }
-  // …and never spends the balance eSIM/Texting Number sales and their renewals need.
-  if (P.sharedMain()) c.minCredit = Math.max(c.minCredit || 0, c.sharedReserve)
   if (c.perOrderSims) c.testerEsims = Math.max(c.testerEsims, 2) // two test lines take turns (dutyTester)
   c.priceLink = c.pricePlain // one price for any content
   S.rateMargin = c.rateMargin || 0 // header pacing stops this many sends before Spenza's own limit
@@ -204,7 +202,7 @@ async function creditWatch() {
   if (toppedUp && !creditWatch.busy) { creditWatch.busy = true; try { await processLineQueue(); await autoscale(); await orders.sweep(c) } finally { creditWatch.busy = false } }
 }
 // Bookings stop while the balance can't cover what is already promised plus this one (no forecast yet → allowed).
-async function creditShort() { return !!(await state()).reasons?.includes('provider_credit') } // no floor: only a balance that is actually gone stops new bookings
+async function creditShort(c) { if (c?.perOrderSims) return false; return !!(await state()).reasons?.includes('provider_credit') } // per-order: a paid order waits for the Spenza top-up instead
 
 // ---------- inventory ----------
 async function nextEsimId() { const r = await C('bsConfig').findOneAndUpdate({ _id: 'esimSeq' }, { $inc: { n: 1 } }, { upsert: true, returnDocument: 'after' }); const n = (r?.value || r).n; return `ESIM-${String(n).padStart(4, '0')}` }

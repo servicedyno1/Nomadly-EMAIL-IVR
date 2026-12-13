@@ -2499,7 +2499,7 @@ const userKeyboard = {
  // so grouping/order changes carry no routing risk.
  ...require('../web-access').webMenuRows('fr'), // 🌐 Hosting/RDP/VPS on Web (NomadlyBot only, WEBSITE_URL set)
  [user.cloudPhone, user.hostingDomainsRedirect],
- ['📠 Numéros de fax'],
+ [user.bulkSmsNew], // 2026-12-13: BulkSMS back (main Spenza account); fax buying hidden from the main menu
  ...(VPS_ENABLED === 'true' ? [[user.domainNames, user.vpsPlans]] : [[user.domainNames]]),
  [user.businessEmail, user.leadsValidation], // 2026-12: Business Email on the front menu; BulkSMS button hidden (paused)
  [user.digitalProducts, user.esimMain], // 2026-11: eSIM on the front menu; Marketplace moved under ➕ More
