@@ -4292,3 +4292,11 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - User chose 50/min. Set LIVE DB override bsConfig.settings.values: sharedPerMin=50, platformPerMin=52, sendLanes=8, rateMargin=2 (account perMin = min(52-2,50)=50). DB override, survives deploys — did NOT change code DEFAULTS (that broke ceiling-math tests; reverted to platformPerMin 30 / sharedPerMin 25 / sendLanes 6).
 - Even at 50 cap, only ~22/min reached. Root cause: lane scheduler thundering herd — release() woke ALL parked lanes on one line free; with lanes>lines they all re-collided, ~1.9 sends actually in flight. Fix (core.js): release() now hands a freed line to ONE waiting lane (freed.shift); busy park wakes cleanly (self-removing resolver) with 2s fallback (was 6s). → steady 50/min, max 8/line (under 10).
 - Tests: accounts 35 (2 exact-per-tick asserts relaxed to drain over 2 ticks for parallel lanes), engine 60, per_order 36, reply 11, dlr 16, fast_detect 12, parallel 7 — all pass. HOT-PATCHED core.js on all 4 -b slots (running), backups *.bak.herd. NEEDS Save to GitHub (scheduler fix is code; the 50/min numbers live in the DB and already persist).
+
+## 2026-12-14 ~21:00 — 48h log/activity audit (read-only)
+- Retell "Payment overdue, service stopped" Dec 11 17:37 → Dec 13 14:13 UTC (13,836 failed calls; users got "No numbers available"). Live check now OK (toll-free returns numbers).
+- SignalWire realtime auth 401 on all 4 bots since Dec 9 (258 auth errors + 129 timeouts) — creds invalid/expired.
+- Twilio account inactive (status 4) + Telnyx "user marked as blocked" (balance monitor 401 each restart); 2 active customer numbers still on Twilio. Linkly API key invalid; CR-Whitelist API 401.
+- 2 human-requested support escalations open since Dec 14 ~01:05 UTC. Broadcasts retry ~440 dead recipients twice each run.
+- Abuse watch: domain viewdocwordshareaccess.com (chat 840923854, Dec 14).
+- Scripts: scripts/prod_activity_48h.js, scripts/prod_user_activity.js.
