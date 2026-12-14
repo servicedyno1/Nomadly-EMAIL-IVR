@@ -776,13 +776,15 @@ async function tollFreeViaRetell(results, cc, type, areaCode) {
   const found = await rt.searchNumbers('US', 'toll_free', areaCode || null, 5).catch(() => [])
   return (found.length ? found : results).map(r => ({ ...r, _callerIdForward: false }))
 }
+const CID_NOTE = 'ℹ️ <b>Forwarded calls:</b> numbers marked 📲 (local) show the caller’s own number on your phone. Numbers marked 🚫, including all toll-free, show your business number instead.\n\n'
 function numLine(r, i, cc, type) {
   const c = r?._capabilities || {}
   const caps = [c.voice && 'calls', c.sms && 'texts'].filter(Boolean).join(' + ')
   const place = r?.region_information?.[0]?.region_name || ''
   if (r?._onRequest) return `${i + 1}. ${place}${caps ? ` · ${caps}` : ''} · ⏳ ready after the carrier assigns it`
   const instant = !phoneConfig.botNeedsAddress(String(cc || 'US'), type || 'local')
-  return `${i + 1}. <code>${r.phone_number}${r?._assigned ? '…' : ''}</code>${place ? ` · ${place}` : ''}${caps ? ` · ${caps}` : ''}${instant ? ' · ⚡ instant' : ''}${r?._callerIdForward === true ? '\n    📲 Shows the caller’s number on forwarded calls' : r?._callerIdForward === false ? '\n    🚫 Caller’s number not shown on forwarded calls' : ''}`
+  const note = i === 0 && typeof r?._callerIdForward === 'boolean' ? CID_NOTE : ''
+  return `${note}${i + 1}. <code>${r.phone_number}${r?._assigned ? '…' : ''}</code>${place ? ` · ${place}` : ''}${caps ? ` · ${caps}` : ''}${instant ? ' · ⚡ instant' : ''}${r?._callerIdForward === true ? '\n    📲 Shows the caller’s number on forwarded calls' : r?._callerIdForward === false ? '\n    🚫 Caller’s number not shown on forwarded calls' : ''}`
 }
 
 const webAccess = require('./web-access.js')

@@ -522,11 +522,19 @@ function routes(router, deps) {
     const found = pl.selling() && pl.sellsType(country, type) ? toResults(await unheld(await pl.searchNumbers(country, type, areaCode, 4).catch(() => [])), country, type) : []
     return [...found, ...results.filter(r => !found.some(f => f.phoneNumber === r.phoneNumber))].map(r => ({ ...r, callerIdForward: r.provider === 'plivo' }))
   }
+  // US toll-free comes from Retell (same as the bot); it can't show the caller's number on forwarded calls.
+  const usTollFree = async (found, country, type, areaCode) => {
+    const rt = require('../retell')
+    if (country !== 'US' || type !== 'toll_free' || !rt.selling()) return found
+    const tf = await unheld(await rt.searchNumbers('US', 'toll_free', areaCode || null, 5).catch(() => []))
+    return tf.length ? tf : found
+  }
+  const tagTollFree = (results, country, type) => country === 'US' && type === 'toll_free' ? results.map(r => ({ ...r, callerIdForward: false })) : results
   // Bot Replace number: same search as the web, saved as the account's last search so pickFromSearch / replaceNumber work.
   async function searchForReplace(chatId, old, areaCode = null) {
     const ac = ['US', 'CA'].includes(old.country) && old.type === 'local' && /^\d{3}$/.test(String(areaCode || '')) ? String(areaCode) : null
-    const found = await unheld((await hot.get(searchArgs(old.country, old.type, ac, false))).list.filter(stillOffered))
-    const results = (await forBusiness(toResults(found, old.country, old.type), old.plan, old.country, old.type, ac)).filter(r => r.phoneNumber !== old.phoneNumber)
+    const found = await usTollFree(await unheld((await hot.get(searchArgs(old.country, old.type, ac, false))).list.filter(stillOffered)), old.country, old.type, ac)
+    const results = tagTollFree(await forBusiness(toResults(found, old.country, old.type), old.plan, old.country, old.type, ac), old.country, old.type).filter(r => r.phoneNumber !== old.phoneNumber)
     await searchCache.updateOne({ _id: chatId }, { $set: { country: old.country, type: old.type, areaCode: ac, results, at: new Date() } }, { upsert: true })
     return results
   }
@@ -547,10 +555,10 @@ function routes(router, deps) {
     if (verification.error) return bad(res, 424, 'lookup_failed', verification.error)
     if (verification.required && !verification.supported) return bad(res, 400, 'unsupported', `${c.name} ${TYPE_NAMES[type] || type} numbers can't be ordered online right now. Pick another country or type.`)
     // "Assigned after order" countries: a fresh per-buyer placeholder each search (never cached / shared).
-    const found = own === 'ibreq' ? require('../infobip/requests').searchNumbers(country, type) : await unheld((await hot.get(searchArgs(country, type, areaCode, req.query.texting === '1'))).list.filter(stillOffered))
+    const found = own === 'ibreq' ? require('../infobip/requests').searchNumbers(country, type) : await usTollFree(await unheld((await hot.get(searchArgs(country, type, areaCode, req.query.texting === '1'))).list.filter(stillOffered)), country, type, areaCode)
     if (own === 'multitel' && !found.length && require('../multitel').isBlocked()) return bad(res, 503, 'provider_unavailable', 'Numbers in this country are temporarily unavailable. Please try again later.')
     if (own && !found.length) return res.json({ numbers: [], fallback: null, unavailable: true, message: `No ${c.name} ${TYPE_NAMES[type] || type} numbers can be picked online right now. Try another type, or message support and we'll order one for you.` })
-    const results = await forBusiness(toResults(found, country, type), String(req.query.plan || ''), country, type, areaCode)
+    const results = tagTollFree(await forBusiness(toResults(found, country, type), String(req.query.plan || ''), country, type, areaCode), country, type)
     const fb = found.find(n => n._areaFallback)
     await searchCache.updateOne({ _id: req.webChatId }, { $set: { country, type, areaCode, results, at: new Date() } }, { upsert: true })
     // Paperwork is never shown while choosing — it is asked for after payment, on the number's page.
