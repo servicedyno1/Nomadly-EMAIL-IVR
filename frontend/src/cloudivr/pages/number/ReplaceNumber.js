@@ -24,7 +24,8 @@ function Replaced({ num }) {
 function Results({ list, pick, setPick }) {
   if (!list) return null;
   if (!list.length) return <p className="text-sm text-[var(--c-muted)]" data-testid="replace-no-results">No numbers found. Try another area code.</p>;
-  return (
+  return (<>
+    {list.some(n => n.callerIdForward !== undefined) && <p className="text-xs text-[var(--c-muted)] mb-2" data-testid="replace-caller-id-note">Forwarded calls: numbers marked “Shows the caller’s number” (local) display the caller’s own number on your phone. All others, including every toll-free number, show your business number instead.</p>}
     <div className="grid sm:grid-cols-2 gap-2" role="radiogroup" aria-label="New number" data-testid="replace-results">
       {list.map(n => (
         <button key={n.phoneNumber} type="button" role="radio" aria-checked={pick === n.phoneNumber} onClick={() => setPick(n.phoneNumber)} className={`text-left rounded-xl border px-3 py-2 transition-colors ${pick === n.phoneNumber ? 'border-[var(--c-accent)] bg-[var(--c-accent-soft)]' : 'border-[var(--c-border)] hover:border-[var(--c-border-hover)]'}`} data-testid={`replace-pick-${n.phoneNumber}`}>
@@ -34,7 +35,7 @@ function Results({ list, pick, setPick }) {
         </button>
       ))}
     </div>
-  );
+  </>);
 }
 
 export function ReplaceNumber({ num, refreshSummary }) {

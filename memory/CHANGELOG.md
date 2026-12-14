@@ -4250,3 +4250,9 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - telnyxPaidCheckout: new Retell branch (ctx.provider==='retell' || retell.isRtSearched) → retell.buyNumber (same {phone_numbers[0], _provider:'retell'} shape as Plivo); failure → admin alert + refund (null).
 - Verified: node --check; stubbed unit test 5/5 (US TF→Retell, local untouched, non-US untouched, empty→fallback, Retell off→unchanged). Prod: NUMBER_PROVIDERS=retell,infobip,2chat + RETELL_API_KEY set → active on deploy.
 - NOT tested: a real paid Retell toll-free purchase end-to-end (live API/charges). Do one test buy after deploy.
+
+## 2026-12-14 — Caller-ID note on number lists (bot + CloudIVR web) + web toll-free via Retell
+- Bot (_index.js numLine): CID_NOTE header shown above the first result whenever results carry _callerIdForward (Business US / any US toll-free). Covers all 8 list screens (new number + sub-number). Wording: 📲 (local) show caller's number; 🚫 incl. all toll-free show business number.
+- Web (cloudivr-web/numbers.js): usTollFree() sources US toll-free from Retell (fallback to existing list if none), tagTollFree() marks callerIdForward:false; applied in /numbers/search and searchForReplace. Purchase already routes via shared paidCheckout ctx.provider='retell'.
+- Web UI: CallsBuy.js note card (data-testid buy-caller-id-note); ReplaceNumber.js note (replace-caller-id-note). ESLint clean, yarn build OK.
+- Verified: stub tests bot 5/5 + web 7/7, bot note render check. NOT tested: live paid Retell toll-free purchase.
