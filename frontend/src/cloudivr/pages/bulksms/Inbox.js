@@ -39,12 +39,13 @@ function Thread({ id, onBack }) {
           <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm ${m.direction === 'in' ? 'bg-[#1f1f1f]' : 'bg-[#818cf8]/20'}`}>{m.body}<div className="text-[10px] text-[var(--c-muted)] mt-1">{new Date(m.at).toLocaleString()}{m.direction === 'out' && m.status ? ` · ${m.status}` : ''}</div></div>
         </div>))}
       </div>
-      {data?.canReply ? (
+      {data?.canReply ? (<>
+        {data.replyPrice ? <p className="text-xs text-[var(--c-muted)]" data-testid="bulksms-thread-price">Each reply costs ${data.replyPrice} from your wallet.</p> : null}
         <div className="flex gap-2">
           <input className="civr-input flex-1" placeholder="Write a reply" value={text} onChange={e => setText(e.target.value)} onKeyDown={e => e.key === 'Enter' && text.trim() && send()} data-testid="bulksms-thread-input" />
           <button type="button" className="civr-btn civr-btn-primary" disabled={busy || !text.trim()} onClick={send} data-testid="bulksms-thread-send">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}</button>
         </div>
-      ) : <p className="text-sm text-[var(--c-muted)]" data-testid="bulksms-thread-closed">{data?.why || 'Replies are closed for this conversation.'}</p>}
+      </>) : <p className="text-sm text-[var(--c-muted)]" data-testid="bulksms-thread-closed">{data?.why || 'Replies are closed for this conversation.'}</p>}
     </div>
   );
 }

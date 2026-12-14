@@ -34,7 +34,8 @@ function routes(r, { h, legalProfile }) {
   r.get('/esim', h(async (req, res) => res.json({ plans: await ES.plansForCustomers().catch(() => []), items: await ES.list(req.webChatId), textPrice: ES.TEXT_PRICE, replacePrice: ES.REPLACE_PRICE })))
   r.get('/mobile-numbers', h(async (req, res) => res.json({ ...(await ES.mobileOffer()), items: await ES.list(req.webChatId, 'mobile') })))
   r.post('/mobile-numbers', h(async (req, res) => {
-    const x = await ES.buyMobile(req.webChatId, req.body || {})
+    // Only the customer's choices go through — the price is always the server's (never a client-sent `charge`).
+    const x = await ES.buyMobile(req.webChatId, { zipcode: req.body?.zipcode, autoRenew: req.body?.autoRenew })
     if (!x?.error) await legalProfile?.recordResale({ chatId: req.webChatId, phoneNumber: x?.item?.phoneNumber || null, provider: 'spenza-mobile', country: 'US', lineId: x?.item?.id })
     out(res, x)
   }))

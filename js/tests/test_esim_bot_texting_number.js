@@ -1,0 +1,55 @@
+require('dotenv').config({ path: '/app/backend/.env' })
+// Bot: USA Texting Number — order (ZIP → email → wallet checkout) → number created → send a text → ↩️ Reply on an incoming text.
+// Needs the preview nodejs app on :5000 with WEB_CLOUDIVR_DRY_RUN=true (Spenza simulated).
+const axios = require('axios'), { MongoClient } = require('mongodb')
+const CHAT = 990000888
+let pass = 0, fail = 0
+const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '❌'} ${n}${x ? ` — ${x}` : ''}`) }
+const upd = (extra) => axios.post('http://localhost:5000/telegram/webhook', { update_id: Date.now() + Math.floor(Math.random() * 1e4), ...extra }).catch(e => console.log('webhook err', e.message))
+const tg = (text) => upd({ message: { message_id: Date.now() % 1e6, from: { id: CHAT, is_bot: false, first_name: 'Qa' }, chat: { id: CHAT, type: 'private' }, date: Math.floor(Date.now() / 1000), text } })
+const cb = (data) => upd({ callback_query: { id: String(Date.now()), from: { id: CHAT, is_bot: false, first_name: 'Qa' }, message: { message_id: 1, chat: { id: CHAT, type: 'private' }, date: Math.floor(Date.now() / 1000) }, data } })
+const wait = (ms) => new Promise(r => setTimeout(r, ms))
+;(async () => {
+  const cl = await MongoClient.connect(process.env.MONGO_URL), db = cl.db(process.env.DB_NAME)
+  const st = db.collection('state'), lines = db.collection('esimLines'), wal = db.collection('walletOf')
+  const S = async () => (await st.findOne({ _id: String(CHAT) })) || (await st.findOne({ _id: CHAT })) || {}
+  await lines.deleteMany({ chatId: String(CHAT) })
+  const esimBot = require('../esim-bot'), tx = esimBot.tx('en')
+  const cur = await S(); const sid = cur._id ?? String(CHAT)
+  await st.updateOne({ _id: sid }, { $set: { action: 'esim-bot-home', userLanguage: 'en', esimOrder: null } }, { upsert: true })
+  const w = require('../cloudivr-web/wallet').walletOps(db); await w.credit(String(CHAT), 200).catch(() => {})
+  const bal0 = await w.balance(String(CHAT))
+  await tg(tx.buy(50)); await wait(1500)
+  ok('Texting Number button → asks ZIP', (await S()).action === 'esim-bot-tzip', (await S()).action)
+  await tg('123'); await wait(800)
+  ok('bad ZIP is refused (stays on ZIP)', (await S()).action === 'esim-bot-tzip')
+  await tg('10001'); await wait(800)
+  ok('ZIP → asks email', (await S()).action === 'esim-bot-temail', JSON.stringify((await S()).esimOrder))
+  await tg('qa-texting@example.org'); await wait(1500)
+  const s3 = await S()
+  ok('email → checkout with a mobile order at $50', s3.dpProductKey === esimBot.PRODUCT_KEY && s3.esimOrder?.kind === 'mobile' && s3.esimOrder?.zipcode === '10001' && Number(s3.dpPrice) === 50, `${s3.action} ${JSON.stringify(s3.esimOrder)} ${s3.dpPrice}`)
+  // Wallet checkout: same path as the USA eSIM (fulfill → ES.buyMobile).
+  const r = await (async () => { const ES = require('../spenza'); ES.init({ db, log: () => {} }); return esimBot.fulfill(db, String(CHAT), s3.esimOrder, 'en') })()
+  ok('wallet payment creates the Texting Number', r.ok === true && !!r.lineId, r.text)
+  const line = await lines.findOne({ chatId: String(CHAT), kind: 'mobile' })
+  ok('line is a mobile Texting Number with the bot email kept', line?.kind === 'mobile' && line?.qrEmail === 'qa-texting@example.org' && line?.zipcode === '10001', JSON.stringify({ k: line?.kind, e: line?.qrEmail, s: line?.status }))
+  ok('wallet charged $50', Math.round((bal0 - await w.balance(String(CHAT))) * 100) / 100 === 50, `${bal0} → ${await w.balance(String(CHAT))}`)
+  ok('order summary names the Texting Number', /USA Texting Number/.test(esimBot.summaryFor(s3.esimOrder, 50, 'en')) && /USA T-Mobile eSIM/.test(esimBot.summaryFor({}, 50, 'en')))
+  // Make the line usable and send a text from the bot.
+  await lines.updateOne({ _id: line._id }, { $set: { status: 'active', phoneNumber: '+12125550199', simulated: true } })
+  await st.updateOne({ _id: sid }, { $set: { action: 'esim-bot-home' } })
+  await tg(tx.mine); await wait(1200)
+  ok('My Texting Numbers → opens the only number', (await S()).action === 'esim-bot-tline' && (await S()).esimTextLine === line._id, (await S()).action)
+  await tg(tx.send); await wait(800); ok('Send text → asks the number', (await S()).action === 'esim-bot-tto')
+  await tg('+1 202 555 0143'); await wait(800); ok('number → asks the message', (await S()).action === 'esim-bot-tbody' && (await S()).esimTextTo === '+12025550143')
+  await tg('hello from the bot'); await wait(1500)
+  const out = await db.collection('phoneLogs').findOne({ esim: line._id, direction: 'outbound', to: '+12025550143' })
+  ok('text is sent from the Texting Number', !!out && out.body === 'hello from the bot', JSON.stringify(out && { s: out.status }))
+  // Incoming text → ↩️ Reply button → answer.
+  await cb(`tn-reply:${line._id}:+13105550111`); await wait(1200)
+  ok('Reply button → asks for the answer to that sender', (await S()).action === 'esim-bot-tbody' && (await S()).esimTextTo === '+13105550111')
+  await tg('thanks, got it'); await wait(1500)
+  ok('reply goes out to the sender', !!(await db.collection('phoneLogs').findOne({ esim: line._id, direction: 'outbound', to: '+13105550111', body: 'thanks, got it' })))
+  await lines.deleteMany({ chatId: String(CHAT) }); await db.collection('phoneLogs').deleteMany({ esim: line._id })
+  console.log(`\n${pass} passed, ${fail} failed`); await cl.close(); process.exit(fail ? 1 : 0)
+})().catch(e => { console.error(e); process.exit(1) })

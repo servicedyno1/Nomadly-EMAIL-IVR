@@ -6847,6 +6847,16 @@ bot?.on('callback_query', async (query) => {
       await bot.processUpdate({ update_id: Date.now(), message: { message_id: query.message.message_id, from: query.from, chat: query.message.chat, date: Math.floor(Date.now() / 1000), text: phoneConfig.getBtn(_lang).resetPassword } })
       return
     }
+    if (data.startsWith('tn-reply:')) { // ↩️ Reply on a text received by a USA Texting Number → type the answer
+      bot.answerCallbackQuery(query.id).catch(() => {})
+      const [, lineId, from] = data.split(':')
+      const _lang = (await get(state, chatId))?.userLanguage || 'en'
+      await set(state, chatId, 'esimTextLine', lineId)
+      await set(state, chatId, 'esimTextTo', from)
+      await set(state, chatId, 'action', 'esim-bot-tbody')
+      await bot.sendMessage(chatId, esimBot.tx(_lang).askBody(from), { parse_mode: 'HTML', reply_markup: { keyboard: [['↩️ Back']], resize_keyboard: true } }).catch(() => {})
+      return
+    }
     if (data.startsWith('bse-reply:') || data.startsWith('bse-rv:')) { bot.answerCallbackQuery(query.id).catch(() => {}); await bulkEsimBot.onCallback(query, { set, state, saveInfo: (k, v) => set(state, chatId, k, v), send: (id, t, o) => bot.sendMessage(id, t, o), lang: (await get(state, chatId))?.userLanguage || 'en' }); return }
     try { setChatLang(chatId, (await get(state, chatId))?.userLanguage || 'en') } catch { /* non-fatal */ }
 
@@ -11493,7 +11503,7 @@ bot?.on('message', msg => {
         return goto.submenu6()
       }
       await set(state, chatId, 'action', a.digitalProductPay)
-      if (info?.dpProductKey === esimBot.PRODUCT_KEY && info?.esimOrder) return checkoutScreen('digital-product-pay', () => esimBot.s(lang).summary(info.esimOrder, info.dpPrice), { noBank: true })
+      if (info?.dpProductKey === esimBot.PRODUCT_KEY && info?.esimOrder) return checkoutScreen('digital-product-pay', () => esimBot.summaryFor(info.esimOrder, info.dpPrice, lang), { noBank: true })
       if (info?.dpProductKey === bulkEsimBot.PRODUCT_KEY && info?.bseSummary) return checkoutScreen('digital-product-pay', info.bseSummary)
       if (esimIntl.KEYS.includes(info?.dpProductKey)) return checkoutScreen('digital-product-pay', () => esimIntl.s(lang).summary(info.dpProductKey, info.dpPrice), { extraRows: [['💬 Ask Question']] })
       return checkoutScreen('digital-product-pay', () => t.dpPaymentPrompt(info?.dpProductName, info?.dpPrice), { extraRows: [['💬 Ask Question']] })
@@ -11517,10 +11527,26 @@ bot?.on('message', msg => {
     'esim-bot-home': async () => {
       const es = esimBot.s(lang)
       await set(state, chatId, 'action', 'esim-bot-home')
-      const [mine, p] = await Promise.all([esimBot.lines(chatId).catch(() => []), esimBot.plan()])
+      const [mine, p, tOffer, tMine] = await Promise.all([esimBot.lines(chatId).catch(() => []), esimBot.plan(), esimBot.textOffer(), esimBot.textLines(chatId).catch(() => [])])
       const price = p?.price || esimBot.PRICE
       const waiting = mine.some(l => l.status === 'awaiting_imei')
-      return send(chatId, (waiting ? es.waitingNote + '\n\n' : '') + es.home(price, esimBot.includes(p, lang)), k.of([...(waiting ? [[es.sendImeiPaid]] : []), [es.buy(price)], ...(mine.length ? [[es.mine]] : []), ['↩️ Back', '🏠 Main Menu']]))
+      const tx = esimBot.tx(lang)
+      return send(chatId, (waiting ? es.waitingNote + '\n\n' : '') + es.home(price, esimBot.includes(p, lang)), k.of([...(waiting ? [[es.sendImeiPaid]] : []), [es.buy(price)], ...(tOffer.available ? [[tx.buy(tOffer.price)]] : []), ...(mine.length ? [[es.mine]] : []), ...(tMine.length ? [[tx.mine]] : []), ['↩️ Back', '🏠 Main Menu']]))
+    },
+    // ━━━ USA Texting Number: list → one number's menu (send / recent / auto-renew) ━━━
+    'esim-bot-tlist': async () => {
+      const tx = esimBot.tx(lang), mine = await esimBot.textLines(chatId).catch(() => [])
+      if (!mine.length) { await send(chatId, tx.none); return goto['esim-bot-home']() }
+      if (mine.length === 1) { await saveInfo('esimTextLine', mine[0].id); return goto['esim-bot-tline']() }
+      await set(state, chatId, 'action', 'esim-bot-tlist')
+      return send(chatId, tx.pick, k.of([...mine.map(l => [esimBot.textLabel(l)]), ['↩️ Back']]))
+    },
+    'esim-bot-tline': async () => {
+      const tx = esimBot.tx(lang), id = (await get(state, chatId))?.esimTextLine
+      const l = (await esimBot.textLines(chatId).catch(() => [])).find(x => x.id === id)
+      if (!l) return goto['esim-bot-tlist']()
+      await set(state, chatId, 'action', 'esim-bot-tline')
+      return send(chatId, tx.line(l), k.of([[tx.send, tx.recent], [l.autoRenew !== false ? tx.renewOff : tx.renewOn], ['↩️ Back', '🏠 Main Menu']]))
     },
     // Paid eSIM still waiting for its IMEI: go straight to the IMEI prompt (or pick the line if there are several).
     'esim-bot-imei-start': async () => {
@@ -20970,6 +20996,15 @@ ${message.replace(/\n/g, '<br>')}
       if (isMainMenuPress(message)) return goto.displayMainMenuButtons()
       if (message === es.mine) return goto['esim-bot-list']()
       if (message === es.sendImeiPaid) return goto['esim-bot-imei-start']()
+      const txh = esimBot.tx(lang)
+      if (message === txh.mine) return goto['esim-bot-tlist']()
+      if (message.startsWith?.('💬 ') && message === txh.buy((await esimBot.textOffer()).price)) {
+        const off = await esimBot.textOffer()
+        if (!off.available) return send(chatId, txh.unavailable)
+        await saveInfo('esimOrder', { kind: 'mobile', autoRenew: true })
+        await set(state, chatId, 'action', 'esim-bot-tzip')
+        return send(chatId, `${txh.intro(off.price)}\n\n${txh.askZip}`, k.of([['↩️ Back']]))
+      }
       const intlKey = esimIntl.keyFromLabel(message)
       if (intlKey) return goto['esim-intl-pick'](intlKey)
       const p = await esimBot.plan()
@@ -20982,6 +21017,78 @@ ${message.replace(/\n/g, '<br>')}
       await saveInfo('dpPrice', p.price)
       await saveInfo('lastStep', a.digitalProductPay)
       return goto['digital-product-pay']()
+    }
+    // ━━━ USA Texting Number order: ZIP → email → checkout (wallet + every bot payment method) ━━━
+    if (action === 'esim-bot-tzip') {
+      const txh = esimBot.tx(lang)
+      if (isBackPress(message) || isMainMenuPress(message)) return goto['esim-bot-home']()
+      const zipcode = esimBot.parseZip(message)
+      if (!zipcode) return send(chatId, txh.badZip)
+      await saveInfo('esimOrder', { ...(info?.esimOrder || {}), kind: 'mobile', zipcode })
+      await set(state, chatId, 'action', 'esim-bot-temail')
+      return send(chatId, txh.askEmail, k.of([['↩️ Back']]))
+    }
+    if (action === 'esim-bot-temail') {
+      const txh = esimBot.tx(lang)
+      if (isBackPress(message)) { await set(state, chatId, 'action', 'esim-bot-tzip'); return send(chatId, txh.askZip, k.of([['↩️ Back']])) }
+      if (isMainMenuPress(message)) return goto.displayMainMenuButtons()
+      const email = esimBot.parseEmail(message)
+      if (!email) return send(chatId, txh.badEmail)
+      const off = await esimBot.textOffer()
+      if (!off.available) return send(chatId, txh.unavailable)
+      await saveInfo('esimOrder', { ...(info?.esimOrder || {}), kind: 'mobile', email, autoRenew: true })
+      await saveInfo('dpProductName', 'USA Texting Number')
+      await saveInfo('dpProductKey', esimBot.PRODUCT_KEY)
+      await saveInfo('dpPrice', off.price)
+      await saveInfo('lastStep', a.digitalProductPay)
+      return goto['digital-product-pay']()
+    }
+    if (action === 'esim-bot-tlist') {
+      if (isBackPress(message)) return goto['esim-bot-home']()
+      if (isMainMenuPress(message)) return goto.displayMainMenuButtons()
+      const l = (await esimBot.textLines(chatId).catch(() => [])).find(x => message === esimBot.textLabel(x))
+      if (!l) return send(chatId, t.selectValidOption)
+      await saveInfo('esimTextLine', l.id)
+      return goto['esim-bot-tline']()
+    }
+    if (action === 'esim-bot-tline') {
+      const txh = esimBot.tx(lang)
+      if (isBackPress(message)) return (await esimBot.textLines(chatId).catch(() => [])).length > 1 ? goto['esim-bot-tlist']() : goto['esim-bot-home']()
+      if (isMainMenuPress(message)) return goto.displayMainMenuButtons()
+      const l = (await esimBot.textLines(chatId).catch(() => [])).find(x => x.id === info?.esimTextLine)
+      if (!l) return goto['esim-bot-tlist']()
+      if (message === txh.send) {
+        if (l.status !== 'active' || !l.phoneNumber) return send(chatId, txh.notReady)
+        await set(state, chatId, 'action', 'esim-bot-tto')
+        return send(chatId, txh.askTo, k.of([['↩️ Back']]))
+      }
+      if (message === txh.recent) {
+        const ms = (await esimBot.ES.messages(chatId, l.id).catch(() => [])).slice(0, 10).reverse()
+        return send(chatId, ms.length ? ms.map(m => `${m.direction === 'inbound' ? `⬅️ ${m.from}` : `➡️ ${m.to}`}: ${String(m.body || '').slice(0, 300)}`).join('\n') : txh.noTexts)
+      }
+      if (message === txh.renewOn || message === txh.renewOff) {
+        const on = message === txh.renewOn, r = await esimBot.ES.setAutoRenew(chatId, l.id, on).catch(e => ({ error: e.message }))
+        await send(chatId, r?.error ? `⚠️ ${r.error}` : txh.renewSet(on))
+        return goto['esim-bot-tline']()
+      }
+      return send(chatId, t.selectValidOption)
+    }
+    if (action === 'esim-bot-tto') {
+      const txh = esimBot.tx(lang)
+      if (isBackPress(message) || isMainMenuPress(message)) return goto['esim-bot-tline']()
+      const to = esimBot.parseTo(message)
+      if (!to) return send(chatId, txh.badTo)
+      await saveInfo('esimTextTo', to)
+      await set(state, chatId, 'action', 'esim-bot-tbody')
+      return send(chatId, txh.askBody(to), k.of([['↩️ Back']]))
+    }
+    if (action === 'esim-bot-tbody') {
+      const txh = esimBot.tx(lang)
+      if (isBackPress(message) || isMainMenuPress(message)) return goto['esim-bot-tline']()
+      const r = await esimBot.ES.sendSms(chatId, info?.esimTextLine, info?.esimTextTo, message).catch(e => ({ error: e.message }))
+      if (r?.error) return send(chatId, `⚠️ ${r.error}`)
+      await send(chatId, txh.sent(info?.esimTextTo))
+      return goto['esim-bot-tline']()
     }
     // After payment: the IMEI for a paid line that is waiting for it.
     if (action === 'esim-bot-imei') {

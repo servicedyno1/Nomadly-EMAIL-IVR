@@ -155,6 +155,85 @@ const T = {
 }
 const s = (lang) => T[lang] || T.en
 
+// ━━━ USA Texting Number (Spenza mobile line, same product as the web "Texting Number") ━━━
+const TX = {
+  en: {
+    buy: (p) => `💬 USA Texting Number — $${p}/month`, mine: '💬 My Texting Numbers',
+    intro: (p) => `💬 <b>USA Texting Number — $${p}/month</b>\n\n• A real USA mobile number on a carrier network\n• Send and receive texts right here in this chat — no phone or SIM needed\n• Unlimited texts, no per-text charge\n• Works for verification codes\n\nNumber assigned after payment, usually within minutes.`,
+    askZip: '📍 Send a <b>5-digit USA ZIP code</b> — we’ll ask for a number near it (not guaranteed).',
+    badZip: '❌ Send a 5-digit USA ZIP code, e.g. 10001.',
+    askEmail: '📧 Send your <b>email address</b>. It registers the number in your name and gets renewal reminders.',
+    badEmail: '❌ That doesn’t look like an email address. Try again.',
+    summary: (o, p) => `💰 <b>Order: USA Texting Number</b>\n\n💵 Price: <b>$${p}/month</b> (auto-renews; turn off anytime)\n📍 ZIP: ${o.zipcode}\n📧 Email: ${o.email}\n\nTexts are unlimited. The number is assigned after payment.`,
+    placed: (bal) => `✅ <b>Paid.</b> Your USA Texting Number is being set up — usually a few minutes.\n\nWe’ll message you here as soon as it’s ready.\n👛 Wallet balance: $${bal}`,
+    none: 'You don’t have a Texting Number yet.', pick: 'Pick a number:', unavailable: '⚠️ Texting Numbers are temporarily unavailable. Please try again later.',
+    line: (l) => `💬 <b>${l.phoneNumber || 'Number being assigned'}</b>\nStatus: ${l.status === 'active' ? '🟢 Active' : l.status === 'suspended' ? '⏸ Paused (renewal unpaid)' : '⏳ Setting up'}${l.expiresAt ? `\nPaid until: ${String(l.expiresAt).slice(0, 10)}` : ''}\nAuto-renew: ${l.autoRenew !== false ? 'on' : 'off'}`,
+    send: '✍️ Send text', recent: '📥 Recent texts', renewOn: '🔁 Turn auto-renew on', renewOff: '⏹ Turn auto-renew off',
+    askTo: '📞 Send the USA or Canada number to text (e.g. +1 212 555 0100).', badTo: '❌ Send a USA/Canada number: +1 and 10 digits.',
+    askBody: (to) => `✍️ Type your text to <b>${to}</b>:`, sent: (to) => `✅ Text sent to ${to}.`,
+    notReady: '⏳ This number is still being set up — we’ll message you when it’s ready.', noTexts: 'No texts yet.',
+    renewSet: (on) => `✅ Auto-renew is now ${on ? 'on' : 'off'}.`,
+  },
+  fr: {
+    buy: (p) => `💬 Numéro SMS USA — ${p} $/mois`, mine: '💬 Mes numéros SMS',
+    intro: (p) => `💬 <b>Numéro SMS USA — ${p} $/mois</b>\n\n• Un vrai numéro mobile américain sur un réseau opérateur\n• Envoyez et recevez des SMS ici même, dans ce chat — sans téléphone ni SIM\n• SMS illimités, sans frais par message\n• Fonctionne pour les codes de vérification\n\nNuméro attribué après paiement, en général en quelques minutes.`,
+    askZip: '📍 Envoyez un <b>code postal américain à 5 chiffres</b> — nous demanderons un numéro proche (non garanti).',
+    badZip: '❌ Envoyez un code postal américain à 5 chiffres, ex. 10001.',
+    askEmail: '📧 Envoyez votre <b>adresse e-mail</b>. Elle enregistre le numéro à votre nom et reçoit les rappels de renouvellement.',
+    badEmail: '❌ Ce n’est pas une adresse e-mail valide. Réessayez.',
+    summary: (o, p) => `💰 <b>Commande : Numéro SMS USA</b>\n\n💵 Prix : <b>${p} $/mois</b> (renouvellement auto, désactivable)\n📍 Code postal : ${o.zipcode}\n📧 E-mail : ${o.email}\n\nSMS illimités. Le numéro est attribué après paiement.`,
+    placed: (bal) => `✅ <b>Payé.</b> Votre numéro SMS USA est en cours de création — en général quelques minutes.\n\nNous vous écrirons ici dès qu’il sera prêt.\n👛 Solde : ${bal} $`,
+    none: 'Vous n’avez pas encore de numéro SMS.', pick: 'Choisissez un numéro :', unavailable: '⚠️ Les numéros SMS sont temporairement indisponibles. Réessayez plus tard.',
+    line: (l) => `💬 <b>${l.phoneNumber || 'Numéro en cours d’attribution'}</b>\nStatut : ${l.status === 'active' ? '🟢 Actif' : l.status === 'suspended' ? '⏸ En pause (renouvellement impayé)' : '⏳ En création'}${l.expiresAt ? `\nPayé jusqu’au : ${String(l.expiresAt).slice(0, 10)}` : ''}\nRenouvellement auto : ${l.autoRenew !== false ? 'activé' : 'désactivé'}`,
+    send: '✍️ Envoyer un SMS', recent: '📥 SMS récents', renewOn: '🔁 Activer le renouvellement', renewOff: '⏹ Désactiver le renouvellement',
+    askTo: '📞 Envoyez le numéro USA ou Canada à contacter (ex. +1 212 555 0100).', badTo: '❌ Envoyez un numéro USA/Canada : +1 et 10 chiffres.',
+    askBody: (to) => `✍️ Tapez votre SMS pour <b>${to}</b> :`, sent: (to) => `✅ SMS envoyé à ${to}.`,
+    notReady: '⏳ Ce numéro est encore en création — nous vous écrirons dès qu’il sera prêt.', noTexts: 'Aucun SMS pour l’instant.',
+    renewSet: (on) => `✅ Renouvellement auto ${on ? 'activé' : 'désactivé'}.`,
+  },
+  hi: {
+    buy: (p) => `💬 USA टेक्स्टिंग नंबर — $${p}/माह`, mine: '💬 मेरे टेक्स्टिंग नंबर',
+    intro: (p) => `💬 <b>USA टेक्स्टिंग नंबर — $${p}/माह</b>\n\n• कैरियर नेटवर्क पर असली USA मोबाइल नंबर\n• इसी चैट में SMS भेजें और पाएं — फ़ोन या SIM की ज़रूरत नहीं\n• अनलिमिटेड SMS, प्रति SMS कोई शुल्क नहीं\n• वेरिफ़िकेशन कोड के लिए भी काम करता है\n\nभुगतान के बाद नंबर मिलता है, आमतौर पर कुछ मिनटों में।`,
+    askZip: '📍 <b>5 अंकों का USA ZIP कोड</b> भेजें — हम उसके पास का नंबर मांगेंगे (गारंटी नहीं)।',
+    badZip: '❌ 5 अंकों का USA ZIP कोड भेजें, जैसे 10001।',
+    askEmail: '📧 अपना <b>ईमेल पता</b> भेजें। इससे नंबर आपके नाम पर रजिस्टर होता है और रिन्यूअल रिमाइंडर मिलते हैं।',
+    badEmail: '❌ यह सही ईमेल पता नहीं लगता। फिर कोशिश करें।',
+    summary: (o, p) => `💰 <b>ऑर्डर: USA टेक्स्टिंग नंबर</b>\n\n💵 कीमत: <b>$${p}/माह</b> (ऑटो-रिन्यू; कभी भी बंद करें)\n📍 ZIP: ${o.zipcode}\n📧 ईमेल: ${o.email}\n\nSMS अनलिमिटेड। भुगतान के बाद नंबर मिलता है।`,
+    placed: (bal) => `✅ <b>भुगतान हो गया।</b> आपका USA टेक्स्टिंग नंबर तैयार हो रहा है — आमतौर पर कुछ मिनट।\n\nतैयार होते ही हम यहीं बताएंगे।\n👛 वॉलेट बैलेंस: $${bal}`,
+    none: 'आपके पास अभी कोई टेक्स्टिंग नंबर नहीं है।', pick: 'एक नंबर चुनें:', unavailable: '⚠️ टेक्स्टिंग नंबर अभी उपलब्ध नहीं हैं। बाद में फिर कोशिश करें।',
+    line: (l) => `💬 <b>${l.phoneNumber || 'नंबर दिया जा रहा है'}</b>\nस्थिति: ${l.status === 'active' ? '🟢 सक्रिय' : l.status === 'suspended' ? '⏸ रुका (रिन्यूअल बाकी)' : '⏳ तैयार हो रहा है'}${l.expiresAt ? `\nभुगतान तक: ${String(l.expiresAt).slice(0, 10)}` : ''}\nऑटो-रिन्यू: ${l.autoRenew !== false ? 'चालू' : 'बंद'}`,
+    send: '✍️ SMS भेजें', recent: '📥 हाल के SMS', renewOn: '🔁 ऑटो-रिन्यू चालू करें', renewOff: '⏹ ऑटो-रिन्यू बंद करें',
+    askTo: '📞 जिस USA या कनाडा नंबर पर SMS भेजना है वह भेजें (जैसे +1 212 555 0100)।', badTo: '❌ USA/कनाडा नंबर भेजें: +1 और 10 अंक।',
+    askBody: (to) => `✍️ <b>${to}</b> के लिए अपना SMS लिखें:`, sent: (to) => `✅ ${to} पर SMS भेजा गया।`,
+    notReady: '⏳ यह नंबर अभी तैयार हो रहा है — तैयार होते ही हम बताएंगे।', noTexts: 'अभी कोई SMS नहीं।',
+    renewSet: (on) => `✅ ऑटो-रिन्यू अब ${on ? 'चालू' : 'बंद'} है।`,
+  },
+  zh: {
+    buy: (p) => `💬 美国短信号码 — $${p}/月`, mine: '💬 我的短信号码',
+    intro: (p) => `💬 <b>美国短信号码 — $${p}/月</b>\n\n• 运营商网络上的真实美国手机号码\n• 直接在此聊天中收发短信 — 无需手机或 SIM\n• 短信无限量，不按条收费\n• 可接收验证码\n\n付款后分配号码，通常几分钟内完成。`,
+    askZip: '📍 发送一个 <b>5 位美国邮编</b> — 我们会尽量申请附近的号码（不保证）。',
+    badZip: '❌ 请发送 5 位美国邮编，例如 10001。',
+    askEmail: '📧 发送您的<b>邮箱地址</b>。用于以您的名义登记号码并接收续费提醒。',
+    badEmail: '❌ 这不像是有效的邮箱地址，请重试。',
+    summary: (o, p) => `💰 <b>订单：美国短信号码</b>\n\n💵 价格：<b>$${p}/月</b>（自动续费，可随时关闭）\n📍 邮编：${o.zipcode}\n📧 邮箱：${o.email}\n\n短信无限量。付款后分配号码。`,
+    placed: (bal) => `✅ <b>已付款。</b>您的美国短信号码正在开通 — 通常几分钟。\n\n准备好后我们会在这里通知您。\n👛 钱包余额：$${bal}`,
+    none: '您还没有短信号码。', pick: '选择一个号码：', unavailable: '⚠️ 短信号码暂时不可用，请稍后再试。',
+    line: (l) => `💬 <b>${l.phoneNumber || '号码分配中'}</b>\n状态：${l.status === 'active' ? '🟢 有效' : l.status === 'suspended' ? '⏸ 已暂停（续费未付）' : '⏳ 开通中'}${l.expiresAt ? `\n有效期至：${String(l.expiresAt).slice(0, 10)}` : ''}\n自动续费：${l.autoRenew !== false ? '开' : '关'}`,
+    send: '✍️ 发送短信', recent: '📥 最近短信', renewOn: '🔁 开启自动续费', renewOff: '⏹ 关闭自动续费',
+    askTo: '📞 发送要发短信的美国或加拿大号码（例如 +1 212 555 0100）。', badTo: '❌ 请发送美国/加拿大号码：+1 加 10 位数字。',
+    askBody: (to) => `✍️ 输入发给 <b>${to}</b> 的短信：`, sent: (to) => `✅ 短信已发送至 ${to}。`,
+    notReady: '⏳ 该号码仍在开通中 — 准备好后我们会通知您。', noTexts: '暂无短信。',
+    renewSet: (on) => `✅ 自动续费已${on ? '开启' : '关闭'}。`,
+  },
+}
+const tx = (lang) => TX[lang] || TX.en
+const textLines = async (chatId) => (await ES.list(chatId, 'mobile')).filter(l => l.status !== 'failed')
+const textLabel = (l) => `💬 ${l.phoneNumber || '⏳'} · ${l.id.slice(-6)}`
+const textOffer = () => ES.mobileOffer().catch(() => ({ available: false }))
+const parseTo = (m) => { const d = String(m || '').replace(/[^\d]/g, ''); const n = d.length === 10 ? '+1' + d : d.length === 11 && d[0] === '1' ? '+' + d : null; return n && /^\+1[2-9]\d{2}[2-9]\d{6}$/.test(n) ? n : null }
+// Checkout summary for whichever USA product is in the order.
+const summaryFor = (order, price, lang) => (order?.kind === 'mobile' ? tx(lang).summary(order, price) : s(lang).summary(order, price))
+
 // Notices the eSIM engine (spenza.js) sends to bot buyers later on, in the buyer's language.
 const INSTALL = {
   en: 'On the phone that will use it: Settings → Mobile / Cellular → Add eSIM → Use QR code, then scan the QR code. Keep the phone on Wi-Fi while it installs. Each QR code can be installed once.',
@@ -230,8 +309,13 @@ const lineLabel = (l, lang) => `📱 ${l.phoneNumber || (l.status === 'awaiting_
 const lineFromLabel = (lines, m) => lines.find(l => String(m || '').endsWith(`· ${l.id.slice(-6)}`)) || null
 const lines = async (chatId) => (await ES.list(chatId)).filter(l => l.status !== 'failed')
 
-// Wallet-paid order. ES.buy debits the wallet and refunds it if Spenza refuses.
+// Wallet-paid order. ES.buy / ES.buyMobile debit the wallet and refund it if Spenza refuses.
 async function fulfill(db, chatId, order, lang) {
+  if (order?.kind === 'mobile') {
+    const r = await ES.buyMobile(chatId, { zipcode: order.zipcode, email: order.email, autoRenew: order.autoRenew !== false })
+    if (r.error) return { ok: false, text: s(lang).failed(r.error) }
+    return { ok: true, text: tx(lang).placed(round2(await walletOps(db).balance(chatId)).toFixed(2)), lineId: r.item?.id || null }
+  }
   const r = await ES.buy(chatId, { ...order, source: 'telegram', lang })
   if (r.error) return { ok: false, text: s(lang).failed(r.error) }
   if (r.awaitingImei) return { ok: true, awaitingImei: true, text: s(lang).paidAskImei(r.item.price), lineId: r.item.id }
@@ -268,4 +352,4 @@ async function submitEmail(db, chatId, lineId, imei, email, lang) {
   return submitImei(db, chatId, lineId, imei, lang)
 }
 
-module.exports = { submitEmail, includes, notice, PRODUCT_KEY, PRODUCT_NAME, PRICE, s, parseImei, parseZip, parseEmail, plan, lines, lineLabel, lineFromLabel, fulfill, fulfillPaid, submitImei, afterCryptoPay, backKb, ES }
+module.exports = { tx, textLines, textLabel, textOffer, parseTo, summaryFor, submitEmail, includes, notice, PRODUCT_KEY, PRODUCT_NAME, PRICE, s, parseImei, parseZip, parseEmail, plan, lines, lineLabel, lineFromLabel, fulfill, fulfillPaid, submitImei, afterCryptoPay, backKb, ES }

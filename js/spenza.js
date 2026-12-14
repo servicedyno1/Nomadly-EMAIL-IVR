@@ -32,8 +32,10 @@ async function call(method, path, data, extra = {}) {
 // Telegram-bot buyers (non-web chat ids) get every notice in their bot chat; web accounts in the CloudIVR inbox.
 const isBot = (id) => !!S?.bot && !require('./cloudivr-web/notify').isWebChatId(id)
 // Bot buyers' later notices in their own language (esim-bot.notice); web lines keep the English text.
-const bt = (d, key, ...a) => (isBot(d.chatId) ? (S.notice || require('./esim-bot').notice)(d.lang, key, ...a) : null)
-const say = (id, text, extra) => isBot(id) ? S.bot.sendMessage(id, text, { disable_web_page_preview: true }).catch(e => S.log(`[eSIM] bot notice ${id}: ${e.message}`)) : S.tell(id, text, extra)
+const bt = (d, key, ...a) => (isBot(d.chatId) && d.kind !== 'mobile' ? (S.notice || require('./esim-bot').notice)(d.lang, key, ...a) : null)
+// Bot users: a text arriving on their Texting Number carries a one-tap Reply button (handled as `tn-reply:<line>:<from>` in _index.js).
+const replyKb = (extra) => extra?.kind === 'sms' && extra.meta?.esim && extra.meta?.from ? { reply_markup: { inline_keyboard: [[{ text: '↩️ Reply', callback_data: `tn-reply:${extra.meta.esim}:${extra.meta.from}` }]] } } : {}
+const say = (id, text, extra) => isBot(id) ? S.bot.sendMessage(id, text, { disable_web_page_preview: true, ...replyKb(extra) }).catch(e => S.log(`[eSIM] bot notice ${id}: ${e.message}`)) : S.tell(id, text, extra)
 const unwrap = (r) => (Array.isArray(r?.data) ? r.data : r?.data?.items || r?.data || [])
 const FRIENDLY = 'The eSIM service didn’t respond. Try again in a minute.'
 const errOf = (e) => { S?.log(`[eSIM] provider: ${e.message}`); return { error: FRIENDLY } }
@@ -340,8 +342,10 @@ async function profileZip(chatId) {
   const a = (await S.db?.collection('webAccounts').findOne({ _id: Number(chatId) }, { projection: { 'legalProfile.address': 1 } }).catch(() => null))?.legalProfile?.address
   return a?.countryCode === 'US' ? String(a.postalCode || '').slice(0, 5) : ''
 }
-async function buyMobile(chatId, { zipcode, autoRenew, charge = MOBILE_PRICE }) {
-  if (!(await spenzaUser(chatId)).email) return { error: 'Add an email address to your account (Settings) before ordering a Texting Number.', code: 'email_required' }
+async function buyMobile(chatId, { zipcode, autoRenew, charge = MOBILE_PRICE, email }) {
+  // Web buyers use their account email; bot buyers give one with the order (kept on the line like a QR eSIM's).
+  const botEmail = !require('./cloudivr-web/notify').isWebChatId(chatId) ? realEmail(email) : null
+  if (!(await spenzaUser(chatId, botEmail)).email) return { error: 'Add an email address to your account (Settings) before ordering a Texting Number.', code: 'email_required' }
   const zip = String(zipcode || '').trim() || await profileZip(chatId)
   if (!/^\d{5}$/.test(zip)) return { error: 'Enter a 5-digit USA ZIP code so we can ask for a number near it.' }
   const im = await mobileImei()
@@ -349,7 +353,7 @@ async function buyMobile(chatId, { zipcode, autoRenew, charge = MOBILE_PRICE }) 
   if (!plan || im.length !== 15) return { error: 'Texting Numbers are temporarily unavailable. Try again later.' }
   if (!(await S.w.debit(chatId, charge))) return { error: `Your wallet needs $${charge.toFixed(2)} for this number. Top up first.`, code: 'insufficient_balance' }
   const _id = 'mn_' + crypto.randomBytes(6).toString('hex')
-  const doc = { _id, kind: 'mobile', chatId: String(chatId), planId: plan.planId, price: MOBILE_PRICE, imei: im, zipcode: zip, simId: plan.simId, autoRenew: autoRenew !== false, status: 'provisioning', callsTo: 'device', createdAt: new Date(), updatedAt: new Date() }
+  const doc = { _id, kind: 'mobile', chatId: String(chatId), planId: plan.planId, price: MOBILE_PRICE, imei: im, zipcode: zip, simId: plan.simId, autoRenew: autoRenew !== false, status: 'provisioning', callsTo: 'device', ...(botEmail ? { qrEmail: botEmail } : {}), createdAt: new Date(), updatedAt: new Date() }
   await S.col.insertOne(doc)
   await txn(chatId, 'mobile-number-purchase', charge, { lineId: _id, zipcode: zip, ...(charge !== MOBILE_PRICE ? { bundle: true } : {}) })
   // A USA mobile number is a number: a referred friend's first purchase pays the referral like a calling number does.
@@ -372,7 +376,7 @@ async function buyMobile(chatId, { zipcode, autoRenew, charge = MOBILE_PRICE }) 
 const CID = () => require('./cloudivr-web/caller-ids')
 async function ready(d, phone) {
   if (d.kind !== 'mobile') return
-  await say(d.chatId, `📱 Your Texting Number is ready: ${phone || ''}. Send and receive texts in Messages.`, { kind: 'billing', meta: { mobile: d._id } })
+  await say(d.chatId, isBot(d.chatId) ? `📱 Your USA Texting Number is ready: ${phone || ''}.\n\nTexts sent to it arrive right here — tap ↩️ Reply to answer. To start a new text: 📱 eSIM → 🇺🇸 USA → 💬 My Texting Numbers → ✍️ Send text.` : `📱 Your Texting Number is ready: ${phone || ''}. Send and receive texts in Messages.`, { kind: 'billing', meta: { mobile: d._id } })
   if (!phone) return
   const r = await CID().autoVerify(S.db, d.chatId, phone).catch(e => { S.log(`[mobile] caller ID ${d._id}: ${e.message}`); return null })
   if (r === 'verified') await say(d.chatId, `✅ ${phone} is now one of your caller IDs, free. Pick it as “Show as” on calls and campaigns.`, { kind: 'system', meta: { mobile: d._id } })

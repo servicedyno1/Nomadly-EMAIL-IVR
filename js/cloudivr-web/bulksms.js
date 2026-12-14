@@ -48,12 +48,13 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
   }
   async function sendSingle(req, to, text, sessionId, optOut, api = false) {
     const cid = cidOf(req), chatId = req.webChatId, mode = await B.singleTextMode(cid).catch(() => ({ paid: false })), c = await B.cfg()
-    const bill = api ? { paid: true, price: B.SINGLE_TEXT_PRICE ?? 1, minBalance: B.SINGLE_TEXT_MIN_BALANCE ?? 20 } : mode
+    // Replies to a forwarded response: flat B.REPLY_PRICE each (same as the bot), wallet only needs to cover the reply.
+    const bill = api ? { paid: true, price: B.SINGLE_TEXT_PRICE ?? 1, minBalance: B.SINGLE_TEXT_MIN_BALANCE ?? 20 } : sessionId ? B.replyBill() : mode
     let free = null
     if (bill.paid) {
       const bal = await w.balance(chatId).catch(() => 0)
-      if (bal >= bill.minBalance && !api) free = await B.winbackTake(cid).catch(() => null)
-      if (bal < bill.minBalance || (!free && !(await debit(chatId, bill.price)))) return { error: 'low_balance', message: `Single texts cost $${bill.price} each and need at least $${bill.minBalance} in your wallet (you have $${r2(bal)}). Top up and send again.` }
+      if (bal >= bill.minBalance && !api && !sessionId) free = await B.winbackTake(cid).catch(() => null)
+      if (bal < bill.minBalance || (!free && !(await debit(chatId, bill.price)))) return { error: 'low_balance', message: sessionId ? `Each reply costs $${bill.price} from your wallet (you have $${r2(bal)}). Top up and send again.` : `Single texts cost $${bill.price} each and need at least $${bill.minBalance} in your wallet (you have $${r2(bal)}). Top up and send again.` }
     }
     const scam = scamOf([String(text || '')]); if (scam) { if (bill.paid) await (free ? B.winbackGive(cid) : credit(chatId, bill.price)).catch(() => {}); return scam }
     const r = await B.sendOne(cid, to, text, sessionId, { optOut: optOut !== false })
@@ -202,7 +203,7 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
       const cid = cidOf(req), s = await B.db().collection('bsSessions').findOne({ _id: req.params.id, cid }); if (!s) return bad(res, 'not_found', 'Conversation not found.', 404)
       const ms = await B.db().collection('bsMessages').find({ cid, $or: [{ to: s.to }, { from: s.to }] }).sort({ createdAt: -1 }).limit(50).toArray()
       const rr = await B.replyRoute(cid, s._id)
-      res.json({ id: s._id, to: s.to, canReply: !rr.error, why: rr.error ? msgOf(rr) : null, messages: ms.reverse().map(m => ({ id: m._id, direction: m.direction, body: m.body, status: m.status, at: m.createdAt })) })
+      res.json({ id: s._id, to: s.to, canReply: !rr.error, replyPrice: B.REPLY_PRICE, why: rr.error ? msgOf(rr) : null, messages: ms.reverse().map(m => ({ id: m._id, direction: m.direction, body: m.body, status: m.status, at: m.createdAt })) })
     }))
     r.post('/bulksms/conversations/:id/reply', h(async (req, res) => {
       const cid = cidOf(req), s = await B.db().collection('bsSessions').findOne({ _id: req.params.id, cid }); if (!s) return bad(res, 'not_found', 'Conversation not found.', 404)
