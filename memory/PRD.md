@@ -1265,4 +1265,4 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - BulkSMS replies: flat $1 per reply (bot + web), any forwarded conversation; campaigns without the +$20 replies add-on still keep replies.
 - USA Texting Number sold in the Telegram bot (📱 eSIM → 🇺🇸 USA), same product/price as web; send/receive + Reply in chat.
 - AI support (bot + web) share js/support-rules.js: anti-scam, live numbers availability, BulkSMS replies/test-delivery answers.
-- Pending: deploy these changes + the 12-13 CloudIVR "Calls + texting" card fix.
+- Deployed 2026-12-14 (CI e2ba561); verified live on main bot + web.
