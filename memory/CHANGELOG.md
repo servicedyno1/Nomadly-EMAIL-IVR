@@ -4263,3 +4263,9 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - Fix (js/bulk-esim/core.js): roomIn(win.esim) on pinned lines; leader() re-checked after each text, loop breaks if lease lost. Tests: per_order 38/38, reply_routing 11/11, fast_detect 12/12, dlr 16/16, accounts 35/35; engine 54/4 (same 4 pricing failures without the change).
 - Hot-patched release core.js in app-main/wl/voodoo/proshop (scripts/patch_bulk_pace.py, .bak.pace.* backups), pm2 reload, verified lock renewing, campaign cp_28747c6ad661 (1409, 17:00 UTC) still queued. Save to GitHub needed so the next deploy keeps it.
 - Balance $14.74; 1409 × $0.01 = $14.09 → ~$0.65 margin (tests ~ $1/day). 3 service lines available (0367/0368/0369), no line purchase needed. 7 lines renew Jan 13–14 ($10 each). Stale booking bk_f99bb858134a 'processing' since 2026-11-12.
+
+## 2026-12-14 — Stuck BulkSMS booking cleared + engine test fixed
+- Prod: only stuck booking was bk_f99bb858134a ('processing' since 2026-11-12; campaign cp_d93159e873ae completed 2026-11-13 00:05, 991/992 sent). Closed directly in DB → completed (completedAt = campaign's). Prod now: 21 completed, 11 cancelled, 1 scheduled (bk_0d32240eb781 17:00 UTC).
+- Root cause: finishCampaigns marks campaign completed, then booking, as two writes; restart in between → booking stuck forever (campaign no longer scheduled/running so never re-checked).
+- Fix (core.js): healBookings() runs at the start of finishCampaigns (every minute): closes scheduled/processing bookings whose campaign is completed. NOT hot-patched (avoid restarting during the 17:00 campaign) — ships with Save to GitHub.
+- test_bulk_esim_engine.js: 4 failures were an outdated test (defaultDailyLimit/maxVolume raised 2,000→20,000 on 2026-11-17). Test now asserts 20,000 default, sets per-customer dailyLimit 2000 + maxVolume 2000 for the cap/allowance checks, and adds a heal regression test → 60/60. per_order 38/38, reply_routing 11/11, dlr 16/16.

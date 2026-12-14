@@ -1722,8 +1722,16 @@ async function refundUnsent(cp) {
   if (r.modifiedCount && amount > 0) { await notify(cp.cid, 'refund', 'n_refund_unsent', [cp.name, parts, amount], { amount, bookingId: b._id, campaignId: cp._id, silent: true }); alert(`↩️ ${cp.cid} “${cp.name}” [${cp._id}]: ${parts} SMS failed or couldn’t be sent — $${amount} refunded to the customer’s wallet.`) }
   return r.modifiedCount ? amount : 0
 }
+// A restart between "campaign completed" and its booking update left the booking 'processing' forever: close those.
+async function healBookings() {
+  for (const b of await C('bsBookings').find({ status: { $in: ['scheduled', 'processing'] }, campaignId: { $ne: null } }, { projection: { campaignId: 1 } }).toArray()) {
+    const cp = await C('bsCampaigns').findOne({ _id: b.campaignId, status: 'completed' }, { projection: { completedAt: 1 } })
+    if (cp) await setBooking(b._id, 'completed', { note: 'closed: campaign already completed', completedAt: cp.completedAt || new Date() })
+  }
+}
 async function finishCampaigns() {
   await expireStale(await cfg())
+  await healBookings()
   for (const cp of await C('bsCampaigns').find({ status: { $in: ['scheduled', 'running'] } }).toArray()) {
     const open = await C('bsMessages').countDocuments({ campaignId: cp._id, test: false, status: { $in: ['queued', 'processing', 'submitted'] } })
     const started = await C('bsMessages').countDocuments({ campaignId: cp._id, test: false, status: { $ne: 'queued' } })
