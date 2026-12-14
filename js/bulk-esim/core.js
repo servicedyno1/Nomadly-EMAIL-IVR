@@ -1597,7 +1597,7 @@ async function leader() { try { await C('bsLocks').findOneAndUpdate({ _id: 'work
 const mark = (m, status, extra = {}) => C('bsMessages').updateOne({ _id: m._id }, { $set: { status, ...extra }, $push: { history: { s: status, at: new Date(), ...(extra.failureReason ? { r: extra.failureReason } : {}) } } })
 async function pickEsim(m, c) {
   const open = openAccounts(c), onOpen = (e) => e && open.includes(e.account || firstAccount(c))
-  if (m.esimId) { const e = await C('bsEsims').findOne({ _id: m.esimId, msisdn: { $ne: null } }); return onOpen(e) ? e : null }
+  if (m.esimId) { const e = await C('bsEsims').findOne({ _id: m.esimId, msisdn: { $ne: null } }); return onOpen(e) && roomIn(win.esim[e._id] ||= [], c.esimPerMin) ? e : null } // pinned lines keep the per-line pace too
   if (m.test) { const t = c.perOrderSims ? await dutyTester() : await C('bsEsims').findOne({ role: 'tester', status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }); if (t) return onOpen(t) && roomIn(win.esim[t._id] ||= [], c.esimPerMin) ? t : null }
   // A customer reply is pinned to its session's line — never moved to another line.
   if (m.sessionId) { const ss = await C('bsSessions').findOne({ _id: m.sessionId }), e = ss && await C('bsEsims').findOne({ _id: ss.esimId, msisdn: { $ne: null } }); return e && USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health) && onOpen(e) && roomIn(win.esim[e._id] ||= [], c.esimPerMin) ? e : null }
@@ -1779,6 +1779,7 @@ async function tick() {
       if (res === 'starved') break // no line can take a new conversation → wait for the next tick
       if (res === 'starved_pinned' && ++pinned > 50) break // texts pinned to a line whose account is throttled: skip past them, don't block the queue
       if ((await state()).reasons?.length) break
+      if (!(await leader())) break // lease renewed per text: a long run must not let a second worker (own rate window) start sending
     }
   } catch (e) { S.log(`[BulkESIM] tick: ${e.message}`) } finally { busy = false }
 }
