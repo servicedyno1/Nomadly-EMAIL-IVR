@@ -768,6 +768,14 @@ async function cpForBusiness(results, info, plan, areaCode) {
   const found = pl.selling() && pl.sellsType(cc, type) ? await pl.searchNumbers(cc, type, areaCode || null, 3).catch(() => []) : []
   return [...found, ...results.filter(r => !found.some(f => f.phone_number === r.phone_number))].map(r => ({ ...r, _callerIdForward: r._provider === 'plivo' }))
 }
+// US toll-free is sourced from Retell (local stays on Telnyx/Twilio/Plivo). Retell toll-free forwards to a landing and
+// cannot present the original caller's number on a forwarded call — callers see the business number instead.
+async function tollFreeViaRetell(results, cc, type, areaCode) {
+  const rt = require('./retell')
+  if (String(cc || 'US').toUpperCase() !== 'US' || type !== 'toll_free' || !rt.selling()) return results
+  const found = await rt.searchNumbers('US', 'toll_free', areaCode || null, 5).catch(() => [])
+  return (found.length ? found : results).map(r => ({ ...r, _callerIdForward: false }))
+}
 function numLine(r, i, cc, type) {
   const c = r?._capabilities || {}
   const caps = [c.voice && 'calls', c.sms && 'texts'].filter(Boolean).join(' + ')
@@ -1536,6 +1544,14 @@ async function telnyxPaidCheckout(chatId, selectedNumber, ctx = {}) {
     const r = await pl.buyNumber(selectedNumber) || await pl.buySimilar(selectedNumber, ctx).catch(e => { log(`[Plivo] similar buy failed: ${e.message}`); return null })
     if (r) return r.phone_numbers[0].phone_number === selectedNumber ? { ...r, _retriedNumber: undefined } : r
     notifyAdmin(`⚠️ [Plivo] number ${selectedNumber} for ${chatId} could not be bought (nor a similar one) — order refunded.`)
+    return null
+  }
+  // Retell numbers (US toll-free, and any Retell-searched number): bought through Retell, which forwards to its landing.
+  const rt = require('./retell')
+  if (ctx.provider === 'retell' || rt.isRtSearched(selectedNumber)) {
+    const r = await rt.buyNumber(selectedNumber)
+    if (r) return r
+    notifyAdmin(`⚠️ [Retell] number ${selectedNumber} for ${chatId} could not be bought — order refunded.`)
     return null
   }
   // MultiTEL / Infobip numbers: their own instant buy (with provider backup), never the Telnyx paperwork flow.
@@ -30673,6 +30689,7 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
     }
 
     if (!results.length) return send(chatId, cpTxt.noSearchResults, k.of([[pc.back]]))
+    results = await tollFreeViaRetell(results, info?.cpCountryCode, info?.cpNumberType, areaCode)
     results = await cpForBusiness(results, info, info?.cpPlanKey, areaCode); await saveInfo('cpSearchResults', results)
     const fbNote = results.some(r => r._areaFallback) ? `ℹ️ Area code ${areaCode} has no numbers available right now — here are other numbers${results.find(r => r._fallbackRegion) ? ` in ${results.find(r => r._fallbackRegion)._fallbackRegion}` : ''} you can use instantly:\n\n` : ''
     const numberLines = fbNote + results.map((r, i) => {
@@ -30722,6 +30739,7 @@ Please enter valid nameservers (e.g. ns1.example.com), one per line.`), { parse_
     }
 
     if (!results.length) return send(chatId, cpTxt.noSearchResults + '\nTry a different area code.', k.of([[pc.back]]))
+    results = await tollFreeViaRetell(results, info?.cpCountryCode, info?.cpNumberType, areaCode)
     results = await cpForBusiness(results, info, info?.cpPlanKey, areaCode); await saveInfo('cpSearchResults', results)
     const fbNote2 = results.some(r => r._areaFallback) ? `ℹ️ Area code ${areaCode} has no numbers available right now — here are other numbers${results.find(r => r._fallbackRegion) ? ` in ${results.find(r => r._fallbackRegion)._fallbackRegion}` : ''} you can use instantly:\n\n` : ''
     const numberLines = fbNote2 + results.map((r, i) => {
