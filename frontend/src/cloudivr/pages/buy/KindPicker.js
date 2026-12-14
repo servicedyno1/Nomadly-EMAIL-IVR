@@ -15,8 +15,8 @@ export function useKindFacts(catalog, myNums) {
   const low = plans.length ? Math.min(...plans) : null;
   return {
     calls: { price: low, owned: lines.length },
-    // No country sells a number that both calls and texts right now → the card shows Unavailable.
-    texting: { price: low, owned: texts, unavailable: !!ready && !(ready.available && ready.items?.length) && !catalog?.texting?.available },
+    // Available when an instant two-way country or hosted texting is sellable, OR the USA Spenza web texting number is offered.
+    texting: { price: low || mobile?.price || null, owned: texts, unavailable: !!ready && !(ready.available && ready.items?.length) && !catalog?.texting?.available && !mobile?.available },
     fax: { price: fax?.price || null, owned: faxes, extra: fax ? `${fax.freePages ?? 25} free pages a month, then ${money(fax.pagePrice ?? 0.05)} a page.` : null },
   };
 }

@@ -11,6 +11,7 @@ import { WalletPay } from '../../WalletPay';
 import { useShell } from '../../Shell';
 import { CapBadges } from '../../kinds';
 import { TextingSuggest } from './TextingSuggest';
+import { MobileOffer } from './MobileOffer';
 
 function CountryCard({ code, name, line, caps, on, disabled, soon, onPick }) {
   return (
@@ -42,6 +43,7 @@ function Results({ list, pick, setPick, onRetry, typeName }) {
 // Calls + texting: a two-way number in the USA (texting after 10DLC registration) or another texting country.
 export function TextingBuy({ onStage }) {
   const { data } = useApi('/texting/ready');
+  const { data: mob } = useApi('/mobile-numbers');
   const { refreshSummary } = useShell();
   const nav = useNavigate();
   const [country, setCountry] = useState(null);
@@ -72,14 +74,23 @@ export function TextingBuy({ onStage }) {
   const addon = pick?.planAddons?.[data.plan] ?? 0, price = (data.price || 0) + addon;
   return (
     <div className="space-y-8" data-testid="texting-buy">
+      {mob?.available && (
+        <div data-testid="texting-buy-usa">
+          <Label>United States — web texting number</Label>
+          <p className="text-sm text-[var(--c-muted)] mt-1 mb-3">A USA mobile number that sends and receives texts right here in Messages. The carrier assigns it after payment, usually within minutes.</p>
+          <MobileOffer open onBought={() => nav(cp('/app/numbers?show=texts'))} />
+        </div>
+      )}
       {data.available && data.items.length > 1 && <TextingSuggest items={data.items} onPick={choose} />}
+      {data.items.length > 0 && (
       <div>
-        <Label>Pick a country</Label>
+        <Label>{mob?.available ? 'Or pick another country' : 'Pick a country'}</Label>
         <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3" data-testid="texting-buy-countries">
           {data.items.map(it => <CountryCard key={it.country} code={it.country} name={it.name} caps={[...(it.caps.voice ? ['calls'] : []), 'texts']} on={intl?.country === it.country} disabled={!data.available} soon={!data.available} onPick={() => choose(it)}
             line={`${data.price ? `${money(data.price)}/month${it.included ? '' : ' + country charge'} · ` : ''}${money(it.textPrice)} per text sent · receiving free${it.needs10dlc ? ' · texting after USA registration' : ''}`} />)}
         </div>
       </div>
+      )}
       <ErrorNote error={err} testid="texting-buy-error" />
       {intl && <div className="scroll-mt-24" data-testid="texting-buy-numbers"><Label>{`Pick your ${intl.name} number`}</Label>{busy === 'search' ? <Spinner label="Finding numbers…" testid="texting-buy-searching" /> : res && <Results list={res} pick={pick} setPick={setPick} onRetry={() => choose(intl)} typeName={intl.typeName} />}</div>}
       {intl && pick && (
