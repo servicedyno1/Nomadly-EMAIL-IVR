@@ -383,13 +383,14 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
   if (action === 'bse-one-text' || action === 'bse-reply') {
     // After the free intro (any review, or 3 free texts used) single texts are paid: $1 each, wallet must hold at least $20.
     // Charged on a successful send, refunded if it fails.
-    const bill = await B.singleTextMode(cid).catch(() => ({ paid: false }))
+    // Replies to a forwarded response: flat $1 each, wallet only needs to cover the reply.
+    const bill = action === 'bse-reply' ? B.replyBill() : await B.singleTextMode(cid).catch(() => ({ paid: false }))
     const w = wallet(T.db)
     const topupKb = { reply_markup: { inline_keyboard: [[{ text: say('topup_btn'), callback_data: 'wallet_topup_quick' }]] } }
     const r2 = (x) => Math.round(x * 100) / 100
     if (bill.paid) {
       const bal = await w.balance(chatId).catch(() => 0)
-      if (bal >= bill.minBalance) bill.free = await B.winbackTake(cid).catch(() => null)
+      if (bal >= bill.minBalance && action !== 'bse-reply') bill.free = await B.winbackTake(cid).catch(() => null)
       if (bal < bill.minBalance || (!bill.free && !(await w.debit(chatId, bill.price)))) {
         if (action === 'bse-one-text') await go('bse-home')
         // The reply keyboard from the earlier screen stays on; this message carries the one-tap top-up.

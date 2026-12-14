@@ -29,8 +29,10 @@ const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log(`${
   await S.insertOne({ _id: 's_B_T', cid: Bc, esimId: 'ESIM-T', to: X, status: 'active', lastActivityAt: new Date(), expiresAt: new Date(Date.now() + 3600e3) })
   await B.onWebhook(JSON.stringify({}), {}, { data: { direction: 'inbound', from: X, to: '+13025550090', text: 'who is this?', messageId: 'in1' } })
   ok('an ambiguous reply is held and the admin sees the text and both customers', alerts.some(a => /held for review/.test(a) && a.includes('who is this?') && a.includes(A) && a.includes(Bc)), alerts.filter(a => /review/.test(a)).join(' | ').slice(0, 160))
-  // Customer replies: only within a campaign with replies on, only from the same line.
-  ok('no reply back to a single-text conversation', (await B.sendOne(A, X, 'reply?', 's_A_S1')).error === 'reply_campaign_only' || (await B.replyRoute(A, (await S.findOne({ cid: A, esimId: 'ESIM-T' }))._id)).error === 'reply_campaign_only')
+  // Customer replies ($1 each, charged by bot/web): single-text conversations can always be answered; campaigns only with replies on, same line.
+  const sr = await B.replyRoute(A, (await S.findOne({ cid: A, esimId: 'ESIM-T' }))._id)
+  ok('a single-text conversation can be replied to', !sr.error, sr.error)
+  ok('a reply costs a flat $1 and needs only $1 in the wallet', B.REPLY_PRICE === 1 && B.replyBill().price === 1 && B.replyBill().minBalance === 1 && B.replyBill().paid === true)
   await db.collection('bsCampaigns').insertOne({ _id: 'cp1', cid: A, replies: true })
   await db.collection('bsMessages').insertOne({ _id: 'mc1', cid: A, campaignId: 'cp1', to: '+14155550900', esimId: 'ESIM-S2', direction: 'out', status: 'sent', createdAt: new Date() })
   await S.insertOne({ _id: 's_cp', cid: A, esimId: 'ESIM-S2', to: '+14155550900', status: 'active', lastActivityAt: new Date(), expiresAt: new Date(Date.now() + 3600e3) })
