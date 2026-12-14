@@ -18,11 +18,11 @@ module.exports = {
     cross: ['Got a domain? Host it bulletproof', 'Your site deserves an offshore home'],
     lines: _p => [
       'DMCA-ignored offshore servers',
-      'Anti-Red scanner blocks bots and flaggers before they land',
+      'X-Red scanner blocks bots and flaggers before they land',
       'Full cPanel, free SSL, weekly or monthly billing',
     ],
     price: p => `${p.hostingWeekly}/week or ${p.hostingMonthly}/month`,
-    button: 'Open Anti-Red Hosting',
+    button: 'Open X-Red Offshore Hosting',
   },
   leads_validation: {
     hooks: ["Nomads: find clients in any country from your laptop", "Founders: get your first prospect list today", "Local business: reach phone owners in your area code", "Agencies: verified leads for every client", "Sales teams: stop dialing dead numbers"],
