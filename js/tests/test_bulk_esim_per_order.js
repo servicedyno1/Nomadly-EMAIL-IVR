@@ -101,23 +101,19 @@ const tg = (text) => axios.post('http://localhost:5000/telegram/webhook', { upda
   await X.collection('bsBookings').updateOne({ _id: b6._id }, { $set: { startAt: new Date(Date.now() + 3600e3) } }); await B.orderSweep()
   ok('…and buys its eSIM once the start is near', (await E.countDocuments({ orderBooking: b6._id })) === 1)
   await B.cancelBooking(b6._id, { by: 'admin' }); await B.setConfig({ allocAheadHours: 100 }, 'test')
-  // 10) two test lines take turns: duty line sends tests/singles/checks; the other is renumbered daily and takes over
+  // 10) two test lines: one on duty; renumbering is retired (no-op), and a sick duty line hands over to the other at once.
   await E.updateMany({ role: 'tester' }, { $set: { role: 'tester_off' } }); await X.collection('bsConfig').deleteMany({ _id: { $in: ['testerDuty', `tester-renumber:${new Date().toISOString().slice(0, 10)}`] } })
   await X.collection('bsConfig').deleteMany({ _id: /^once:tester-renumber/ })
   const mk = async (k) => { const t = await B.addEsim({ role: 'tester', iccid: `89QAPO${k}${Date.now()}`, msisdn: `+1555888${k}${String(Date.now()).slice(-3)}` }, 'available'); await E.updateOne({ _id: t._id }, { $set: { health: 'healthy', orderEmail: 'qa.perorder@example.org' } }); return t._id }
   const tA = await mk(1), tB = await mk(2)
   ok('per-order mode keeps two test lines', (await B.cfg()).testerEsims === 2)
   const d1 = await B.dutyTester(); ok('one test line is on duty', [tA, tB].includes(d1?._id), d1?._id)
-  const standby = d1._id === tA ? tB : tA
   const rn = await B.dailyTesterRenumber()
-  const duty = await X.collection('bsConfig').findOne({ _id: 'testerDuty' })
-  ok('daily renumber changes the standby line, not the duty line', (await E.findOne({ _id: standby })).status === 'replaced' && (await E.findOne({ _id: d1._id })).status === 'available' && duty?.next === rn?.newEsimId, `${JSON.stringify(rn)} ${JSON.stringify(duty)}`)
-  ok('duty stays until the new number passes its check', (await B.dutyTester())._id === d1._id)
-  await E.updateOne({ _id: rn.newEsimId }, { $set: { status: 'available', health: 'healthy', msisdn: '+15558889999' } })
-  ok('…then the renumbered line takes over (old duty line becomes standby)', (await B.dutyTester())._id === rn.newEsimId)
-  await E.updateOne({ _id: rn.newEsimId }, { $set: { health: 'suspended' } })
-  ok('a sick duty line hands over to the other test line at once', (await B.dutyTester())._id === d1._id)
-  for (const id of [tA, tB, rn.newEsimId]) await E.deleteOne({ _id: id })
+  ok('daily renumber is retired — nothing is renumbered', rn === null && (await E.findOne({ _id: tA })).status === 'available' && (await E.findOne({ _id: tB })).status === 'available')
+  await E.updateOne({ _id: d1._id }, { $set: { health: 'suspended' } })
+  const other = d1._id === tA ? tB : tA
+  ok('a sick duty line hands over to the other test line at once', (await B.dutyTester())._id === other)
+  for (const id of [tA, tB]) await E.deleteOne({ _id: id })
   await E.updateMany({ role: 'tester_off' }, { $set: { role: 'tester' } }); await X.collection('bsConfig').deleteOne({ _id: 'testerDuty' })
   // 9) never confirmed: reminder at 1 h, refund at 24 h
   await X.collection('bsCustomers').updateOne({ _id: cid }, { $unset: { emailVerifiedAt: 1 } })

@@ -8,7 +8,7 @@ function createOrders(h) {
   // textsPerSim per eSIM, plus up to simOverflowPct extra so a small remainder rides on the same eSIMs (520 → 1, 800 → 2).
   const needOf = (b, c) => Math.max(1, Math.ceil((b.volume || 0) / Math.ceil(c.textsPerSim * (1 + c.simOverflowPct / 100))))
   const dueForLines = (b, c) => new Date(b.startAt).getTime() - Date.now() <= c.allocAheadHours * HOUR
-  const isFunds = (r) => r.kind === 'credit' || /credit|balance|budget/i.test(r.error || '')
+  const isFunds = (r) => r.kind === 'credit' // only a real Spenza credit refusal waits for a top-up — never our internal forecast/ceiling math
   const LIVE = { $nin: [...h.GONE, 'suspended', 'resting'] }
 
   async function verifiedEmail(cid) {

@@ -138,7 +138,7 @@ async function pause(reason, note) {
 }
 async function resume(reason) {
   const r = await C('bsConfig').updateOne({ _id: 'state', reasons: reason }, { $pull: { reasons: reason } })
-  if (r.modifiedCount) { const left = (await state()).reasons; alert(`▶️ ${reason} cleared. ${left.length ? `Still paused: ${left.join(', ')}` : 'Sending resumed.'}`); incident('resumed', { reason }) }
+  if (r.modifiedCount) { const left = (await state()).reasons; if (!left.length) await C('bsConfig').updateOne({ _id: 'state' }, { $unset: { pausedAt: 1 } }).catch(() => {}); alert(`▶️ ${reason} cleared. ${left.length ? `Still paused: ${left.join(', ')}` : 'Sending resumed.'}`); incident('resumed', { reason }) }
 }
 // Admin switch (/bulkoff · /bulkon): the whole service is unavailable on every bot + CloudIVR web — sending paused, no new orders.
 let closedCache = false
@@ -266,10 +266,12 @@ async function provisionOne(reason, by, role = 'service', account = null, { want
   const cost = pick ? pick.cost : await planCost(account || firstAccount(c))
   if (c.provisionBudget && spent + cost > c.provisionBudget) { alert(`⛔ Provisioning blocked: monthly budget $${c.provisionBudget} (spent $${spent}).`); return { error: 'Monthly provisioning budget reached.' } }
   if (!pick) {
+    // We no longer hold a line back because the credit forecast reserves money for future renewals: as long as an account is
+    // not flagged low by a real Spenza refusal, the paid order is tried and Spenza decides. Only an actually-low account waits.
     const lowAll = c.accounts.length && c.accounts.every(a => a.low), f = (await state()).forecast
-    if (await once(`provcredit:${today()}`)) alert(lowAll || !f || f.available - cost < 0 ? `Provisioning blocked: Spenza credit $${f?.credit ?? '?'} across ${c.accounts.length} account(s) must keep $${f?.committed ?? '?'} for promised texts/renewals plus the $${c.minCredit} floor each — a new line costs $${cost}. Add credit at web.spenza.com` : `Provisioning blocked: every Spenza account is at its own line ceiling.`)
-    if (!lowAll && f && f.available - cost >= 0) await adviseAccounts(c, { lines: live })
-    return { error: lowAll || !f || f.available - cost < 0 ? 'Not enough Spenza credit for a new line.' : 'Every Spenza account is at its line ceiling.' }
+    if (lowAll) { if (await once(`provcredit:${today()}`)) alert(`Provisioning blocked: every Spenza account was refused for low credit (balance $${f?.credit ?? '?'}). Add credit at web.spenza.com — the missing line(s) are ordered automatically once it goes up.`); return { error: 'Spenza refused the order for low credit.', kind: 'credit' } }
+    await adviseAccounts(c, { lines: live })
+    return { error: 'Every Spenza account is at its line ceiling.' }
   }
   const e = await addEsim({ role, account: pick.id, dedicate }, 'purchasing')
   const buy = { key: key || e._id, account: pick.id, email: e.orderEmail || null, name: e.orderName || null }
@@ -280,7 +282,7 @@ async function provisionOne(reason, by, role = 'service', account = null, { want
       return P.provision(buy)
     })
     await C('bsConfig').updateOne({ _id: `spend:${month}` }, { $inc: { usd: cost } }, { upsert: true })
-    await setEsim(e._id, r.phoneNumber ? 'testing' : 'provisioning', { providerRef: r.transactionId, iccid: r.iccid || null, providerEsimId: r.iccid || null, msisdn: r.phoneNumber || null, activationDate: r.phoneNumber ? new Date() : null })
+    await setEsim(e._id, r.phoneNumber ? 'testing' : 'provisioning', { providerRef: r.transactionId, imei: r.imei || null, iccid: r.iccid || null, providerEsimId: r.iccid || null, msisdn: r.phoneNumber || null, activationDate: r.phoneNumber ? new Date() : null })
     await C('bsConfig').updateOne({ _id: 'state', forecast: { $ne: null } }, { $inc: { 'forecast.available': -cost } }).catch(() => {})
     await C('bsAccounts').updateOne({ _id: pick.id, forecast: { $ne: null } }, { $inc: { 'forecast.available': -cost } }).catch(() => {})
     audit('provision', { esimId: e._id, reason, by, cost, role, account: pick.id }); return { ok: true, esimId: e._id, account: pick.id }
@@ -333,6 +335,8 @@ async function autoReplace(e, why, c) {
   if (!c.autoReplace || e.replacedBy || e.status === 'replaced') return
   const d = dayKey(Date.now(), c), last7 = await C('bsEsimDaily').find({ esimId: e._id }, { sort: { day: -1 }, limit: 7, projection: { _id: 0, day: 1, age: 1, n: 1, out: 1, sent: 1, failed: 1, in: 1, stops: 1 } }).toArray()
   incident('line_suspended', { esimId: e._id, msisdn: e.msisdn, why, age: lineAge(e.activationDate || e.createdAt, d), stats: e.stats, last7 })
+  // Per-order line: the order sweep buys its replacement with the right customer dedication (new order, never a renumber).
+  if (e.orderBooking) return
   const key = `replaces:${today()}`, r = await C('bsConfig').updateOne({ _id: key, n: { $not: { $gte: c.maxReplacesPerDay } } }, { $inc: { n: 1 }, $set: { at: new Date() } }, { upsert: true }).catch(x => (x.code === 11000 ? null : Promise.reject(x)))
   if (!r || !(r.modifiedCount || r.upsertedCount)) {
     // Over the daily number-change limit: no more number changes today, but the pool must not shrink — order a fresh line instead
@@ -426,42 +430,16 @@ async function processLineQueue() {
 async function replaceEsim(eid, reason, by, { keepOnFail = false } = {}) {
   const e = await C('bsEsims').findOne({ _id: eid }); if (!e || e.status === 'replaced') return { error: 'Not found' }
   await replyImpact(e, reason).catch(() => {})
+  // We never ask Spenza for a new number on the same SIM. A dead line is retired and a brand-new line is ordered to replace it.
   await setEsim(eid, 'replaced', { note: reason })
-  const n = await addEsim({ iccid: e.iccid, replaces: eid, role: e.role || 'service', verify: true, account: e.account }, 'provisioning')
-  await C('bsEsims').updateOne({ _id: eid }, { $set: { replacedBy: n._id } })
-  let st = 'requested'
-  let bought = null
-  try {
-    if (!e.iccid) { const x = new Error('line has no eSIM yet (never activated)'); x.kind = 'permanent'; throw x }
-    const r = await P.replaceNumber(e.iccid, e.account), num = P.norm(r?.data?.phoneNumber || r?.phoneNumber || '')
-    if (r?.simulated) await setEsim(n._id, 'testing', { msisdn: `+1201555${String(Math.floor(1000 + Math.random() * 8999))}`, activationDate: new Date() })
-    else if (num) await setEsim(n._id, 'testing', { msisdn: num, activationDate: new Date() })
-    else {
-      // Spenza answers "a new number will be assigned soon" (seen live: < 15 s). Pick it up now; the 5-min SIM sync is the fallback.
-      for (let i = 0; i < 4; i++) {
-        await new Promise(res => setTimeout(res, 5000))
-        const sim = await P.getSim(e.iccid, e.account).catch(() => null), got = P.norm(sim?.phoneNumber || sim?.msisdn || '')
-        if (got && got !== e.msisdn) { await setEsim(n._id, 'testing', { msisdn: got, prevMsisdn: e.msisdn, activationDate: new Date() }); break }
-      }
-    }
-  } catch (err) {
-    st = 'failed'; await setEsim(n._id, 'failed', { note: err.message })
-    if (keepOnFail) {
-      // Daily renumber refused (e.g. Spenza's number-change limit): keep the current number working, nothing is ordered.
-      await setEsim(eid, e.status, { note: `renumber refused, kept: ${err.message}` }); await C('bsEsims').updateOne({ _id: eid }, { $set: { replacedBy: null } })
-      alert(`⚠️ Spenza refused a new number for ${eid} ${e.msisdn || ''}${roleTag(e)} (${reason}): ${esc(err.message)}${err.status ? ` [HTTP ${err.status}]` : ''}. Keeping the current number.`)
-      incident('replace_failed', { esimId: eid, error: err.message, status: err.status || null, kept: true })
-      await C('bsReplacements').insertOne({ oldEsimId: eid, newEsimId: n._id, reason, providerRef: e.iccid, status: 'refused_kept', by: by || 'system', at: new Date() })
-      return { ok: false, kept: true, error: err.message }
-    }
-    alert(`❌ Spenza could not replace the number of ${eid} ${e.msisdn || ''}${roleTag(e)} (${acctLabel(e.account || firstAccount(await cfg()))}): ${esc(err.message)}${err.status ? ` [HTTP ${err.status}]` : ''}. Ordering a new line instead…`)
-    incident('replace_failed', { esimId: eid, error: err.message, status: err.status || null })
-    bought = await orderOrQueue(`replacement of ${eid} failed`, by || 'system', e.role || 'service', e.account, eid)
-    if (!bought.queued) alert(bought.ok ? `🆕 New ${e.role === 'tester' ? 'tester ' : ''}line ${bought.esimId} ordered on ${acctLabel(bought.account)} to replace ${eid} — it joins the pool after its delivery check.` : `❌ Ordering a new ${e.role === 'tester' ? 'tester ' : ''}line to replace ${eid} also failed: ${bought.error} — ${e.role === 'tester' ? 'customer test buttons stay hidden' : 'the pool is one line short'}. Fix the cause, then /bulkprovision.`)
-  }
-  await C('bsReplacements').insertOne({ oldEsimId: eid, newEsimId: n._id, reason, providerRef: e.iccid, status: st, boughtEsimId: bought?.esimId || null, by: by || 'system', at: new Date() })
   await C('bsSessions').updateMany({ esimId: eid, status: 'active' }, { $set: { status: 'reassign' } })
-  audit('replace', { esimId: eid, newEsimId: n._id, reason, by, bought: bought?.esimId || bought?.error || null }); return { ok: st !== 'failed', newEsimId: n._id, ...(bought ? { bought: bought.ok ? bought.esimId : null, buyError: bought.error || null } : {}) }
+  // Per-order line: the order sweep rebuys it under the customer's dedication. Pool/aux line: order a fresh one here.
+  if (e.orderBooking) { await C('bsReplacements').insertOne({ oldEsimId: eid, reason, providerRef: e.iccid, status: 'per_order_resweep', by: by || 'system', at: new Date() }); audit('replace', { esimId: eid, reason, by, perOrder: true }); return { ok: true, perOrder: true } }
+  const bought = await orderOrQueue(`replacement of ${eid} (${reason})`, by || 'system', e.role || 'service', e.account, eid)
+  if (!bought.queued) alert(bought.ok ? `🆕 New ${e.role === 'tester' ? 'tester ' : ''}line ${bought.esimId} ordered on ${acctLabel(bought.account)} to replace ${eid} ${e.msisdn || ''}${roleTag(e)} — it joins the pool after its delivery check.` : `❌ ${eid} ${e.msisdn || ''}${roleTag(e)} is retired (${reason}) and ordering a replacement failed: ${esc(bought.error || 'unknown')} — ${e.role === 'tester' ? 'customer test buttons stay hidden' : 'the pool is one line short'}. Fix the cause, then /bulkprovision.`)
+  await C('bsReplacements').insertOne({ oldEsimId: eid, reason, providerRef: e.iccid, status: bought.ok ? 'new_line' : bought.queued ? 'queued' : 'buy_failed', boughtEsimId: bought?.esimId || null, by: by || 'system', at: new Date() })
+  audit('replace', { esimId: eid, reason, by, bought: bought?.esimId || bought?.error || null })
+  return { ok: !!(bought.ok || bought.queued), bought: bought.ok ? bought.esimId : null, buyError: bought.error || null, queued: !!bought.queued }
 }
 
 // ---------- health ----------
@@ -512,6 +490,15 @@ async function healthCheck() {
       continue
     }
     if (health === 'expired') { await setEsim(e._id, 'expired', { ...set, note: 'plan ended' }); alert(`⌛ ${e._id} ${e.msisdn || ''}: plan ended (not renewed by Spenza — check the account credit). It left the pool.`); incident('esim_expired', { esimId: e._id }); continue }
+    // A line still in testing/provisioning that keeps failing technically (e.g. plan never attached — SUBSCRIPTION_NOT_FOUND):
+    // retire it. Per-order lines are rebought under the customer by the order sweep; pool lines get a fresh order here.
+    if (['testing', 'provisioning'].includes(e.status) && health === 'technically_failed' && apiFails >= c.apiFailsToReplace) {
+      await setEsim(e._id, 'failed', { ...set, note: `provider never attached a working plan (${apiFails} failed checks)` })
+      incident('provision_failed', { esimId: e._id, health, apiFails })
+      alert(`❌ ${e._id} ${e.msisdn || ''}${roleTag(e)}: Spenza never attached a working plan (${apiFails} failed checks${err ? ` — ${esc(err.message)}` : ''}). Retired.${e.orderBooking ? ' A replacement is ordered for the customer automatically.' : ''}`)
+      if (!e.orderBooking) await autoReplace({ ...e, ...set, status: 'failed' }, 'never attached a plan', c)
+      continue
+    }
     if (e.status === 'testing' && health === 'healthy' && e.msisdn) {
       const v = await preUse(e, c); if (v !== 'passed') { await C('bsEsims').updateOne({ _id: e._id }, { $set: set }); continue }
       await setEsim(e._id, 'available', set); alert(`✅ ${e._id} ${e.msisdn}${AUX.includes(e.role) ? ` (${e.role} line)` : ''} passed checks and joined the pool.${e.role === 'tester' ? ' Customer test buttons are back on.' : ''}`); continue
@@ -1506,19 +1493,10 @@ async function lineUsage(eid, days = 14) {
   const rows = await C('bsMessages').aggregate([{ $match: { esimId: eid, direction: 'out', createdAt: { $gt: new Date(Date.now() - days * DAY) } } }, { $group: { _id: { $dateToString: { format: '%m-%d', date: '$createdAt' } }, n: { $sum: 1 }, t: { $sum: { $cond: ['$test', 1, 0] } }, to: { $addToSet: '$to' }, cids: { $addToSet: '$cid' } } }, { $sort: { _id: 1 } }]).toArray()
   return rows.map(r => `${r._id}: ${r.n} sent (${r.t} tests) · ${r.to.length} numbers · ${r.cids.length} customers`).join('\n') || 'no sends'
 }
-// Midnight UTC: the test line gets a fresh number on the same eSIM (Spenza renew-number); runs once per day,
-// and right after a deploy if today's has not run yet.
+// Retired: we no longer ask Spenza for a fresh number on the same eSIM (no renumbering). A tester line is only ever
+// replaced by a brand-new order when it actually goes bad (health check). Kept as a no-op so the scheduler stays wired.
 async function dailyTesterRenumber() {
-  const c = await cfg(); if (c.testerRenumberDaily === false) return null
-  const duty = c.perOrderSims ? await dutyTester() : null
-  const t = await C('bsEsims').findOne({ role: 'tester', status: { $in: USABLE }, msisdn: { $ne: null }, iccid: { $ne: null }, ...(duty ? { _id: { $ne: duty._id } } : {}) }) || (duty && !(await C('bsEsims').countDocuments({ role: 'tester', _id: { $ne: duty._id }, status: { $nin: GONE } })) ? duty : null); if (!t) return null
-  if (!(await once(`tester-renumber:${new Date().toISOString().slice(0, 10)}`))) return null
-  const usage = await lineUsage(t._id).catch(() => '')
-  const r = await replaceEsim(t._id, 'daily fresh test number', 'daily', { keepOnFail: true })
-  const n = r.newEsimId && await C('bsEsims').findOne({ _id: r.newEsimId })
-  if (duty && r.newEsimId) await C('bsConfig').updateOne({ _id: 'testerDuty' }, { $set: { next: r.newEsimId } }, { upsert: true }) // takes over once its check passes
-  alert(`🔄 Daily test-line renumber: ${t._id} ${t.msisdn} → ${r.ok ? `${n?._id} ${n?.msisdn || '(new number arrives within minutes)'} — joins after its delivery check` : `refused by Spenza (${r.error}) — current number kept`}.\n📊 Old number, last 14 days:\n${usage}`)
-  return r
+  return null
 }
 const REVIEW_AFTER = 3 * MIN
 // "12 min" / "1 h 5 min" / null when under a minute — used in campaign progress ETAs.
@@ -1922,9 +1900,9 @@ async function undeliveredSwap(m) {
   const e = r?.value !== undefined ? r.value : r
   if (!e || e.status === 'replaced' || e.replacedBy || (e.undeliveredStreak || 0) < c.swapUndelivered || (e.undeliveredTo || []).length < c.swapUndeliveredTo) return
   if (!(await once(`undelivswap:${e._id}`))) return
-  alert(`🔁 ${e._id} ${e.msisdn || ''}${roleTag(e)}: ${e.undeliveredStreak} texts in a row undelivered to ${e.undeliveredTo.length} different numbers — taking it out of use and asking Spenza for a new number on the same eSIM.`)
+  alert(`🔁 ${e._id} ${e.msisdn || ''}${roleTag(e)}: ${e.undeliveredStreak} texts in a row undelivered to ${e.undeliveredTo.length} different numbers — taking it out of use and ordering a new line to replace it.`)
   const out = await replaceEsim(e._id, `${e.undeliveredStreak} texts in a row undelivered`, 'system')
-  if (out.ok) alert(`✅ ${e._id} got a new number (${out.newEsimId}) — it rejoins the pool after its delivery check.`)
+  if (out.bought) alert(`✅ New line ${out.bought} ordered to replace ${e._id} — it joins the pool after its delivery check.`)
   return out
 }
 // Texts with no delivery report 10 min after sending → one admin alert per run (only once Spenza has sent us any report).

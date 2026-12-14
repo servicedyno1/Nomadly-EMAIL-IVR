@@ -87,17 +87,21 @@ async function plan(account) {
   const sim = Sx.find(x => x.simId === (process.env.SPENZA_BULK_SIM_ID || 'SIM_J')) || Sx.find(x => x.isEsim && /spenzaj/i.test(x.operator || '')) || Sx.find(x => !/^esim_\d+GB/i.test(x.simId || ''))
   return pl ? { planId: pl.productId, simId: sim?.simId || null, cost: (pl.price || 0) + (sim?.price || 0) } : null
 }
-// New line: Spenza needs a device IMEI (the platform's own handset, SPENZA_BULK_IMEI[_n]) and a user email.
+// New line: Spenza needs a device IMEI and a user email. We keep the configured handset's 8-digit TAC (the device type Spenza
+// accepts) but give every order its own IMEI — a random serial + Luhn check digit — so concurrent orders never collide on one
+// IMEI ("Transaction failed") and the SIMs aren't all bound to the same device (A2P flagging risk).
+const luhn = (num) => { let sum = 0, dbl = true; for (let i = num.length - 1; i >= 0; i--) { let d = +num[i]; if (dbl) { d *= 2; if (d > 9) d -= 9 } sum += d; dbl = !dbl } return String((10 - (sum % 10)) % 10) }
+const genImei = (base) => { const tac = String(base || '').replace(/\D/g, '').slice(0, 8); if (tac.length !== 8) return null; const b14 = tac + String(Math.floor(Math.random() * 1e6)).padStart(6, '0'); return b14 + luhn(b14) }
 let fakeFails = 0
 const resetFakeFails = () => { fakeFails = 0 }
 async function provision({ key, zipcode, account, email = null, name = null }) {
   if (dry() && process.env.BULK_ESIM_FAKE_PROVISION_FAIL) { const [kind, n] = process.env.BULK_ESIM_FAKE_PROVISION_FAIL.split(':'); fakeFails++; if (!(Number(n) > 0) || fakeFails <= Number(n)) throw Object.assign(new Error(`Spenza ${kind} error (simulated)`), { kind, status: kind === 'credit' ? 402 : kind === 'temporary' ? 503 : 422 }) }
-  if (dry()) return { transactionId: `preview-${key}`, simulated: true, phoneNumber: `+1201555${String(Math.floor(1000 + Math.random() * 8999))}`, iccid: `89${crypto.randomBytes(8).toString('hex').replace(/\D/g, '').padEnd(17, '7').slice(0, 17)}` }
-  const a = acct(account), p = await plan(a.id), imei = String(a.imei).replace(/\D/g, '')
-  if (!p || imei.length !== 15) { const e = new Error(!p ? `No plan on the BulkSMS Spenza account ${a.id}` : `SPENZA_BULK_IMEI${a.n === 1 ? '' : `_${a.n}`} is not set`); e.kind = 'permanent'; throw e }
+  if (dry()) return { transactionId: `preview-${key}`, imei: genImei('35697339085314') || '356973390853149', simulated: true, phoneNumber: `+1201555${String(Math.floor(1000 + Math.random() * 8999))}`, iccid: `89${crypto.randomBytes(8).toString('hex').replace(/\D/g, '').padEnd(17, '7').slice(0, 17)}` }
+  const a = acct(account), p = await plan(a.id), imei = genImei(a.imei)
+  if (!p || !imei) { const e = new Error(!p ? `No plan on the BulkSMS Spenza account ${a.id}` : `SPENZA_BULK_IMEI${a.n === 1 ? '' : `_${a.n}`} is not a valid 15-digit IMEI`); e.kind = 'permanent'; throw e }
   const owner = email || a.email
   const r = await call('post', '/api/v1.1/esim', { imei, simId: p.simId, planId: p.planId, activateNow: true, email: owner, user: { name: name || 'BulkSMS pool', email: owner, ...(zipcode ? { zipcode } : {}) }, ...(zipcode ? { zipcode } : {}) }, { 'Idempotency-Key': key }, a.id)
-  return { transactionId: r?.data?.transactionId || r?.transactionId || null }
+  return { transactionId: r?.data?.transactionId || r?.transactionId || null, imei }
 }
 // Moves a SIM to another Spenza user (created if new) — a reused line goes to the next order's customer.
 const assign = async (iccid, email, name, account) => (dry() ? { ok: true, simulated: true } : call('post', `/api/v1.1/sims/${encodeURIComponent(iccid)}/assign`, { email, name: name || 'Customer' }, {}, account))
