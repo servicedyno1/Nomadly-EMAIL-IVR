@@ -40,8 +40,10 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms))
   await B.healthCheck()
   const pool = await db.collection('bsEsims').find().toArray()
   ok('eSIMs get internal ids and join the pool only after checks', pool.length === 5 && pool[0]._id === 'ESIM-0001' && pool.every(e => e.status === 'available' && e.health === 'healthy'))
-  await B.setConfig({ platformPerMin: 600, esimPerMin: 200, esimDailyLimit: 5000, warmupDays: 1, scheduleDiscountPct: 0 }, 'test')
-  ok('customer gets the 2,000/day default', (await B.usage(cid)).limit === 2000)
+  await B.setConfig({ platformPerMin: 600, esimPerMin: 200, esimDailyLimit: 5000, warmupDays: 1, scheduleDiscountPct: 0, maxVolume: 2000 }, 'test')
+  ok('customer gets the 20,000/day default', (await B.usage(cid)).limit === 20000)
+  await db.collection('bsCustomers').updateOne({ _id: cid }, { $set: { dailyLimit: 2000 } }) // custom per-customer limit: the cap/allowance checks below use 2,000
+  ok('a per-customer limit overrides the default', (await B.usage(cid)).limit === 2000)
   const raw = Array.from({ length: 520 }, (_, i) => `+1212555${1000 + i}`).join('\n') + '\nbad,123\n+15551234567\n+18765551234\n+12125551000'
   const pc = await B.parseContacts(cid, raw)
   ok('contacts: invalid, Caribbean and duplicates removed', pc.contacts.length === 520 && pc.invalid === 2 && pc.duplicates === 1, JSON.stringify({ ...pc, contacts: pc.contacts.length }))
@@ -202,6 +204,14 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms))
   const rdyAdmin = await B.ready()
   ok('ready() reports paused for non-credit reasons', rdyAdmin.paused)
   await B.resume('admin'); await B.resume('provider_credit')
+
+  // Booking left 'processing' after its campaign completed (restart between the two writes) is closed on the next sweep.
+  await db.collection('bsCampaigns').insertOne({ _id: 'cp_heal', cid, status: 'completed', completedAt: new Date('2026-11-13T00:05:28Z'), bookingId: 'bk_heal' })
+  await db.collection('bsBookings').insertMany([{ _id: 'bk_heal', cid, status: 'processing', campaignId: 'cp_heal', history: [] }, { _id: 'bk_live', cid, status: 'processing', campaignId: 'cp_live', history: [] }])
+  await db.collection('bsCampaigns').insertOne({ _id: 'cp_live', cid, status: 'running', bookingId: 'bk_live' })
+  await B.finishCampaigns()
+  const healed = await db.collection('bsBookings').findOne({ _id: 'bk_heal' }), running = await db.collection('bsBookings').findOne({ _id: 'bk_live' })
+  ok('stuck booking of a completed campaign is closed; a running one is untouched', healed.status === 'completed' && +healed.completedAt === +new Date('2026-11-13T00:05:28Z') && running.status === 'processing', `${healed.status}/${running.status}`)
 
   console.log(`\n${pass} passed, ${fail} failed`)
   for (const c of COLS) await db.collection(c).deleteMany({})

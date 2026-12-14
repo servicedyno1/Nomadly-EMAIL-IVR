@@ -12,7 +12,7 @@ const { validUsCa, quietWait, hourOpen } = require('./tz')
 
 const DEFAULTS = {
   defaultDailyLimit: 20000, maxCustomerLimit: 20000, resetHourUtc: 0, countSegments: true, refundFailed: true, quietStart: 6, quietEnd: 21, freeOneSends: 0, oneGuardNumbers: 10, oneGuardSimilar: 5, oneGuardSlowMin: 10, oneGuardDailyFree: 300, oneGuardNewDays: 3, swapUndelivered: 5, swapUndeliveredTo: 3,
-  platformPerMin: 30, rateMargin: 2, esimPerMin: 10, platformDailyLimit: 40000, slotUtilization: 0.8,
+  platformPerMin: 30, rateMargin: 2, esimPerMin: 10, sendLanes: 6, platformDailyLimit: 40000, slotUtilization: 0.8,
   minVolume: 500, validatedMinVolume: 100, maxVolume: 20000, pricePlain: 0.10, priceLink: 0.10, freeBookings: false, freeVolume: 500, holdMinutes: 15, testSends: 0, scheduleDiscountPct: 10, scheduleMinHours: 24, replyFee: 20, testsPerDay: 4, testsPerWeek: 10, freeTestsPerDay: 0, numberCheck: true, lookupCost: 0.0025, lookupDays: 30,
   minEsims: 2, monitorEsims: 0, testerEsims: 1, testerRenumberDaily: true, maxEsims: 0, autoProvision: true, manualApproval: false, provisionThreshold: 0.8, provisionBudget: 0,
   minCredit: 0, healthEveryMin: 10, testEveryHours: 6, sessionHours: 48, emergencyStop: false,
@@ -1586,6 +1586,10 @@ async function reviewAnswer(id, cid, field, value) {
 // ---------- send worker (leader only) ----------
 const me = id('w')
 const win = { acct: {}, esim: {} }
+const inflight = new Set() // lines with a send in progress: one text at a time per line (Spenza takes ~5 s per send)
+let freed = [] // lanes waiting for a busy line to finish its send
+const release = (id) => { inflight.delete(id); freed.splice(0).forEach(r => r()) }
+const lineRoom = (e, c) => !inflight.has(e._id) && roomIn(win.esim[e._id] ||= [], c.esimPerMin)
 const roomIn = (arr, per) => { const t = Date.now() - MIN; while (arr.length && arr[0] < t) arr.shift(); return arr.length < per }
 // An account can take another text now: not low on credit, our own minute window has room, and Spenza's headers don't say exhausted.
 const headersExhausted = (id) => { const rl = P.smsRate(id); return rl.remaining != null && rl.remaining < 1 + (S.rateMargin || 0) && !!rl.resetAt && rl.resetAt > Date.now() && Date.now() - rl.at < 2 * MIN }
@@ -1597,14 +1601,14 @@ async function leader() { try { await C('bsLocks').findOneAndUpdate({ _id: 'work
 const mark = (m, status, extra = {}) => C('bsMessages').updateOne({ _id: m._id }, { $set: { status, ...extra }, $push: { history: { s: status, at: new Date(), ...(extra.failureReason ? { r: extra.failureReason } : {}) } } })
 async function pickEsim(m, c) {
   const open = openAccounts(c), onOpen = (e) => e && open.includes(e.account || firstAccount(c))
-  if (m.esimId) { const e = await C('bsEsims').findOne({ _id: m.esimId, msisdn: { $ne: null } }); return onOpen(e) && roomIn(win.esim[e._id] ||= [], c.esimPerMin) ? e : null } // pinned lines keep the per-line pace too
-  if (m.test) { const t = c.perOrderSims ? await dutyTester() : await C('bsEsims').findOne({ role: 'tester', status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }); if (t) return onOpen(t) && roomIn(win.esim[t._id] ||= [], c.esimPerMin) ? t : null }
+  if (m.esimId) { const e = await C('bsEsims').findOne({ _id: m.esimId, msisdn: { $ne: null } }); return onOpen(e) && lineRoom(e, c) ? e : null } // pinned lines keep the per-line pace too
+  if (m.test) { const t = c.perOrderSims ? await dutyTester() : await C('bsEsims').findOne({ role: 'tester', status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }); if (t) return onOpen(t) && lineRoom(t, c) ? t : null }
   // A customer reply is pinned to its session's line — never moved to another line.
-  if (m.sessionId) { const ss = await C('bsSessions').findOne({ _id: m.sessionId }), e = ss && await C('bsEsims').findOne({ _id: ss.esimId, msisdn: { $ne: null } }); return e && USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health) && onOpen(e) && roomIn(win.esim[e._id] ||= [], c.esimPerMin) ? e : null }
+  if (m.sessionId) { const ss = await C('bsSessions').findOne({ _id: m.sessionId }), e = ss && await C('bsEsims').findOne({ _id: ss.esimId, msisdn: { $ne: null } }); return e && USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health) && onOpen(e) && lineRoom(e, c) ? e : null }
   const s = await C('bsSessions').findOne({ cid: m.cid, to: m.to, status: 'active' }, { sort: { lastActivityAt: -1 } })
   // Lines where another customer already has an open conversation with this number: a reply there couldn't be routed.
   const taken = s ? new Set() : await takenLines(m.cid, m.to)
-  const ok = (e) => e && !taken.has(e._id) && USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health) && onOpen(e) && roomIn(win.esim[e._id] ||= [], c.esimPerMin)
+  const ok = (e) => e && !taken.has(e._id) && USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health) && onOpen(e) && lineRoom(e, c)
   if (s) { const e = await C('bsEsims').findOne({ _id: s.esimId }); if (ok(e)) return e; if (e && USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health)) return null }
   // New conversations respect each line's daily cap (warm-up); replies inside a session stay on their line regardless.
   // Per-order eSIMs: an order's texts go only from its own lines; other texts never use a line that belongs to an order.
@@ -1614,9 +1618,9 @@ async function pickEsim(m, c) {
   const used = Object.fromEntries((await C('bsEsimDaily').find({ _id: { $in: pool.map(e => `${e._id}:${d}`) } }).toArray()).map(x => [x._id, x.n]))
   const fits = (e) => (used[`${e._id}:${d}`] || 0) < Math.max(lineCap(c, lineAge(e.activationDate || e.createdAt, d)), e.orderCampaign ? Math.ceil(c.textsPerSim * (1 + c.simOverflowPct / 100)) : 0)
   // Campaigns fall back to a shared line rather than stall (an ambiguous reply is held for admin review).
-  const hit = pool.find(e => ok(e) && fits(e)) || (m.campaignId && taken.size ? pool.find(e => taken.has(e._id) && USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health) && onOpen(e) && roomIn(win.esim[e._id] ||= [], c.esimPerMin) && fits(e)) : null)
+  const hit = pool.find(e => ok(e) && fits(e)) || (m.campaignId && taken.size ? pool.find(e => taken.has(e._id) && USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health) && onOpen(e) && lineRoom(e, c) && fits(e)) : null)
   // Admin unlimited text to a number another customer is talking to: share their line; no session, so replies stay with them.
-  const shareOk = (e) => e && taken.has(e._id) && USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health) && onOpen(e) && roomIn(win.esim[e._id] ||= [], c.esimPerMin)
+  const shareOk = (e) => e && taken.has(e._id) && USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health) && onOpen(e) && lineRoom(e, c)
   if (!hit && m.unlimited && taken.size) { const sh = pool.find(e => shareOk(e) && fits(e)); if (sh) { m._shared = true; return sh } }
   if (hit || m.campaignId || pool.length) return hit || null
   // No service line yet (always so with per-order eSIMs): a single text goes out on the (duty) tester line.
@@ -1654,11 +1658,18 @@ async function processOne(m, c) {
     // Quiet hours apply to campaigns only; single texts, replies and tests go out immediately.
     if (m.campaignId && !m.test && !m.sessionId) { const w = quietWait(m.to, c.quietStart, c.quietEnd); if (w) return later(w) }
   }
-  const e = await pickEsim(m, c); if (!e) { await later(15000); return m.esimId || m.sessionId || m._ded ? 'starved_pinned' : 'starved' }
+  const e = await pickEsim(m, c)
+  if (!e && !openAccounts(c).length) { await later(0); return 'acct' } // the account's minute filled while other lanes sent: back in line, no delay
+  if (!e && inflight.size) { await later(0); return 'busy' } // its line may just be mid-send on another lane: retry once one finishes
+  if (!e) { await later(15000); return m.esimId || m.sessionId || m._ded ? 'starved_pinned' : 'starved' }
+  const acctId = e.account || firstAccount(c)
+  // Parallel senders: re-check and reserve in one synchronous step, so two lanes never take the same line or overrun a cap.
+  if (!acctOpen(c, acctId)) { await later(0); return 'acct' }
+  if (!lineRoom(e, c)) { await later(0); return 'busy' }
+  inflight.add(e._id); m._line = e._id
+  win.acct[acctId] ||= []; win.acct[acctId].push(Date.now()); (win.esim[e._id] ||= []).push(Date.now())
   const n = c.countSegments ? m.segments : 1, day = m.system || m.unlimited ? null : m.quotaDay || await reserve(m.cid, n, c)
   if (!m.system && !m.unlimited && !day) { await mark(m, 'rejected', { failureReason: 'daily_allowance' }); return notifyQuotaOnce(m.cid, c) }
-  const acctId = e.account || firstAccount(c)
-  win.acct[acctId] ||= []; win.acct[acctId].push(Date.now()); (win.esim[e._id] ||= []).push(Date.now())
   await mark(m, 'submitted', { esimId: e._id, account: acctId, from: e.msisdn, quotaDay: day, submittedAt: new Date() })
   await C('bsEsims').updateOne({ _id: e._id }, { $inc: { 'stats.submitted': 1 } })
   if (!m.system) await lineLog(e, c, { n: m.sessionId ? 0 : 1, out: 1, session: m.sessionId ? 1 : 0 })
@@ -1722,8 +1733,16 @@ async function refundUnsent(cp) {
   if (r.modifiedCount && amount > 0) { await notify(cp.cid, 'refund', 'n_refund_unsent', [cp.name, parts, amount], { amount, bookingId: b._id, campaignId: cp._id, silent: true }); alert(`↩️ ${cp.cid} “${cp.name}” [${cp._id}]: ${parts} SMS failed or couldn’t be sent — $${amount} refunded to the customer’s wallet.`) }
   return r.modifiedCount ? amount : 0
 }
+// A restart between "campaign completed" and its booking update left the booking 'processing' forever: close those.
+async function healBookings() {
+  for (const b of await C('bsBookings').find({ status: { $in: ['scheduled', 'processing'] }, campaignId: { $ne: null } }, { projection: { campaignId: 1 } }).toArray()) {
+    const cp = await C('bsCampaigns').findOne({ _id: b.campaignId, status: 'completed' }, { projection: { completedAt: 1 } })
+    if (cp) await setBooking(b._id, 'completed', { note: 'closed: campaign already completed', completedAt: cp.completedAt || new Date() })
+  }
+}
 async function finishCampaigns() {
   await expireStale(await cfg())
+  await healBookings()
   for (const cp of await C('bsCampaigns').find({ status: { $in: ['scheduled', 'running'] } }).toArray()) {
     const open = await C('bsMessages').countDocuments({ campaignId: cp._id, test: false, status: { $in: ['queued', 'processing', 'submitted'] } })
     const started = await C('bsMessages').countDocuments({ campaignId: cp._id, test: false, status: { $ne: 'queued' } })
@@ -1772,15 +1791,32 @@ async function tick() {
     c = await cfg(); let pinned = 0
     // Single texts never wait for quiet hours: release any long deferral (e.g. set by an older worker during a rolling deploy).
     await C('bsMessages').updateMany({ status: 'queued', direction: 'out', campaignId: null, sessionId: null, system: { $ne: true }, nextAt: { $gt: new Date(Date.now() + 10 * MIN) } }, { $set: { nextAt: new Date() } })
-    while (openAccounts(c).length) {
-      const r = await C('bsMessages').findOneAndUpdate({ status: 'queued', direction: 'out', nextAt: { $lte: new Date() } }, { $set: { status: 'processing', processingAt: new Date() } }, { sort: { priority: -1, nextAt: 1 }, returnDocument: 'after' })
-      const m = r?.value !== undefined ? r.value : r; if (!m) break
-      const res = await processOne(m, c)
-      if (res === 'starved') break // no line can take a new conversation → wait for the next tick
-      if (res === 'starved_pinned' && ++pinned > 50) break // texts pinned to a line whose account is throttled: skip past them, don't block the queue
-      if ((await state()).reasons?.length) break
-      if (!(await leader())) break // lease renewed per text: a long run must not let a second worker (own rate window) start sending
+    // Fair share: system/test/single texts first, then due campaigns in rotation — every order starts on time, none waits behind another.
+    const base = () => ({ status: 'queued', direction: 'out', nextAt: { $lte: new Date() } })
+    const take = (q) => C('bsMessages').findOneAndUpdate(q, { $set: { status: 'processing', processingAt: new Date() } }, { sort: { priority: -1, nextAt: 1 }, returnDocument: 'after' }).then(r => (r?.value !== undefined ? r.value : r))
+    let camps = null, rr = 0, stop = false
+    const claim = async () => {
+      const hi = await take({ ...base(), priority: { $gt: 0 } }); if (hi) return hi
+      if (!camps) camps = await C('bsMessages').distinct('campaignId', base())
+      while (camps.length) { const i = rr++ % camps.length, m = await take({ ...base(), campaignId: camps[i] }); if (m) return m; camps.splice(i, 1) }
+      return null
     }
+    const lane = async () => {
+      let busy = 0
+      while (!stop && openAccounts(c).length) {
+        const m = await claim(); if (!m) break
+        let res; try { res = await processOne(m, c) } finally { if (m._line) release(m._line) }
+        if (res === 'busy') { if (++busy > 20 || !inflight.size) break; await new Promise(r => { freed.push(r); setTimeout(r, 6000) }); continue }
+        busy = 0
+        if (res === 'acct') break
+        // A campaign with no free line steps aside for this tick; the others keep going.
+        if ((res === 'starved' || res === 'starved_pinned') && m.campaignId) { if (camps) camps = camps.filter(x => x !== m.campaignId); continue }
+        if (res === 'starved') break // no line can take a new conversation → wait for the next tick
+        if (res === 'starved_pinned' && ++pinned > 50) { stop = true; break } // texts pinned to a throttled line: don't spin on them
+        if ((await state()).reasons?.length || !(await leader())) { stop = true; break } // lease renewed per text: no second worker starts while we send
+      }
+    }
+    await Promise.all(Array.from({ length: Math.max(1, Number(c.sendLanes) || 1) }, lane))
   } catch (e) { S.log(`[BulkESIM] tick: ${e.message}`) } finally { busy = false }
 }
 

@@ -55,8 +55,14 @@ async function call(method, path, data, headers = {}, id, retried = false) {
 }
 const items = (r) => (Array.isArray(r?.data) ? r.data : r?.data?.items || [])
 
+const fakeSend = { live: {}, max: {} }
 const sendSms = async ({ from, to, text, key, account }) => {
-  if (dry()) { if (/^\+1555/.test(to)) { const e = new Error('Invalid destination'); e.kind = 'permanent'; e.status = 400; throw e } return { ok: true, simulated: true } }
+  if (dry()) {
+    if (/^\+1555/.test(to)) { const e = new Error('Invalid destination'); e.kind = 'permanent'; e.status = 400; throw e }
+    const ms = Number(process.env.BULK_ESIM_FAKE_SEND_MS) || 0 // tests: simulate Spenza's slow send API, track overlap per line
+    if (ms) { const n = (fakeSend.live[from] = (fakeSend.live[from] || 0) + 1); fakeSend.max[from] = Math.max(fakeSend.max[from] || 0, n); await new Promise(r => setTimeout(r, ms)); fakeSend.live[from]-- }
+    return { ok: true, simulated: true }
+  }
   const r = await call('post', '/api/v1.1/sms', { fromNumber: from, toNumber: to, text }, { 'Idempotency-Key': key }, account)
   const d = r?.data || r || {}
   return { ok: true, providerId: d.messageId || d.id || d.Message_ID || d.sid || null, resp: JSON.stringify(r || null).slice(0, 600) }
@@ -128,4 +134,4 @@ function parseInbound(body) {
   return { event: b.eventType || body?.eventType || null, from: norm(b.From || b.from || b.fromNumber), to: norm(b.Owner || first(b.To) || b.to || b.toNumber || b.mdn), text: String(b.Message_Body || b.text || b.message || b.body || '').slice(0, 2000), providerId: b.Message_ID || b.id || null, direction: String(b.Direction || 'inbound').toLowerCase() }
 }
 
-module.exports = { parseStatus, resetFakeFails, name: 'spenza', MAX_ACCOUNTS, dry, configured, sharedMain, assign, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription, credit, plan, provision, replaceNumber, setSms, registerWebhook, verify, parseInbound, norm }
+module.exports = { fakeSend, parseStatus, resetFakeFails, name: 'spenza', MAX_ACCOUNTS, dry, configured, sharedMain, assign, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription, credit, plan, provision, replaceNumber, setSms, registerWebhook, verify, parseInbound, norm }
