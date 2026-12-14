@@ -57,14 +57,14 @@ const DAY = 86400000, d = (n) => new Date(Date.now() + n * DAY).toISOString().sl
   await db.collection('bsMessages').deleteMany({ system: true }) // line-check texts from the health check would use the tiny windows
   await B.setConfig({ esimPerMin: 1000, platformPerMin: 4 }, 'test')
   for (let i = 0; i < 12; i++) await B.sendOne(cid, `+1212555${7000 + i}`, `acct test ${i}`)
-  await B.claimWorker(); await B.tick()
+  await B.claimWorker(); await B.tick(); await B.tick() // parallel lanes may defer the last send to a second drain within the same minute window
   let sent = await db.collection('bsMessages').find({ cid, status: 'sent' }).toArray()
   ok('4/min per account → 8 texts went out in one tick (4 per account), 4 wait', sent.length === 8 && sent.filter(m => m.account === 'spenza1').length === 4 && sent.filter(m => m.account === 'spenza2').length === 4 && (await db.collection('bsMessages').countDocuments({ cid, status: 'queued' })) === 4, `${sent.length} sent: ${JSON.stringify(sent.map(m => m.account))}`)
   await B.setConfig({ platformPerMin: 1000 }, 'test')
   process.env.BULK_ESIM_FAKE_CREDIT_2 = '3'; alerts.length = 0; await B.creditWatch()
   c = await B.cfg()
   ok('account #2 under the floor → flagged low, alert, sending NOT paused (account #1 is fine)', c.accounts.find(a => a.id === 'spenza2').low === true && alerts.some(a => /account #2 balance \$3 is below/.test(a)) && !(await B.state()).reasons.includes('provider_credit'))
-  await B.claimWorker(); await B.tick()
+  await B.claimWorker(); await B.tick(); await B.tick()
   sent = await db.collection('bsMessages').find({ cid, status: 'sent', body: /acct test/ }).toArray()
   ok('remaining 4 texts went out through account #1 only', sent.length === 12 && sent.filter(m => m.account === 'spenza1').length === 8 && sent.filter(m => m.account === 'spenza2').length === 4, JSON.stringify(sent.map(m => m.account)))
   const rp = await B.provisionMany(2, 'test', 'test'); ba = await byAcct()

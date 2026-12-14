@@ -1566,7 +1566,7 @@ const me = id('w')
 const win = { acct: {}, esim: {} }
 const inflight = new Set() // lines with a send in progress: one text at a time per line (Spenza takes ~5 s per send)
 let freed = [] // lanes waiting for a busy line to finish its send
-const release = (id) => { inflight.delete(id); freed.splice(0).forEach(r => r()) }
+const release = (id) => { inflight.delete(id); const r = freed.shift(); if (r) r() } // hand the freed line to ONE waiting lane, not all (avoids a thundering herd that all re-collide)
 const lineRoom = (e, c) => !inflight.has(e._id) && roomIn(win.esim[e._id] ||= [], c.esimPerMin)
 const roomIn = (arr, per) => { const t = Date.now() - MIN; while (arr.length && arr[0] < t) arr.shift(); return arr.length < per }
 // An account can take another text now: not low on credit, our own minute window has room, and Spenza's headers don't say exhausted.
@@ -1784,7 +1784,7 @@ async function tick() {
       while (!stop && openAccounts(c).length) {
         const m = await claim(); if (!m) break
         let res; try { res = await processOne(m, c) } finally { if (m._line) release(m._line) }
-        if (res === 'busy') { if (++busy > 20 || !inflight.size) break; await new Promise(r => { freed.push(r); setTimeout(r, 6000) }); continue }
+        if (res === 'busy') { if (++busy > 40 || !inflight.size) break; await new Promise(r => { let done = false; const w = () => { if (done) return; done = true; const i = freed.indexOf(w); if (i >= 0) freed.splice(i, 1); r() }; freed.push(w); setTimeout(w, 2000) }); continue } // wait for a line to free (woken one-at-a-time by release), 2 s fallback
         busy = 0
         if (res === 'acct') break
         // A campaign with no free line steps aside for this tick; the others keep going.
