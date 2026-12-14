@@ -17,11 +17,11 @@ module.exports = {
     cross: ['有域名了？用防封主机托管', '您的网站值得一个离岸的家'],
     lines: _p => [
       'DMCA-ignored 离岸服务器',
-      'Anti-Red 扫描器在机器人和举报者进入前拦截',
+      'X-Red 扫描器在机器人和举报者进入前拦截',
       '完整 cPanel、免费 SSL、按周或按月付费',
     ],
     price: p => `${p.hostingWeekly}/周 或 ${p.hostingMonthly}/月`,
-    button: '打开 Anti-Red 主机',
+    button: '打开 X-Red Offshore Hosting',
   },
   leads_validation: {
     hooks: ["数字游民：用笔记本在任何国家找客户", "创业者：今天就拿到第一份潜在客户名单", "本地商家：触达您区号内的机主", "代理机构：为每位客户提供已验证线索", "销售团队：别再拨打空号"],

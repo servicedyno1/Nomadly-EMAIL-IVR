@@ -41,7 +41,7 @@ const SCREENS = [
 
 // Nomadly product screens — bot-only products (no web screenshots, use AI artwork).
 const NOMADLY_SCREENS = [
-  { id: 'nm-hosting', title: 'Anti-Red hosting that keeps your site online', pillar: 'feature', product: 'hosting' },
+  { id: 'nm-hosting', title: 'X-Red Offshore Hosting that keeps your site online', pillar: 'feature', product: 'hosting' },
   { id: 'nm-hosting-gold', title: 'Golden hosting: captcha, geo-block, full protection', pillar: 'feature', product: 'hosting' },
   { id: 'nm-domains', title: 'Bulletproof domains with DNS and privacy', pillar: 'feature', product: 'domains' },
   { id: 'nm-vps', title: 'VPS and RDP servers in minutes', pillar: 'feature', product: 'vps' },

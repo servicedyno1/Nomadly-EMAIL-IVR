@@ -4237,3 +4237,9 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - Main bot (app-main, CLOUDIVR_WEB_ON=true): all 12-13/12-14 fixes live — tn-reply, support-rules.js, esim.js charge fix, frontend build has "web texting number" card + "Each reply costs". /public/mobile-offer available:true.
 - WL bots (wl/voodoo/proshop): bot-side changes live; their cloudivr-web copies are older (still have req.body→buyMobile) BUT CloudIVR web is OFF there (no CLOUDIVR_WEB_ON; API path returns SPA HTML) → not exposed. If CloudIVR web is ever enabled on a WL brand, ship the current cloudivr-web first.
 - BulkSMS after deploy: BULK_ESIM_WORKER=true kept, lease fresh, no pause. 1,822 queued = 2 scheduled campaigns (VoodooLand cp_f24b497618ad 413 @15:00Z, line ESIM-0366; Nomadly:5438168382 cp_28747c6ad661 1,409 @17:00Z, ESIM-0367/68/69) — per-order lines pre-provisioned 6h ahead, all healthy. Testers now ESIM-0364/0365.
+
+## 2026-12-14 — Channel/promo ads: rename "Anti-Red" → "X-Red Offshore Hosting"
+- User: don't use the word "Anti-red" in channel posts. Replaced customer-visible wording only (left internal keys antired_hosting/nm-hosting, image filenames, and the bot-wide hosting menu button in lang/*.js).
+- channel-ads.js: NOMADLY_WHATS_NEW headline, nomadlyFacts hosting line, AI system prompt intro + a hard guard ("never write anti-red/anti red/antired"). channel-ads-studio.js: nm-hosting screen title. promo-copy/{en,fr,hi,zh}.js antired_hosting: scanner bullet → "X-Red scanner", button → "Open X-Red Offshore Hosting" (localized).
+- Verified: renderChannelPost renders all 4 langs with the new term, deep-link button intact; node --check passes; no customer-visible "anti-red" left in channel-post surfaces.
+- Deploy: via Save to Github (these are backend .js; channel posts regenerate on next scheduled run).
