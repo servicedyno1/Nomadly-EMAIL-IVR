@@ -4243,3 +4243,10 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - channel-ads.js: NOMADLY_WHATS_NEW headline, nomadlyFacts hosting line, AI system prompt intro + a hard guard ("never write anti-red/anti red/antired"). channel-ads-studio.js: nm-hosting screen title. promo-copy/{en,fr,hi,zh}.js antired_hosting: scanner bullet → "X-Red scanner", button → "Open X-Red Offshore Hosting" (localized).
 - Verified: renderChannelPost renders all 4 langs with the new term, deep-link button intact; node --check passes; no customer-visible "anti-red" left in channel-post surfaces.
 - Deploy: via Save to Github (these are backend .js; channel posts regenerate on next scheduled run).
+
+## 2026-12-14 — Bot: US toll-free numbers now sourced from Retell
+- Context: Plivo toll-free 18883695301 unreachable (carrier intercept; app/answer_url binding correct; Plivo TFV not enabled on account; 0 plivoCalls). Plivo local numbers (+12533699734/9783) DID receive calls (plivoCalls Dec 8). User chose: change toll-free provider in the bot to Retell.
+- _index.js: new tollFreeViaRetell(results, cc, type, areaCode) — US + toll_free + retell.selling() → retell.searchNumbers (5); falls back to the Telnyx/Twilio toll-free list if Retell returns none; all toll-free tagged _callerIdForward:false (🚫 line shown on Business). Applied in BOTH cp number-search blocks, before cpForBusiness. Local unchanged (Plivo local on Business still 📲).
+- telnyxPaidCheckout: new Retell branch (ctx.provider==='retell' || retell.isRtSearched) → retell.buyNumber (same {phone_numbers[0], _provider:'retell'} shape as Plivo); failure → admin alert + refund (null).
+- Verified: node --check; stubbed unit test 5/5 (US TF→Retell, local untouched, non-US untouched, empty→fallback, Retell off→unchanged). Prod: NUMBER_PROVIDERS=retell,infobip,2chat + RETELL_API_KEY set → active on deploy.
+- NOT tested: a real paid Retell toll-free purchase end-to-end (live API/charges). Do one test buy after deploy.
