@@ -1,5 +1,23 @@
 ## 2026-12-16 — oneGuard admin approval flow + test fixes
 
+### Alcazar Networks added to BulkSMS number lookup chain
+- **Root cause of "number lookup unavailable"**: Alcazar was used for leads validation but was NOT in the BulkSMS lookup chain (Bird → SW → AWS → Infobip). When all 4 returned nothing, the error fired.
+- **Fix**: Added `alcazarLookup()` as 5th provider in `lookupOne()` — Bird → SignalWire → AWS → Infobip → **Alcazar**. Maps WIRELESS→mobile, LANDLINE→fixed line, VOIP→voip. US/CA only (11-digit numbers starting with 1). Falls back gracefully on key missing or API error.
+- Updated error message from "number lookup unavailable" to "all lookup providers returned no result"
+- Updated admin alert to list all providers tried and point to `/bulktest`
+
+### Clearer tester line alerts + /bulktest status command
+- **Alert rewrites**: Replaced internal jargon ("customer test buttons are hidden") with plain language ("Campaign testing is OFF / ON for all customers")
+- **`/bulktest` command**: Shows full testing status — test line health, replacement status, Alcazar key status, Bird/SW availability. Previously just ran a health check and said "done."
+- Unhealthy tester alert now says "A replacement will be ordered automatically" and "Check status: /bulktest"
+- Failed replacement alert now says "Campaign testing stays OFF until a new test line is bought. Run /bulkprovision to retry."
+- Successful join alert now says "Campaign testing is back ON for all customers."
+
+### Business email /inbox and /bizinbox commands
+- `/inbox` for users: Opens inbox directly without add-new-address menu clutter
+- `/bizinbox` for admin: Shows admin email domains with Open inbox button
+- Admin domain-ready notification now includes the inbox button (was missing for admin-owned domains)
+
 ### Admin approval flow for oneGuard
 - **New `/bulkguard <cid> unblock` action**: Clears blocked/testOff/strikes, sets `approved: true` with audit trail (`approvedBy`, `approvedAt`). Guard still watches — if user re-offends, they get flagged again.
 - **Inline Telegram buttons on all guard alerts**: Every guard notification (level 1 slowdown, level 2 strike, level 3 block, test removal) now includes `[✅ Unblock]` and `[🛡️ Trust]` buttons for one-tap admin action.

@@ -489,7 +489,20 @@ async function admin(chatId, message, say) {
     case '/bulkresume': await B.resume('admin'); await B.creditWatch(); return say(`▶️ ${(await B.state()).reasons?.length ? `Still paused: ${(await B.state()).reasons.join(', ')}` : 'Sending.'}`)
     case '/bulkset': return a1 ? ok(await B.setConfig({ [a1]: rest[0] }, by)) : say(`Settings:\n${Object.entries(await B.cfg()).filter(([k]) => k !== 'accounts').map(([k, v]) => `${k} = ${v}`).join('\n')}`)
     case '/bulkprovision': return ok(await B.provisionOne('admin', by))
-    case '/bulktest': await B.healthCheck(); return say('🩺 Health check done. /bulk to see results.')
+    case '/bulktest': {
+      const ts = await B.testStatus()
+      const lines = [`🧪 <b>Campaign testing status</b>\n`]
+      lines.push(ts.testingOn ? '✅ Testing is <b>ON</b> — customers can test campaigns.' : '⚠️ Testing is <b>OFF</b> — customers cannot test right now.')
+      if (ts.tester) {
+        lines.push(`\nTest line: ${ts.tester.id} ${ts.tester.msisdn || '(no number yet)'}`)
+        lines.push(`Status: ${ts.tester.status} · Health: ${ts.tester.health}`)
+      } else { lines.push('\nNo test line provisioned.') }
+      if (ts.replacement) lines.push(`Replacement: ${ts.replacement.status}${ts.replacement.newLine ? ` → ${ts.replacement.newLine}` : ''} (${new Date(ts.replacement.at).toISOString().slice(0, 16)})`)
+      lines.push(`\n<b>Number lookups</b>`)
+      lines.push(`Alcazar: ${ts.lookupAlcazar ? '✅ key set' : '❌ API_ALCAZAR not set'}`)
+      lines.push(`Bird/SW/AWS/IB: ${ts.lookupBird ? '✅ available' : '❌ not configured'}`)
+      return say(lines.join('\n'))
+    }
     case '/bulkreplace': { const r = await B.replaceEsim(a1, rest.join(' ') || 'admin', by); return r.error || r.ok ? ok(r) : say(r.bought ? `⚠️ Spenza could not replace the number — new line ${r.bought} ordered instead.` : `❌ Spenza could not replace the number and ordering a new line failed: ${r.buyError}`) }
     case '/bulklimit': return ok(await B.setCustomer(a1, { dailyLimit: rest[0] }, by))
     case '/bulksuspend': return ok(await B.setCustomer(a1, { status: 'suspended' }, by))
