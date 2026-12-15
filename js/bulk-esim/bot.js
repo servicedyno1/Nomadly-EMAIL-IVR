@@ -501,7 +501,19 @@ async function admin(chatId, message, say) {
     case '/bulkplan': { const p = await B.plan(await B.cfg()); return say(`📐 <b>Capacity plan</b> · ${p.lines} line(s), ceiling ${p.maxLines} · busiest day in the window: ${p.peak} SMS\nday · booked → target · have · ceiling · lines to buy\n${p.rows.map(r => `${r.date} · ${r.booked} → ${r.target} · ${r.have} · ${r.ceiling} · ${r.short ? `+${r.short}` : 'ok'}`).join('\n')}\nTarget = booked + room for one more full booking, never below the busiest recent day; capped by the Spenza rate × open hours.`) }
     case '/bulklines': { const L = await B.lineHistory(14); return say(L.length ? `📒 <b>Line history (14 days)</b> · n = new conversations · in = replies · ⛔ = STOPs\n${L.map(x => `\n<b>${x.id}</b> ${x.msisdn || '—'} · ${x.status}/${x.health} · age ${x.age}d · lifetime ${x.stats?.sent || 0} sent / ${x.stats?.failed || 0} failed${x.incidents.length ? `\n  ⚠️ ${x.incidents.map(i => `${i.type}${i.why ? ` (${i.why})` : ''} at age ${i.age ?? '?'}d`).join(', ')}` : ''}${x.days.map(d => `\n  ${d.day} age ${d.age}d: ${d.n} new · ${d.out} out · ${d.sent} sent · ${d.failed} failed · ${d.in} in · ⛔${d.stops}`).join('')}`).join('\n')}` : 'No lines yet.') }
     case '/bulkreport': { const rows = await B.db().collection('bsMessages').aggregate([{ $match: { direction: 'out', createdAt: { $gt: new Date(Date.now() - 7 * 86400000) } } }, { $group: { _id: { d: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, s: '$status' }, n: { $sum: 1 } } }, { $sort: { '_id.d': 1 } }]).toArray(); return say(`📊 Last 7 days\n${rows.map(r => `${r._id.d} ${r._id.s}: ${r.n}`).join('\n') || 'No traffic.'}`) }
-    case '/bulkguard': { if (a1) return ok(await B.oneGuardSet(a1, rest[0], by)); const g = await B.oneGuardList(); return say(g.length ? `🕵️ <b>Single-text guard</b>\n${g.map(x => `${x._id}${x.username ? ` @${x.username}` : ''} · ${x.oneGuard.trusted ? 'trusted' : x.oneGuard.blocked ? '⛔ blocked' : x.oneGuard.testOff && !x.oneGuard.strikes ? '🧪 tests removed' : x.oneGuard.level === 2 ? '🚧 refused for 24 h' : 'slowed'}${x.oneGuard.strikes ? ` · ${x.oneGuard.strikes} strike(s)` : ''}`).join('\n')}\n\n/bulkguard &lt;customer&gt; clear | trust` : 'Nobody flagged. Single texts are unlimited only when /bulkset freeOneSends 0.') }
+    case '/bulkguard': {
+      if (a1) return ok(await B.oneGuardSet(a1, rest[0], by))
+      const g = await B.oneGuardList()
+      if (!g.length) return say('Nobody flagged. Single texts are unlimited only when /bulkset freeOneSends 0.')
+      const lines = g.map(x => {
+        const st = x.oneGuard.trusted ? '✅ trusted' : x.oneGuard.approved ? '🔓 approved (watching)' : x.oneGuard.blocked ? '⛔ blocked' : x.oneGuard.testOff && !x.oneGuard.strikes ? '🧪 tests removed' : x.oneGuard.level === 2 ? '🚧 refused 24 h' : '🕵️ slowed'
+        return `${x._id}${x.username ? ` @${x.username}` : ''} · ${st}${x.oneGuard.strikes ? ` · ${x.oneGuard.strikes} strike(s)` : ''}${x.oneGuard.approvedBy ? ` · approved by ${x.oneGuard.approvedBy}` : ''}`
+      })
+      const buttons = g.filter(x => !x.oneGuard.trusted).map(x => [{ text: `✅ Unblock ${x._id.split(':').pop()}`, callback_data: `bg:u:${x._id}` }, { text: `🛡️ Trust`, callback_data: `bg:t:${x._id}` }])
+      const text = `🕵️ <b>Single-text guard</b>\n${lines.join('\n')}\n\n/bulkguard &lt;customer&gt; unblock | clear | trust`
+      if (buttons.length && BOT) { await BOT.sendMessage(chatId, text, { parse_mode: 'HTML', reply_markup: { inline_keyboard: buttons } }).catch(() => say(text)); return true }
+      return say(text)
+    }
     case '/bulkbackfill': {
       const nameOfCol = T?.db?.collection('nameOf')
       if (!nameOfCol) return say('⚠️ Main DB nameOf collection not available.')
@@ -528,7 +540,7 @@ async function sendAdmin(bot, n) {
   const id = process.env.TELEGRAM_ADMIN_CHAT_ID, title = String(n.text).split('\n')[1]?.replace(/<[^>]+>/g, '').slice(0, 80)
   if (!id) return true
   try {
-    await bot.sendMessage(id, `${n.text}\n— <b>${process.env.CHAT_BOT_NAME || 'Nomadly Bot'}</b>`, { parse_mode: 'HTML', disable_web_page_preview: true })
+    await bot.sendMessage(id, `${n.text}\n— <b>${process.env.CHAT_BOT_NAME || 'Nomadly Bot'}</b>`, { parse_mode: 'HTML', disable_web_page_preview: true, ...(n.reply_markup ? { reply_markup: n.reply_markup } : {}) })
     console.log(`[BulkESIM] admin alert delivered: ${title}`); return true
   } catch (e) { console.log(`[BulkESIM] admin alert failed (try ${(n.tries || 0) + 1}): ${title} — ${e.message}`); return false }
 }
@@ -631,9 +643,23 @@ async function onReview(q, { saveInfo, send, lang }) {
   }
   return true
 }
+// Admin taps [Unblock] or [Trust] on a guard alert → apply the action and update the button row.
+async function onGuardAction(q) {
+  const chatId = q.message?.chat?.id, mid = q.message?.message_id, adminId = process.env.TELEGRAM_ADMIN_CHAT_ID
+  if (!adminId || String(chatId) !== String(adminId)) { await BOT?.answerCallbackQuery(q.id, { text: 'Admin only.' }).catch(() => {}); return true }
+  const parts = String(q.data).split(':'), act = parts[1], cid = parts.slice(2).join(':')
+  const what = act === 'u' ? 'unblock' : act === 't' ? 'trust' : act === 'c' ? 'clear' : null
+  if (!what || !cid) { await BOT?.answerCallbackQuery(q.id, { text: 'Unknown action.' }).catch(() => {}); return true }
+  const r = await B.oneGuardSet(cid, what, `admin:${chatId}`)
+  const label = r.error ? `⚠️ ${r.error}` : `✅ ${what === 'trust' ? 'Trusted' : what === 'unblock' ? 'Unblocked' : 'Cleared'}: ${cid}`
+  await BOT?.editMessageReplyMarkup({ inline_keyboard: [[{ text: label, callback_data: 'noop' }]] }, { chat_id: chatId, message_id: mid }).catch(() => {})
+  await BOT?.answerCallbackQuery(q.id, { text: r.error || `Done — ${what}` }).catch(() => {})
+  return true
+}
 // Inline "Reply" under an incoming text → reply mode.
 async function onCallback(q, { set, state, saveInfo, send, lang = 'en' }) {
   if (String(q.data || '').startsWith('bse-rv:')) return onReview(q, { saveInfo, send, lang })
+  if (String(q.data || '').startsWith('bg:')) return onGuardAction(q)
   const sid = String(q.data || '').split(':')[1], chatId = q.message?.chat?.id
   if (await B.closed()) { await send(chatId, t(lang, 'closed')); return true }
   const s = sid && await B.db().collection('bsSessions').findOne({ _id: sid, cid: B.cidOf(brand(), chatId) }); if (!s) return false

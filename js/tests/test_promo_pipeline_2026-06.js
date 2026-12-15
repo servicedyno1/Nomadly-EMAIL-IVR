@@ -9,6 +9,7 @@ process.env.CHAT_BOT_BRAND = process.env.CHAT_BOT_BRAND || 'Nomadly'
 process.env.VPS_ENABLED = 'true'
 process.env.HIDE_SMS_APP = 'false'
 process.env.EMAIL_BLAST_ON = 'true'
+process.env.MARKETPLACE_ON = 'true'
 delete process.env.APP_OPEN_API_KEY // static copy only — no OpenAI in tests
 delete process.env.PROMO_CADENCE
 
@@ -59,8 +60,8 @@ async function main() {
     }
   }
   ok(`all ${LANGS.length * pc.THEMES.length * 2}+ variants pass copy rules (worst ${worst} chars)`, violations.length === 0, violations.slice(0, 5).join(' | '))
-  ok('brand words preserved (Anti-Red / Bulletproof / DMCA-ignored) in EN hosting + domains ads',
-    /Anti-Red/.test(pc.renderPromo({ theme: 'antired_hosting', lang: 'en', prices }).text) &&
+  ok('brand words preserved (X-Red / Bulletproof / DMCA-ignored) in EN hosting + domains ads',
+    /X-Red/.test(pc.renderPromo({ theme: 'antired_hosting', lang: 'en', prices }).text) &&
     /DMCA-ignored/.test(pc.renderPromo({ theme: 'antired_hosting', lang: 'en', prices }).text) &&
     /Bulletproof/i.test(pc.renderPromo({ theme: 'domains_shortener', lang: 'en', prices }).text))
   const first = pc.renderPromo({ theme: 'cloudphone', lang: 'en', prices, couponLine: COUPON }).text.split('\n')[0]
