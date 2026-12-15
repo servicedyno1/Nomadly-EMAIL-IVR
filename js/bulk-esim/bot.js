@@ -502,15 +502,16 @@ async function admin(chatId, message, say) {
     case '/bulklines': { const L = await B.lineHistory(14); return say(L.length ? `📒 <b>Line history (14 days)</b> · n = new conversations · in = replies · ⛔ = STOPs\n${L.map(x => `\n<b>${x.id}</b> ${x.msisdn || '—'} · ${x.status}/${x.health} · age ${x.age}d · lifetime ${x.stats?.sent || 0} sent / ${x.stats?.failed || 0} failed${x.incidents.length ? `\n  ⚠️ ${x.incidents.map(i => `${i.type}${i.why ? ` (${i.why})` : ''} at age ${i.age ?? '?'}d`).join(', ')}` : ''}${x.days.map(d => `\n  ${d.day} age ${d.age}d: ${d.n} new · ${d.out} out · ${d.sent} sent · ${d.failed} failed · ${d.in} in · ⛔${d.stops}`).join('')}`).join('\n')}` : 'No lines yet.') }
     case '/bulkreport': { const rows = await B.db().collection('bsMessages').aggregate([{ $match: { direction: 'out', createdAt: { $gt: new Date(Date.now() - 7 * 86400000) } } }, { $group: { _id: { d: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, s: '$status' }, n: { $sum: 1 } } }, { $sort: { '_id.d': 1 } }]).toArray(); return say(`📊 Last 7 days\n${rows.map(r => `${r._id.d} ${r._id.s}: ${r.n}`).join('\n') || 'No traffic.'}`) }
     case '/bulkguard': {
-      if (a1) return ok(await B.oneGuardSet(a1, rest[0], by))
-      const g = await B.oneGuardList()
-      if (!g.length) return say('Nobody flagged. Single texts are unlimited only when /bulkset freeOneSends 0.')
+      if (a1 && a1 !== 'all') return ok(await B.oneGuardSet(a1, rest[0], by))
+      const showAll = a1 === 'all', g = await B.oneGuardList(showAll)
+      if (!g.length) return say(showAll ? 'No guard records at all.' : '✅ Nobody currently flagged.\n/bulkguard all — show resolved entries too')
       const lines = g.map(x => {
-        const st = x.oneGuard.trusted ? '✅ trusted' : x.oneGuard.approved ? '🔓 approved (watching)' : x.oneGuard.blocked ? '⛔ blocked' : x.oneGuard.testOff && !x.oneGuard.strikes ? '🧪 tests removed' : x.oneGuard.level === 2 ? '🚧 refused 24 h' : '🕵️ slowed'
-        return `${x._id}${x.username ? ` @${x.username}` : ''} · ${st}${x.oneGuard.strikes ? ` · ${x.oneGuard.strikes} strike(s)` : ''}${x.oneGuard.approvedBy ? ` · approved by ${x.oneGuard.approvedBy}` : ''}`
+        const st = x.oneGuard.blocked ? '⛔ blocked' : x.oneGuard.testOff && !x.oneGuard.strikes ? '🧪 tests removed' : x.oneGuard.strikes ? `🚧 ${x.oneGuard.strikes} strike(s)` : x.oneGuard.trusted ? '✅ trusted' : x.oneGuard.approved ? '🔓 approved' : '🕵️ slowed'
+        return `${x._id}${x.username ? ` @${x.username}` : ''} · ${st}`
       })
-      const buttons = g.filter(x => !x.oneGuard.trusted).map(x => [{ text: `✅ Unblock ${x._id.split(':').pop()}`, callback_data: `bg:u:${x._id}` }, { text: `🛡️ Trust`, callback_data: `bg:t:${x._id}` }])
-      const text = `🕵️ <b>Single-text guard</b>\n${lines.join('\n')}\n\n/bulkguard &lt;customer&gt; unblock | clear | trust`
+      const active = g.filter(x => !x.oneGuard.trusted && !x.oneGuard.approved)
+      const buttons = active.map(x => [{ text: `✅ Unblock ${x._id.split(':').pop()}`, callback_data: `bg:u:${x._id}` }, { text: `🛡️ Trust`, callback_data: `bg:t:${x._id}` }])
+      const text = `🕵️ <b>Single-text guard</b>${showAll ? ' (all)' : ''}\n${lines.join('\n')}\n\n/bulkguard &lt;cid&gt; unblock | clear | trust${showAll ? '' : '\n/bulkguard all — include resolved'}`
       if (buttons.length && BOT) { await BOT.sendMessage(chatId, text, { parse_mode: 'HTML', reply_markup: { inline_keyboard: buttons } }).catch(() => say(text)); return true }
       return say(text)
     }
@@ -652,7 +653,15 @@ async function onGuardAction(q) {
   if (!what || !cid) { await BOT?.answerCallbackQuery(q.id, { text: 'Unknown action.' }).catch(() => {}); return true }
   const r = await B.oneGuardSet(cid, what, `admin:${chatId}`)
   const label = r.error ? `⚠️ ${r.error}` : `✅ ${what === 'trust' ? 'Trusted' : what === 'unblock' ? 'Unblocked' : 'Cleared'}: ${cid}`
-  await BOT?.editMessageReplyMarkup({ inline_keyboard: [[{ text: label, callback_data: 'noop' }]] }, { chat_id: chatId, message_id: mid }).catch(() => {})
+  // Replace the entire message with the result + updated list
+  const remaining = r.error ? [] : await B.oneGuardList(false)
+  const listText = remaining.length
+    ? remaining.map(x => `${x._id}${x.username ? ` @${x.username}` : ''} · ${x.oneGuard.blocked ? '⛔ blocked' : x.oneGuard.strikes ? `🚧 ${x.oneGuard.strikes} strike(s)` : x.oneGuard.testOff ? '🧪 tests removed' : '🕵️ slowed'}`).join('\n')
+    : ''
+  const active = remaining.filter(x => !x.oneGuard.trusted && !x.oneGuard.approved)
+  const newButtons = active.map(x => [{ text: `✅ Unblock ${x._id.split(':').pop()}`, callback_data: `bg:u:${x._id}` }, { text: `🛡️ Trust`, callback_data: `bg:t:${x._id}` }])
+  const updatedText = `${label}\n\n${listText ? `🕵️ <b>Still flagged:</b>\n${listText}` : '✅ No one left flagged.'}`
+  await BOT?.editMessageText(updatedText, { chat_id: chatId, message_id: mid, parse_mode: 'HTML', ...(newButtons.length ? { reply_markup: { inline_keyboard: newButtons } } : {}) }).catch(() => {})
   await BOT?.answerCallbackQuery(q.id, { text: r.error || `Done — ${what}` }).catch(() => {})
   return true
 }
