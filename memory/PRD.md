@@ -47,7 +47,15 @@ Multi-brand telecom platform with virtual numbers, IVR, call forwarding, voicema
     - Asterisk pjsip_zadarma.conf and dialplan created
     - Provider adapter built: `/app/js/zadarma/provider.js`
 
-### Provider Comparison (US Local Numbers)
+### Completed 2026-12-15
+12. **Resting-line reuse & low-balance alerts**
+    - `orders.allocate()` skips purchasing when resting service lines return before the booking's `startAt`
+    - `fleet()` counts resting lines as future capacity (prevents redundant autoscale purchases)
+    - `launchBooking()` sends proactive "💳 low balance" alert when a new order arrives and Spenza credit is insufficient
+    - Admin gets "⏳ resting line(s) come back" notification instead of buying $10 duplicates
+    - Test: `js/tests/test_bulk_esim_resting_reuse.js` — 6/6 pass
+    - Regression: per_order 36/36, plan_missing 16/16, engine 60/60 — all pass
+    - Files: `js/bulk-esim/orders.js`, `js/bulk-esim/core.js`
 | Provider | Setup | Monthly | Inbound/min | Status |
 |----------|-------|---------|-------------|--------|
 | Telnyx | $1 | $1 | ~$0.01 | Active (current) |
