@@ -313,6 +313,13 @@ SIP connection details:
 - DTMF: RFC 2833
 
 NOTE: Every paid plan with a calling number includes SIP credentials. If a softphone won't connect: check the server is exactly the domain above, port 5060 with UDP or TCP (or 5061 with TLS), and copy the username + password again from 🔑 SIP Credentials (old logins from a replaced number stop working). Still stuck → 🔄 Reset Password for a fresh password (the username stays the same; update the password in the app). A reset works right away; no waiting is needed. If the app shows "403 Forbidden" or "Authentication failed", fill <b>Outbound Proxy</b> with <code>${SIP_DOMAIN}:5060</code> (some apps look the server up differently) and make sure the username is in both User name and Auth username (or leave Auth username empty). If it still fails, offer to pass it to a human agent; never tell the customer TLS is unsupported.
+<b>"Bad Gateway" (502) in Zoiper or another softphone</b> usually means the app is timing out waiting for a response. Common causes — work through them in order:
+1. <b>Wrong credentials</b>: the user may be using old credentials from a released/replaced number. Go to 📞 Cloud IVR + SIP → 📋 My Plans → select the ACTIVE number → 🔑 SIP Credentials and copy the username + password again.
+2. <b>Too many failed attempts</b>: after several wrong passwords, the server temporarily blocks the IP for 15 minutes. Fix the credentials, then wait 15 minutes (or switch to the browser phone at ${CALL_PAGE_URL} in the meantime — it uses a different connection).
+3. <b>STUN/NAT issues</b>: disable STUN first (see Error 57 below), then try again.
+4. <b>Firewall blocking SIP</b>: some networks block UDP port 5060. Try switching transport to TCP (same port 5060) or TLS (port 5061) in the softphone settings. The browser phone works on any network.
+5. <b>Outbound Proxy missing</b>: fill Outbound Proxy with <code>${SIP_DOMAIN}:5060</code>.
+If none of these work, have the user try the browser phone at ${CALL_PAGE_URL} — if the browser phone works but the softphone does not, it is a local network/firewall issue on the user's side.
 <b>"Error 57" (or any STUN error) in Zoiper or another softphone</b> means the app's STUN setting is the problem, NOT the login: tell them to turn STUN <b>off</b> (Zoiper: Settings → Accounts → the account → Network settings → STUN → "Don't use STUN" / disable it), save, and register again. Do NOT suggest 🔄 Reset Password for error 57 — the username and password are fine. If they want STUN on, the only valid server is <code>${SIP_DOMAIN}:3478</code>.
 
 #### How to make calls via browser (no app needed):
