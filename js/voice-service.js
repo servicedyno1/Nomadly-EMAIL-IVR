@@ -2601,6 +2601,13 @@ function handleCallBridged(payload) {
 
 // Desk phones / softphone apps ring only on plans with SIP. On browser-phone plans (Starter) the line rings only while the
 // owner's CloudIVR tab is open with "Ring me in the browser" on.
+// SIP URI for ringing a number's softphone: Kamailio-managed credentials register on the number's own domain, not sip.telnyx.com.
+function sipUriOf(num) {
+  const user = num.telnyxSipUsername || num.sipUsername
+  const isKam = num.telnyxCredentialId && String(num.telnyxCredentialId).startsWith('kam:')
+  const domain = isKam ? (num.sipDomain || 'sip.speechcue.com') : 'sip.telnyx.com'
+  return `sip:${user}@${domain}`
+}
 function sipRingable(num, chatId) {
   if (!num?.sipUsername) return false
   if (canAccessFeature(num.plan, 'sipCredentials')) return true
@@ -2907,7 +2914,7 @@ async function handleCallInitiated(payload) {
   if (hasSip && !hasIvr && !hasForwardAlways && !sessionRef.offHours && !landedNum) {
     sessionRef.phase = 'ringing_sip'
     const sipUser = num.telnyxSipUsername || num.sipUsername
-    const sipUri = `sip:${sipUser}@sip.telnyx.com`
+    const sipUri = sipUriOf(num)
     const ringTimeout = fwdConfig?.ringTimeout || 25
     const vmConfig = num.features?.voicemail
     log(`[Voice] Ringing SIP device (unanswered): ${sipUri} for ${num.phoneNumber} (timeout: ${ringTimeout}s)`)
@@ -4492,7 +4499,7 @@ async function handleCallAnswered(payload) {
   if (sipRingable(num, chatId) && session.phase !== 'ringing_sip') {
     session.phase = 'ringing_sip'
     const sipUser = num.telnyxSipUsername || num.sipUsername
-    const sipUri = `sip:${sipUser}@sip.telnyx.com`
+    const sipUri = sipUriOf(num)
     const ringTimeout = fwdConfig?.ringTimeout || 25
     log(`[Voice] Ringing SIP device (answered path): ${sipUri} for ${num.phoneNumber} (timeout: ${ringTimeout}s)`)
     require('./sip-presence').noteIfOffline({ db: _db, bot: _bot, chatId, num, from: formatPhone(from), web: require('./cloudivr-web/notify.js').isWebChatId(chatId), log }).catch(e => log(`[SipPresence] ${e.message}`))
@@ -4606,7 +4613,7 @@ async function dialExtension(id, session, ext, ivrL) {
 async function ringOwnDevices(id, session, o, ivrL) {
   const { num, chatId } = session
   if (!num.sipUsername) return ivrKeyNoAnswer(id, session, o, ivrL)
-  const sipUri = `sip:${num.telnyxSipUsername || num.sipUsername}@sip.telnyx.com`
+  const sipUri = sipUriOf(num)
   const ringSecs = Math.min(60, Math.max(10, Number(o.ringSecs) || 25))
   session.phase = 'ringing_sip'
   holdPlayback[id] = _telnyxApi.playbackStart(id, RINGBACK_URL, { loop: 'infinity' }).catch(() => {}).finally(() => setTimeout(() => delete holdPlayback[id], 60000))
