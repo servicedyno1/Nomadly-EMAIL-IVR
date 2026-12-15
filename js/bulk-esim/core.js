@@ -78,7 +78,7 @@ const acctIds = (c) => c.accounts.map(a => a.id)
 // Combined outbound rate of every account (each one is capped by Spenza on its own).
 const ratePerMin = (c) => c.accounts.reduce((a, x) => a + x.perMin, 0) || c.platformPerMin
 const setAccount = (id, set) => { const ins = { addedAt: new Date(), n: Number(String(id).replace(/\D/g, '')) || 1, status: 'active' }; for (const k of Object.keys(set)) delete ins[k]; return C('bsAccounts').updateOne({ _id: id }, { $set: { ...set, updatedAt: new Date() }, $setOnInsert: ins }, { upsert: true }) }
-const roleTag = (e) => (e.role === 'tester' ? ' (tester line — customer test buttons are hidden until its new number passes the delivery check)' : e.role === 'monitor' ? ' (monitor line)' : '')
+const roleTag = (e) => (e.role === 'tester' ? ' ⚠️ This is the test line — campaign testing is OFF for all customers until the replacement passes its delivery check.' : e.role === 'monitor' ? ' (monitor line)' : '')
 const acctLabel = (id) => `BulkSMS account #${String(id).replace(/\D/g, '') || 1}`
 const dayKey = (t, c) => new Date(new Date(t).getTime() - (c.resetHourUtc || 0) * HOUR).toISOString().slice(0, 10)
 const nextReset = (c) => { const d = new Date(Date.now() - c.resetHourUtc * HOUR); d.setUTCHours(0, 0, 0, 0); return new Date(d.getTime() + DAY + c.resetHourUtc * HOUR) }
@@ -436,7 +436,7 @@ async function replaceEsim(eid, reason, by, { keepOnFail = false } = {}) {
   // Per-order line: the order sweep rebuys it under the customer's dedication. Pool/aux line: order a fresh one here.
   if (e.orderBooking) { await C('bsReplacements').insertOne({ oldEsimId: eid, reason, providerRef: e.iccid, status: 'per_order_resweep', by: by || 'system', at: new Date() }); audit('replace', { esimId: eid, reason, by, perOrder: true }); return { ok: true, perOrder: true } }
   const bought = await orderOrQueue(`replacement of ${eid} (${reason})`, by || 'system', e.role || 'service', e.account, eid)
-  if (!bought.queued) alert(bought.ok ? `🆕 New ${e.role === 'tester' ? 'tester ' : ''}line ${bought.esimId} ordered on ${acctLabel(bought.account)} to replace ${eid} ${e.msisdn || ''}${roleTag(e)} — it joins the pool after its delivery check.` : `❌ ${eid} ${e.msisdn || ''}${roleTag(e)} is retired (${reason}) and ordering a replacement failed: ${esc(bought.error || 'unknown')} — ${e.role === 'tester' ? 'customer test buttons stay hidden' : 'the pool is one line short'}. Fix the cause, then /bulkprovision.`)
+  if (!bought.queued) alert(bought.ok ? `🆕 New ${e.role === 'tester' ? 'tester ' : ''}line ${bought.esimId} ordered on ${acctLabel(bought.account)} to replace ${eid} ${e.msisdn || ''}${roleTag(e)} — it joins the pool after its delivery check.` : `❌ ${eid} ${e.msisdn || ''}${roleTag(e)} is retired (${reason}) and ordering a replacement failed: ${esc(bought.error || 'unknown')} — ${e.role === 'tester' ? '⚠️ Campaign testing stays OFF until a new test line is bought. Run /bulkprovision to retry.' : 'the pool is one line short. Run /bulkprovision to retry.'}`)
   await C('bsReplacements').insertOne({ oldEsimId: eid, reason, providerRef: e.iccid, status: bought.ok ? 'new_line' : bought.queued ? 'queued' : 'buy_failed', boughtEsimId: bought?.esimId || null, by: by || 'system', at: new Date() })
   audit('replace', { esimId: eid, reason, by, bought: bought?.esimId || bought?.error || null })
   return { ok: !!(bought.ok || bought.queued), bought: bought.ok ? bought.esimId : null, buyError: bought.error || null, queued: !!bought.queued }
@@ -501,10 +501,10 @@ async function healthCheck() {
     }
     if (e.status === 'testing' && health === 'healthy' && e.msisdn) {
       const v = await preUse(e, c); if (v !== 'passed') { await C('bsEsims').updateOne({ _id: e._id }, { $set: set }); continue }
-      await setEsim(e._id, 'available', set); alert(`✅ ${e._id} ${e.msisdn}${AUX.includes(e.role) ? ` (${e.role} line)` : ''} passed checks and joined the pool.${e.role === 'tester' ? ' Customer test buttons are back on.' : ''}`); continue
+      await setEsim(e._id, 'available', set); alert(`✅ ${e._id} ${e.msisdn}${AUX.includes(e.role) ? ` (${e.role} line)` : ''} passed checks and joined the pool.${e.role === 'tester' ? ' ✅ Campaign testing is back ON for all customers.' : ''}`); continue
     }
     if (USABLE.includes(e.status) && health === 'healthy') await dueCheck(e, c)
-    if (['suspended', 'technically_failed', 'sending_failure', 'provider_restricted'].includes(health) && e.health !== health) { alert(`⚠️ ${e._id} ${e.msisdn || ''}${e.role === 'tester' ? ' (tester line — customer test buttons are hidden)' : ''}: ${health.replace(/_/g, ' ')}${err ? ` (${esc(err.message)})` : ''}. New sends avoid it.`); incident('esim_health', { esimId: e._id, health }) }
+    if (['suspended', 'technically_failed', 'sending_failure', 'provider_restricted'].includes(health) && e.health !== health) { alert(`⚠️ ${e._id} ${e.msisdn || ''}${e.role === 'tester' ? ' — ⚠️ Campaign testing is now OFF (test line unhealthy). A replacement will be ordered automatically.' : ''}: ${health.replace(/_/g, ' ')}${err ? ` (${esc(err.message)})` : ''}. New sends avoid this line.\n\nCheck status: /bulktest`); incident('esim_health', { esimId: e._id, health }) }
     await C('bsEsims').updateOne({ _id: e._id }, { $set: set })
     if ((['suspended', 'provider_restricted', 'sending_failure'].includes(health) || (health === 'technically_failed' && apiFails >= c.apiFailsToReplace)) && [...USABLE, 'suspended'].includes(e.status)) { if (e.status !== 'suspended') await setEsim(e._id, 'suspended', { note: health }); await autoReplace({ ...e, ...set }, health.replace(/_/g, ' '), c) }
     else if (e.status === 'suspended' && health === 'healthy' && !e.replacedBy) { await setEsim(e._id, 'available', { note: 'provider lifted the suspension' }); alert(`✅ ${e._id} ${e.msisdn || ''}: suspension lifted by the provider — back in the pool.`) }
@@ -1048,13 +1048,27 @@ let lookupHook = null
 const setLookup = (fn) => { lookupHook = fn }
 const swLookup = () => require('../signalwire')
 const lookupLive = () => (swLookup().enabled() || require('../telnyx-fax-account').enabled()) && (!P.dry() || process.env.BULK_ESIM_LOOKUP_LIVE === 'true')
-// Bird lookup first (then SignalWire / AWS / Infobip) — Telnyx removed.
+// Alcazar first (default, US/CA), then Bird / SignalWire / AWS / Infobip as fallbacks.
+async function alcazarLookup(phone) {
+  const key = process.env.API_ALCAZAR
+  if (!key) return null
+  const clean = phone.replace(/[^0-9]/g, '')
+  if (clean.length !== 11 || !clean.startsWith('1')) return null // Alcazar is US/CA only
+  try {
+    const r = await axios.get(`http://api.east.alcazarnetworks.com/api/2.2/lrn?tn=${clean}&extended=true&output=json&key=${key}`, { timeout: 10000 })
+    if (typeof r.data === 'string' || r.data?.error || r.data?.Error || !r.data?.LINETYPE) return null
+    const lt = r.data.LINETYPE
+    return { type: lt === 'WIRELESS' ? 'mobile' : lt === 'LANDLINE' ? 'fixed line' : lt === 'VOIP' ? 'voip' : 'mobile', carrier: r.data.LEC || null }
+  } catch { return null }
+}
 async function lookupOne(p, opts) {
   if (lookupHook) return lookupHook(p)
   if (!lookupLive()) { const n = Number(p.slice(-4)); return { type: n >= 9900 && n < 9950 ? 'fixed line' : n >= 9950 ? 'voip' : 'mobile', simulated: true } }
+  const az = await alcazarLookup(p)
+  if (az) return az
   const sw = await swLookup().lookup(p, opts)
   if (sw) return { type: sw.valid === false ? 'invalid' : sw.type, carrier: sw.carrier && sw.carrier !== 'unknown' ? sw.carrier : null }
-  throw new Error('number lookup unavailable')
+  throw new Error('all lookup providers returned no result')
 }
 async function checkNumbers(cid, list) {
   const c = await cfg(), res = new Map(); let looked = 0, failed = 0, why = ''
@@ -1066,7 +1080,7 @@ async function checkNumbers(cid, list) {
       try { const r = await lookupOne(p, { bulk: true, maxWait: 0 }), doc = { _id: p, type: r.type, carrier: r.carrier || null, at: new Date() }; res.set(p, doc); if (!r.simulated) { looked++; await C('bsLookups').replaceOne({ _id: p }, doc, { upsert: true }) } } catch (e) { failed++; why ||= `${e.response?.status || e.code || ''} ${e.response?.data?.errors?.[0]?.detail || e.message}`.trim() }
     }))
   }
-  if (failed && await once(`lookupdown:${new Date().toISOString().slice(0, 13)}`)) alert(`⚠️ Number check: ${failed} of ${todo.length} number lookups failed — those numbers were kept (not skipped).${why ? `\nProvider said: <code>${esc(String(why).slice(0, 160))}</code>` : ''}\nCheck the Bird / AWS lookup accounts (balance, keys).`)
+  if (failed && await once(`lookupdown:${new Date().toISOString().slice(0, 13)}`)) alert(`⚠️ Number check: ${failed} of ${todo.length} number lookups failed — those numbers were kept (not skipped).${why ? `\nError: <code>${esc(String(why).slice(0, 160))}</code>` : ''}\nAll providers tried (Alcazar → Bird → SignalWire → AWS → Infobip). Check /bulktest for status.`)
   const kind = (t) => (t === 'fixed line' || t === 'landline' ? 'landline' : t === 'voip' ? 'voip' : t === 'invalid' ? 'invalid' : 'other')
   const skip = list.filter(p => res.has(p) && !SENDABLE.includes(res.get(p).type)), counts = { landline: 0, voip: 0, invalid: 0, other: 0 }
   for (const p of skip) counts[kind(res.get(p).type)]++
@@ -1211,6 +1225,21 @@ const contentHash = (cp) => crypto.createHash('sha1').update(JSON.stringify([cp.
 const testUnit = (cp, c) => Math.round((cp.withLinks ? c.priceLink : c.pricePlain) * segs(bodyOf(cp, 0)) * 100) / 100
 // One free test per person: keyed by the Telegram chat id across all 4 bots (a new username or another brand doesn't reset it).
 const sameUser = (cid) => ({ $regex: `:${String(cid).split(':').pop().replace(/\D/g, '')}$` })
+async function testStatus() {
+  const r = await ready(), c = await cfg()
+  const tester = (await C('bsEsims').findOne({ role: 'tester', status: { $ne: 'retired' } })) || null
+  const repl = tester ? await C('bsReplacements').findOne({ oldEsimId: tester._id }, { sort: { at: -1 } }) : null
+  const lookupOk = !!process.env.API_ALCAZAR || swLookup() != null
+  return {
+    testingOn: !!r.test,
+    tester: tester ? { id: tester._id, msisdn: tester.msisdn, status: tester.status, health: tester.health, role: tester.role } : null,
+    replacement: repl ? { status: repl.status, newLine: repl.boughtEsimId, at: repl.at } : null,
+    lookupAlcazar: !!process.env.API_ALCAZAR,
+    lookupBird: swLookup() != null,
+    testSends: c.testSends
+  }
+}
+
 async function testOffer(cid) {
   if (!(await cfg()).testSends) return { firstTime: false, free: true, open: !(await testBarred(cid)), barred: await testBarred(cid) } // unlimited free tests, guarded
   const paid = !!(await C('bsBookings').findOne({ cid: sameUser(cid), paymentStatus: 'paid' }, { projection: { _id: 1 } })), used = !!(await C('bsCustomers').findOne({ _id: sameUser(cid), freeTestAt: { $ne: null } }, { projection: { _id: 1 } }))
@@ -2103,4 +2132,4 @@ const db = () => S.db
 // Live (non-simulated) use needs the shared database so all bots use one pool and one Spenza rate limit.
 const configured = () => P.configured() && (P.dry() || !!process.env.BULK_ESIM_MONGO_URL)
 orders = require('./orders').createOrders({ C, P, DAY, HOUR, GONE, USABLE, lock, unlock, setEsim, setBooking, provisionOne, cancelBooking, notify, alert, audit, esc, userTag, planCost: () => planCost(), log: (m) => (S?.log || console.log)(m) })
-module.exports = { REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
+module.exports = { REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
