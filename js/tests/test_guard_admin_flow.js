@@ -131,6 +131,11 @@ async function run() {
   console.log('\n── 9. Error message ──')
   ok('error shows unblock option', src.includes('unblock | clear | trust'))
 
+  // ═══ Test 10: Main router dispatches bg: callbacks ═══
+  console.log('\n── 10. _index.js callback routing ──')
+  const indexSrc = require('fs').readFileSync(require('path').join(__dirname, '..', '_index.js'), 'utf8')
+  ok('bg: prefix routed to bulkEsimBot.onCallback', indexSrc.includes("data.startsWith('bg:')"))
+
   console.log(`\n${'═'.repeat(40)}\nRESULT: ${passed} passed, ${failed} failed`)
   process.exit(failed ? 1 : 0)
 }
