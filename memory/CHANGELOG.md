@@ -19,7 +19,8 @@
 ### Files changed
 - `js/bulk-esim/core.js`: `alert()` accepts `reply_markup`, `guardButtons()` helper, `oneGuardSet()` with `unblock`, `testBarred`/`oneGuard` check `approved`
 - `js/bulk-esim/bot.js`: `onGuardAction()`, `/bulkguard` with inline buttons, `sendAdmin()` with `reply_markup`
-- `js/tests/test_guard_admin_flow.js`: New — 27 assertions for admin approval flow
+- `js/_index.js`: Added `bg:` callback routing to bulkEsimBot.onCallback (was missing — caused buttons to do nothing)
+- `js/tests/test_guard_admin_flow.js`: New — 28 assertions for admin approval flow
 - `js/tests/test_promo_pipeline_2026-06.js`: Fixed env setup + brand-word regex
 - `js/tests/test_production_fixes_2026_11.js`: Fixed source-check substring
 
