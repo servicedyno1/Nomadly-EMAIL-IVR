@@ -1272,3 +1272,11 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Dec 2-4: 248 failed orders (account suspended) - no charge.
 - Risk: new tester ESIM-0380 flagged technically_failed 10 min after purchase -> auto-replace loop.
 - creditStatus() exported in core.js but /bulkcredit not wired yet.
+
+## 2026-12-15 Spenza plan-drop money loop FIXED in workspace (NOT live until Save to GitHub)
+- RCA: Spenza service-state returned SUBSCRIPTION_NOT_FOUND on testers ESIM-0364/0365 (healthy ~35 h before) and new ESIM-0380; code treated it as technically_failed → 3 checks (30 min) → replace → $10 each. Why Spenza drops the plan is NOT known (we never cancelled them; service lines 0366-0379 stayed healthy). Ask Spenza.
+- Fix (core.js healthCheck): new health `plan_missing` — line leaves the pool, nothing bought, returns by itself if plan comes back, retired at 24 h without replacement. Customer order lines: retired after apiFailsToReplace checks, sweep rebuy capped at need + orderRebuyMax (2) delivered lines (orders.js).
+- provisionOne: automatic pool/tester/monitor buying paused planHoldHours (48) after any plan drop (`planLostAt`); customer orders + admin /bulkprovision still buy; `/bulkset planHoldHours 0` lifts it.
+- Test: js/tests/test_bulk_esim_plan_missing.js 16/16; never_activated, automation, per_order pass. Pre-existing failures (same on HEAD): test_bulk_esim_autoscale (crash line 91), test_bulk_esim_accounts (2).
+- Prod at 08:30Z: credit $0.74; ESIM-0380 replaced → ESIM-0381 order failed ("Transaction failed", no credit); ESIM-0365 last tester, about to be replaced by old code. Old code retries a tester order every cycle → top up ONLY after deploy.
+- Note: audit 'provision' cost is logged when Spenza accepts the order, even if the transaction later fails — spend totals from audit overstate real charges.
