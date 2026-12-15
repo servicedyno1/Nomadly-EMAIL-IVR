@@ -659,7 +659,8 @@ async function _executeBroadcast(bot, db, broadcastId, filteredChatIds, message,
             return { success: false, chatId, error: error.message, permanent: true }
           }
 
-          if (isLikelyPermanent && attempt === MAX_RETRIES) {
+          // Blocked / gone chats: no retry, opt out now (auto-promo's re-test TTL decides when to try again).
+          if (isLikelyPermanent) {
             errorCount++
             newlyDeadCount++
             if (db) {
@@ -667,13 +668,9 @@ async function _executeBroadcast(bot, db, broadcastId, filteredChatIds, message,
                              errMsg.includes('bot was blocked') ? 'bot_blocked' : 'no_rights'
               await db.collection('promoOptOut').updateOne(
                 { _id: chatId },
-                { $set: { reason, updatedAt: new Date() }, $inc: { failCount: 1 } },
+                { $set: { optedOut: true, reason, updatedAt: new Date() }, $inc: { failCount: 1, ...(reason === 'bot_blocked' ? { blockCount: 1 } : {}) } },
                 { upsert: true }
               )
-              const record = await db.collection('promoOptOut').findOne({ _id: chatId })
-              if (record?.failCount >= 3) {
-                await db.collection('promoOptOut').updateOne({ _id: chatId }, { $set: { optedOut: true } })
-              }
             }
             return { success: false, chatId, error: error.message, permanent: true }
           }

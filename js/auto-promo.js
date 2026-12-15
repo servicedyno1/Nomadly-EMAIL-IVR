@@ -528,7 +528,7 @@ function initAutoPromo(bot, db, nameOf, stateCol, lifecycleDiet = null) {
               return { success: false, error: 'rate_limited', rateLimited: true }
             }
           }
-          if (attempt < PROMO_SEND_RETRIES) {
+          if (attempt < PROMO_SEND_RETRIES && code !== 403 && !isUnreachableError(error)) {
             await sleep(PROMO_RETRY_DELAY * attempt)
             continue
           }
