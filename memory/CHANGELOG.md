@@ -1,3 +1,29 @@
+## 2026-12-16 — oneGuard admin approval flow + test fixes
+
+### Admin approval flow for oneGuard
+- **New `/bulkguard <cid> unblock` action**: Clears blocked/testOff/strikes, sets `approved: true` with audit trail (`approvedBy`, `approvedAt`). Guard still watches — if user re-offends, they get flagged again.
+- **Inline Telegram buttons on all guard alerts**: Every guard notification (level 1 slowdown, level 2 strike, level 3 block, test removal) now includes `[✅ Unblock]` and `[🛡️ Trust]` buttons for one-tap admin action.
+- **Inline buttons on `/bulkguard` list**: Each flagged (non-trusted) user shows `[Unblock]` and `[Trust]` buttons; no need to type the CID.
+- **`onGuardAction` callback handler** in bot.js: Processes button taps, validates admin-only access, executes the action, edits the original message to show result.
+- **`sendAdmin` now passes `reply_markup`** from notification documents, enabling inline keyboards on admin alerts.
+- **`testBarred` and `oneGuard` bypass on `approved`**: An unblocked user can send single texts and test campaigns immediately.
+
+### Test fixes (pre-existing failures)
+- **Promo pipeline** (`test_promo_pipeline_2026-06.js`): 58/58 pass (was 53/58)
+  - Added `MARKETPLACE_ON=true` to test env setup (marketplace theme tests failed because env var was missing)
+  - Updated brand-word test: `Anti-Red` → `X-Red` to match current promo copy
+- **Production fixes** (`test_production_fixes_2026_11.js`): All 24 assertions pass (was 1 failed)
+  - Fixed `!sim?.device?.imei` → `sim?.device?.imei` substring check to match actual code pattern `!(sim?.device?.imei || e.hasDevice)`
+- **Protection heartbeat** tests: Both `_fix` and `_breaker` pass (the `_fix` test had previously timed out at 120s; now completes in ~30s)
+
+### Files changed
+- `js/bulk-esim/core.js`: `alert()` accepts `reply_markup`, `guardButtons()` helper, `oneGuardSet()` with `unblock`, `testBarred`/`oneGuard` check `approved`
+- `js/bulk-esim/bot.js`: `onGuardAction()`, `/bulkguard` with inline buttons, `sendAdmin()` with `reply_markup`
+- `js/tests/test_guard_admin_flow.js`: New — 27 assertions for admin approval flow
+- `js/tests/test_promo_pipeline_2026-06.js`: Fixed env setup + brand-word regex
+- `js/tests/test_production_fixes_2026_11.js`: Fixed source-check substring
+
+
 ## 2026-11-14 — eSIM line audit + never-activated SIM handling
 
 ### Live Spenza audit results

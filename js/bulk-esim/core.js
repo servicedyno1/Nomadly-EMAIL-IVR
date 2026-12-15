@@ -87,10 +87,10 @@ const incident = (type, d = {}) => C('bsIncidents').insertOne({ type, ...d, at: 
 // Admin alerts: live, all 4 bots queue them in the shared DB and only the @Nomadlybot process delivers them (bot.js startNotices).
 const ADMIN_BRAND = 'Nomadly'
 const esc = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') // HTML-safe for Telegram parse_mode:'HTML'
-const alert = (text) => {
+const alert = (text, reply_markup) => {
   const msg = `🛰 <b>eSIM BulkSMS</b>\n${text}`
   if (P.dry() || !S?.db) { try { S?.notifyAdmin?.(msg) } catch (_) { /* best effort */ } return }
-  C('bsNotify').insertOne({ brand: ADMIN_BRAND, type: 'admin', text: msg, sent: false, at: new Date() }).catch(() => { try { S.notifyAdmin?.(msg) } catch (_) { /* best effort */ } })
+  C('bsNotify').insertOne({ brand: ADMIN_BRAND, type: 'admin', text: msg, ...(reply_markup ? { reply_markup } : {}), sent: false, at: new Date() }).catch(() => { try { S.notifyAdmin?.(msg) } catch (_) { /* best effort */ } })
 }
 // Customer notices go through the owning bot (it may live in another process).
 // Public channel only shows clean, successful campaigns (none stopped for a flagged link, ≥90% sent).
@@ -1376,12 +1376,13 @@ const oneFp = (t) => crypto.createHash('sha1').update(oneWords(t).join(' ')).dig
 const oneCta = (t) => { const b = String(t || '').replace(OPT, ''); return [...new Set([...linkToks(b).map(x => x.toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/\/+$/, '')), ...(b.match(PHONE_G) || []).filter(hasPhone).map(x => x.replace(/\D/g, '').slice(-10))])] }
 const oneSimilar = (a, b) => { const A = new Set(a), B2 = new Set(b); if (A.size < 3 || B2.size < 3) return false; let n = 0; for (const w of A) if (B2.has(w)) n++; return n / (A.size + B2.size - n) >= 0.7 }
 const guardDocs = (cid) => C('bsCustomers').find({ _id: sameUser(cid), oneGuard: { $exists: true } }).project({ oneGuard: 1 }).toArray()
-// Tests are taken away once the guard has tripped for this person (until an admin clears it): campaign submission only.
-async function testBarred(cid) { const f = await guardDocs(cid); return !f.some(x => x.oneGuard.trusted) && f.some(x => x.oneGuard.blocked || x.oneGuard.testOff || x.oneGuard.strikes) }
+const guardButtons = (cid) => ({ inline_keyboard: [[{ text: '✅ Unblock', callback_data: `bg:u:${cid}` }, { text: '🛡️ Trust', callback_data: `bg:t:${cid}` }]] })
+// Tests are taken away once the guard has tripped for this person (until an admin unblocks/clears/trusts): campaign submission only.
+async function testBarred(cid) { const f = await guardDocs(cid); return !f.some(x => x.oneGuard.trusted || x.oneGuard.approved) && f.some(x => x.oneGuard.blocked || x.oneGuard.testOff || x.oneGuard.strikes) }
 async function oneGuard(cid, p, body, c, kind = 'one') {
   const who = sameUser(cid), tg = String(cid).split(':').pop().replace(/\D/g, ''), mine = new RegExp(`:${tg}$`), test = kind === 'test', label = test ? 'Campaign tests' : 'Single texts'
   const flagged = await guardDocs(cid)
-  if (flagged.some(x => x.oneGuard.trusted)) return null
+  if (flagged.some(x => x.oneGuard.trusted || x.oneGuard.approved)) return null
   if (flagged.some(x => x.oneGuard.blocked)) return E(test ? 'err_test_guard' : 'err_one_blocked')
   if (test && flagged.some(x => x.oneGuard.testOff || x.oneGuard.strikes)) return E('err_test_guard')
   if (await C('bsMessages').findOne({ cid: who, direction: 'in', from: p }, { projection: { _id: 1 } })) return null // they answered: a conversation
@@ -1410,11 +1411,11 @@ async function oneGuard(cid, p, body, c, kind = 'one') {
   const facts = `${await userTag(cid)} (${cid})${paid ? ' · paying customer' : young ? ' · new account' : ''}\nWhy: ${why.join(' · ')}\nLast 24 h: ${numbers} new numbers · ${similar} alike${ring.length ? ` (${uniq(ring)} from ${ringAccts} other account(s))` : ''} · ${answered} answered · 7 days: ${week} unanswered · ${stops} STOP\nText: “${esc(String(body).replace(OPT, '').slice(0, 200))}”`
   if (test) {
     await C('bsCustomers').updateOne({ _id: cid }, { $set: { 'oneGuard.testOff': true, 'oneGuard.at': new Date() }, $max: { 'oneGuard.level': level } })
-    if (await once(`oneguard:t:${tg}:${today()}`)) { incident('one_guard', { cid, kind, level, numbers, similar, burst, week, stops }); alert(`🧪 Campaign tests used as free BulkSMS — tests removed for this sender (they can still submit and pay for the campaign)\n${facts}\nGive tests back: /bulkguard ${cid} clear · never check this sender: /bulkguard ${cid} trust`) }
+    if (await once(`oneguard:t:${tg}:${today()}`)) { incident('one_guard', { cid, kind, level, numbers, similar, burst, week, stops }); alert(`🧪 Campaign tests used as free BulkSMS — tests removed for this sender (they can still submit and pay for the campaign)\n${facts}\nGive tests back: /bulkguard ${cid} clear · never check this sender: /bulkguard ${cid} trust`, guardButtons(cid)) }
     return E('err_test_guard')
   }
   if (level === 1) {
-    if (await once(`oneguard:1:${tg}:${today()}`)) { await C('bsCustomers').updateOne({ _id: cid }, { $set: { 'oneGuard.at': new Date() }, $max: { 'oneGuard.level': 1 } }); incident('one_guard', { cid, kind, level, numbers, similar, burst, week, stops }); alert(`🕵️ ${label} look like bulk — slowed down (1 new number every ${c.oneGuardSlowMin} min)\n${facts}\nTrust this sender: /bulkguard ${cid} trust`) }
+    if (await once(`oneguard:1:${tg}:${today()}`)) { await C('bsCustomers').updateOne({ _id: cid }, { $set: { 'oneGuard.at': new Date() }, $max: { 'oneGuard.level': 1 } }); incident('one_guard', { cid, kind, level, numbers, similar, burst, week, stops }); alert(`🕵️ ${label} look like bulk — slowed down (1 new number every ${c.oneGuardSlowMin} min)\n${facts}\nTrust this sender: /bulkguard ${cid} trust`, guardButtons(cid)) }
     const last = Math.max(0, ...fresh.map(m => +m.createdAt), ...ring.map(m => +m.createdAt)), wait = Math.ceil((last + c.oneGuardSlowMin * MIN - now) / MIN)
     return wait > 0 ? E('err_one_slow', wait) : null
   }
@@ -1424,15 +1425,18 @@ async function oneGuard(cid, p, body, c, kind = 'one') {
     const strikes = doc.oneGuard?.strikes || 1
     if (strikes >= 2) await C('bsCustomers').updateOne({ _id: cid }, { $set: { 'oneGuard.blocked': true, 'oneGuard.level': 3 } })
     incident('one_guard', { cid, kind, level: strikes >= 2 ? 3 : 2, numbers, similar, burst, week, stops })
-    alert(strikes >= 2 ? `⛔ Single texts BLOCKED — used as BulkSMS on ${strikes} days (tests removed too)\n${facts}\nUnblock: /bulkguard ${cid} clear` : `🚧 Single texts used as BulkSMS — new numbers refused for 24 h, tests removed, sender pointed to a paid campaign (next time: blocked)\n${facts}\nTrust this sender: /bulkguard ${cid} trust`)
+    alert(strikes >= 2 ? `⛔ Single texts BLOCKED — used as BulkSMS on ${strikes} days (tests removed too)\n${facts}\nUnblock: /bulkguard ${cid} unblock` : `🚧 Single texts used as BulkSMS — new numbers refused for 24 h, tests removed, sender pointed to a paid campaign (next time: blocked)\n${facts}\nTrust this sender: /bulkguard ${cid} trust`, guardButtons(cid))
     if (strikes >= 2) return E('err_one_blocked')
   }
   return E('err_one_bulk')
 }
 const oneGuardList = () => C('bsCustomers').find({ oneGuard: { $exists: true } }).project({ oneGuard: 1, username: 1, firstName: 1 }).sort({ 'oneGuard.at': -1 }).limit(30).toArray()
 async function oneGuardSet(cid, what, by) {
-  const op = what === 'trust' ? { $set: { oneGuard: { trusted: true, at: new Date() } } } : what === 'clear' ? { $unset: { oneGuard: 1 } } : null
-  if (!op) return { error: 'Use: /bulkguard <customer> clear | trust' }
+  const op = what === 'trust' ? { $set: { oneGuard: { trusted: true, at: new Date() } } }
+    : what === 'clear' ? { $unset: { oneGuard: 1 } }
+    : what === 'unblock' ? { $set: { 'oneGuard.blocked': false, 'oneGuard.testOff': false, 'oneGuard.strikes': 0, 'oneGuard.approved': true, 'oneGuard.approvedBy': by, 'oneGuard.approvedAt': new Date(), 'oneGuard.at': new Date() } }
+    : null
+  if (!op) return { error: 'Use: /bulkguard <customer> unblock | clear | trust' }
   const r = await C('bsCustomers').updateOne({ _id: cid }, op); audit('one_guard', { cid, what, by }); return r.matchedCount ? { ok: true } : { error: 'Customer not found.' }
 }
 async function sendOne(cid, to, text, sessionId, { optOut = true, unlimited = false } = {}) {
