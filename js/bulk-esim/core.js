@@ -16,7 +16,7 @@ const DEFAULTS = {
   minVolume: 500, validatedMinVolume: 100, maxVolume: 20000, pricePlain: 0.10, priceLink: 0.10, freeBookings: false, freeVolume: 500, holdMinutes: 15, testSends: 0, scheduleDiscountPct: 10, scheduleMinHours: 24, replyFee: 20, testsPerDay: 4, testsPerWeek: 10, freeTestsPerDay: 0, numberCheck: true, lookupCost: 0.0025, lookupDays: 30,
   minEsims: 2, monitorEsims: 0, testerEsims: 1, testerRenumberDaily: true, maxEsims: 0, autoProvision: true, manualApproval: false, provisionThreshold: 0.8, provisionBudget: 0,
   minCredit: 0, healthEveryMin: 10, testEveryHours: 6, sessionHours: 48, emergencyStop: false,
-  perOrderSims: false, textsPerSim: 500, simOverflowPct: 20, restDays: 2, reuseMinPlanDays: 3, reuseMaxFailPct: 30, reuseMaxStopPct: 3, emailRefundHours: 24, sharedPerMin: 25, allocAheadHours: 6, allocMaxFails: 3,
+  perOrderSims: false, textsPerSim: 500, simOverflowPct: 20, restDays: 2, reuseResting: false, reuseMinPlanDays: 3, reuseMaxFailPct: 30, reuseMaxStopPct: 3, emailRefundHours: 24, sharedPerMin: 25, allocAheadHours: 6, allocMaxFails: 3,
   esimDailyLimit: 400, warmupDays: 0, warmupStart: 50, leadDays: 1, reserveBooking: false, demandDays: 14, providerSmsCost: 0.01, creditWarnDays: 3, renewalWindowDays: 30, autoReplace: true, reorderProviderFails: false, maxReplacesPerDay: 3, cancelDeadAfterDays: 3, checkEveryTexts: 50, warmStaleMin: 60, warmLeadMin: 15, apiFailsToReplace: 3, planHoldHours: 48, orderRebuyMax: 2, platformPerMinAuto: true,
 }
 const today = () => new Date().toISOString().slice(0, 10)
@@ -709,7 +709,7 @@ async function fleet(date, c, pendingToo = daysAhead(date) >= 1) {
   const rows = await C('bsEsims').find({ ...SERVICE, $or: [{ status: { $in: USABLE }, health: { $in: GOOD_HEALTH } }, ...(pendingToo ? [{ status: { $in: ['purchasing', 'provisioning', 'testing'] } }] : [])] }, { projection: { _id: 1, activationDate: 1, createdAt: 1 } }).toArray()
   // Resting lines that come back before this date ends count as future capacity — prevents buying duplicates
   const dateEnd = new Date(Date.parse(`${date}T00:00:00Z`) + DAY)
-  const resting = await C('bsEsims').find({ ...SERVICE, status: 'resting', health: { $in: GOOD_HEALTH }, msisdn: { $ne: null }, iccid: { $ne: null }, restUntil: { $ne: null, $lte: dateEnd }, _id: { $nin: rows.map(r => r._id) } }, { projection: { _id: 1, activationDate: 1, createdAt: 1 } }).toArray()
+  const resting = !c.reuseResting ? [] : await C('bsEsims').find({ ...SERVICE, status: 'resting', health: { $in: GOOD_HEALTH }, msisdn: { $ne: null }, iccid: { $ne: null }, restUntil: { $ne: null, $lte: dateEnd }, _id: { $nin: rows.map(r => r._id) } }, { projection: { _id: 1, activationDate: 1, createdAt: 1 } }).toArray()
   return [...rows, ...resting].map(e => ({ id: e._id, cap: lineCap(c, lineAge(e.activationDate || e.createdAt, date)) }))
 }
 // Capacity for `date`: per hour (Spenza limit vs lines × per-line rate) and per day (sum of line caps). Dates at least

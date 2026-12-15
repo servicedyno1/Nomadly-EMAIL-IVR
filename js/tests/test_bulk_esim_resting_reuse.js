@@ -15,7 +15,7 @@ const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
   const X = B.db(), E = X.collection('bsEsims')
   await B.setConfig({ perOrderSims: true, textsPerSim: 500, monitorEsims: 0, testerEsims: 0,
     allocAheadHours: 100, autoProvision: true, restDays: 2, orderRebuyMax: 2,
-    allocMaxFails: 3, minCredit: 0, simOverflowPct: 20 }, 'test')
+    allocMaxFails: 3, minCredit: 0, simOverflowPct: 20, reuseResting: true }, 'test')
 
   const PREFIX = 'RRT'
   const tomorrow = new Date(Date.now() + DAY)
@@ -116,6 +116,20 @@ const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
   const short = await B.linesShort(tomorrowStr, c)
   ok('linesShort counts resting lines as future capacity', short <= 0, `linesShort=${short}`)
 
+  // === Test 4b: reuseResting off → resting lines are ignored: a new line is bought, nothing counted as capacity ===
+  await B.setConfig({ reuseResting: false }, 'test')
+  await X.collection('bsLocks').deleteOne({ _id: 'provision' })
+  await mkBooking(`bk_${PREFIX.toLowerCase()}4`, `cp_${PREFIX.toLowerCase()}4`, tomorrow)
+  await X.collection('bsMessages').insertOne({ _id: `bk_${PREFIX.toLowerCase()}4_m1`, bookingId: `bk_${PREFIX.toLowerCase()}4`, status: 'queued', direction: 'out' })
+  alerts.length = 0
+  await B.orderSweep()
+  await new Promise(r => setTimeout(r, 500))
+  const linesT4 = await E.countDocuments({ orderBooking: `bk_${PREFIX.toLowerCase()}4`, iccid: { $ne: null } })
+  const reusedT4 = await E.countDocuments({ _id: { $regex: `^${PREFIX}-0[678]` }, status: 'resting', orderBooking: null })
+  ok('reuse off → buys a fresh line instead of waiting', linesT4 >= 1 && !alerts.some(a => /resting line/.test(a)), `lines=${linesT4}`)
+  ok('reuse off → resting lines untouched', reusedT4 === 3, `stillResting=${reusedT4}`)
+  await B.setConfig({ reuseResting: true }, 'test')
+
   // === Test 5: low-balance alert via launchBooking ===
   // Set credit very low in state
   const prevState = await X.collection('bsConfig').findOne({ _id: 'state' })
@@ -151,6 +165,7 @@ const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
 
   // === Cleanup ===
   await cleanup()
+  await X.collection('bsConfig').updateOne({ _id: 'settings' }, { $unset: { 'values.reuseResting': '' } })
   await X.collection('bsCustomers').deleteMany({ _id: `${PREFIX}-cust` })
 
   await cl.close()

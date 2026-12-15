@@ -48,7 +48,8 @@ function createOrders(h) {
       const need = needOf(b, c), have = await C('bsEsims').countDocuments({ orderBooking: b._id, status: LIVE })
       const d = { orderCampaign: b.campaignId, orderBooking: b._id, orderEmail: cu.email, orderName: [cu.firstName, cu.lastName].filter(Boolean).join(' ') || cu.username || 'Customer' }
       let left = need - have, reused = 0, bought = 0, error = null
-      for (const e of await C('bsEsims').find({ status: 'resting', orderCampaign: null, role: { $in: ['service', null] } }).sort({ restUntil: 1 }).limit(50).toArray()) {
+      // reuseResting off (default): every order gets fresh lines; rested lines are only kept for replies, then cancelled.
+      for (const e of !c.reuseResting ? [] : await C('bsEsims').find({ status: 'resting', orderCampaign: null, role: { $in: ['service', null] } }).sort({ restUntil: 1 }).limit(50).toArray()) {
         if (left <= 0) break
         if (!(await reusable(e, c))) continue
         try { await P.assign(e.iccid, d.orderEmail, d.orderName, e.account) } catch (x) { h.log(`[BulkESIM] reuse ${e._id}: assign to new owner failed — ${x.message}`); continue }
@@ -58,7 +59,7 @@ function createOrders(h) {
       }
       // Resting lines that come back before this order's send start: wait for them instead of buying new $10 lines.
       let waiting = 0
-      if (left > 0 && b.startAt) {
+      if (c.reuseResting && left > 0 && b.startAt) {
         const returning = await C('bsEsims').find({
           status: 'resting', orderCampaign: null, role: { $in: ['service', null] },
           restUntil: { $ne: null, $lte: new Date(b.startAt) },
