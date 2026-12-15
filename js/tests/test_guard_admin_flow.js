@@ -116,8 +116,8 @@ async function run() {
 
   // ═══ Test 7: /bulkguard list includes buttons ═══
   console.log('\n── 7. /bulkguard list with buttons ──')
-  ok('bulkguard shows approved status', botSrc.includes('🔓 approved (watching)'))
-  ok('bulkguard shows approvedBy', botSrc.includes('approved by'))
+  ok('bulkguard filters out approved by default', src.includes("'oneGuard.approved': { $ne: true }"))
+  ok('bulkguard supports /bulkguard all', botSrc.includes("a1 === 'all'"))
   ok('bulkguard includes Unblock button', botSrc.includes('✅ Unblock'))
   ok('bulkguard includes Trust button', botSrc.includes('🛡️ Trust'))
   ok('bulkguard sends via BOT with reply_markup', botSrc.includes('BOT.sendMessage(chatId, text, { parse_mode:'))

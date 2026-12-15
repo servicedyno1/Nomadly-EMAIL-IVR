@@ -1430,7 +1430,7 @@ async function oneGuard(cid, p, body, c, kind = 'one') {
   }
   return E('err_one_bulk')
 }
-const oneGuardList = () => C('bsCustomers').find({ oneGuard: { $exists: true } }).project({ oneGuard: 1, username: 1, firstName: 1 }).sort({ 'oneGuard.at': -1 }).limit(30).toArray()
+const oneGuardList = (showAll) => C('bsCustomers').find({ oneGuard: { $exists: true }, ...(showAll ? {} : { 'oneGuard.trusted': { $ne: true }, 'oneGuard.approved': { $ne: true } }) }).project({ oneGuard: 1, username: 1, firstName: 1 }).sort({ 'oneGuard.at': -1 }).limit(30).toArray()
 async function oneGuardSet(cid, what, by) {
   const op = what === 'trust' ? { $set: { oneGuard: { trusted: true, at: new Date() } } }
     : what === 'clear' ? { $unset: { oneGuard: 1 } }
