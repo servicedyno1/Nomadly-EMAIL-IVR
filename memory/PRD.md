@@ -1266,3 +1266,9 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - USA Texting Number sold in the Telegram bot (📱 eSIM → 🇺🇸 USA), same product/price as web; send/receive + Reply in chat.
 - AI support (bot + web) share js/support-rules.js: anti-scam, live numbers availability, BulkSMS replies/test-delivery answers.
 - Deployed 2026-12-14 (CI e2ba561); verified live on main bot + web.
+
+## 2026-12-15 Spenza credit RCA (prod read-only)
+- spenza1 credit $0.74; 15 eSIMs bought Dec 13-15 (~$150 @ $10): 10 for 5 paid bookings, 4-5 tester swaps/replacements, 1 discarded (ESIM-0372).
+- Dec 2-4: 248 failed orders (account suspended) - no charge.
+- Risk: new tester ESIM-0380 flagged technically_failed 10 min after purchase -> auto-replace loop.
+- creditStatus() exported in core.js but /bulkcredit not wired yet.
