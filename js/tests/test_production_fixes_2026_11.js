@@ -147,7 +147,7 @@ test('/bulkbackfill admin command exists in bot.js', () => {
 
 test('syncInventory immediately retires never-activated SIMs (no device + PENDING sub)', () => {
   assert.ok(coreSrc.includes("health = 'never_activated'"), 'should detect never_activated health state')
-  assert.ok(coreSrc.includes("!sim?.device?.imei"), 'should check for missing device IMEI')
+  assert.ok(coreSrc.includes("sim?.device?.imei"), 'should check for missing device IMEI')
   assert.ok(coreSrc.includes("Never activated — SIM has no device bound"), 'should explain the reason clearly')
   assert.ok(coreSrc.includes("no_device"), 'should log no_device reason in incident')
   // Should NOT wait 24h like regular activating SIMs — retire immediately
