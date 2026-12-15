@@ -706,8 +706,11 @@ async function checkTimeouts(c) {
 // ---------- capacity + bookings ----------
 // Lines that can carry `date` with each one's cap that day: usable healthy lines, plus (from tomorrow) lines already bought/testing.
 async function fleet(date, c, pendingToo = daysAhead(date) >= 1) {
-  const rows = await C('bsEsims').find({ ...SERVICE, $or: [{ status: { $in: USABLE }, health: { $in: GOOD_HEALTH } }, ...(pendingToo ? [{ status: { $in: ['purchasing', 'provisioning', 'testing'] } }] : [])] }, { projection: { activationDate: 1, createdAt: 1 } }).toArray()
-  return rows.map(e => ({ id: e._id, cap: lineCap(c, lineAge(e.activationDate || e.createdAt, date)) }))
+  const rows = await C('bsEsims').find({ ...SERVICE, $or: [{ status: { $in: USABLE }, health: { $in: GOOD_HEALTH } }, ...(pendingToo ? [{ status: { $in: ['purchasing', 'provisioning', 'testing'] } }] : [])] }, { projection: { _id: 1, activationDate: 1, createdAt: 1 } }).toArray()
+  // Resting lines that come back before this date ends count as future capacity — prevents buying duplicates
+  const dateEnd = new Date(Date.parse(`${date}T00:00:00Z`) + DAY)
+  const resting = await C('bsEsims').find({ ...SERVICE, status: 'resting', health: { $in: GOOD_HEALTH }, msisdn: { $ne: null }, iccid: { $ne: null }, restUntil: { $ne: null, $lte: dateEnd }, _id: { $nin: rows.map(r => r._id) } }, { projection: { _id: 1, activationDate: 1, createdAt: 1 } }).toArray()
+  return [...rows, ...resting].map(e => ({ id: e._id, cap: lineCap(c, lineAge(e.activationDate || e.createdAt, date)) }))
 }
 // Capacity for `date`: per hour (Spenza limit vs lines × per-line rate) and per day (sum of line caps). Dates at least
 // `leadDays` ahead also count lines the engine can still buy, so a big booking triggers the purchase instead of a refusal.
@@ -954,12 +957,16 @@ async function launchBooking(bid, { method, amount, ref } = {}) {
   if (b.type === 'paid') await ensureRoles(c)
   if (c.perOrderSims) {
     const need = orders.needOf(b, c)
+    // Proactive low-balance alert: tell admin before attempting to buy
+    const cost = await planCost(firstAccount(c)), st = await state()
+    const needUsd = Math.round(need * cost * 100) / 100, bal = st.forecast?.credit ?? st.credit ?? null
+    if (bal != null && bal < needUsd && await once(`ordercredit:${bid}`)) alert(`💳 New order ${bid} needs ${need} eSIM(s) (≈ $${needUsd}) but Spenza balance is only $${bal}. Top up ≈ $${Math.ceil(needUsd - bal)} at web.spenza.com — lines are ordered automatically after the top-up.`)
     await C('bsBookings').updateOne({ _id: bid }, { $set: { orderSims: need } })
     // Lines are bought close to the start (allocAheadHours) so no paid plan days are wasted on a later booking.
     if (orders.dueForLines(b, c)) {
       const a = await orders.allocate(b, c)
       if (!(await C('bsEsims').countDocuments({ orderBooking: bid, status: { $in: USABLE } }, { limit: 1 }))) await setBooking(bid, 'provisioning')
-      alert(`📦 Order ${bid} (${b.volume} SMS): ${need} eSIM(s) — ${a.reused || 0} reused, ${a.bought || 0} bought${a.missing ? `, ${a.missing} still missing (${esc(a.error || 'busy')} — retried every 10 min and right after a Spenza top-up)` : ''}.`)
+      alert(`📦 Order ${bid} (${b.volume} SMS): ${need} eSIM(s) — ${a.reused || 0} reused, ${a.bought || 0} bought${a.waiting ? `, ${a.waiting} waiting on resting lines (back before the send starts)` : ''}${a.missing ? `, ${a.missing} still missing (${esc(a.error || 'busy')} — retried every 10 min and right after a Spenza top-up)` : ''}.`)
     } else alert(`📦 Order ${bid} (${b.volume} SMS): ${need} eSIM(s) will be prepared ${c.allocAheadHours} h before it starts (${fmtEt(b.startAt)}).`)
   } else {
   const r = await provisionFor(`booking ${bid}`, async () => Math.max(await linesShort(b.date, c), c.minEsims - await liveCount()), c.autoProvision && !c.manualApproval && b.type === 'paid')

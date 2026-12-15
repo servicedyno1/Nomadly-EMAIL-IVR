@@ -56,6 +56,21 @@ function createOrders(h) {
         await C('bsTests').updateMany({ esimId: e._id, kind: 'pre_use' }, { $set: { kind: 'pre_use_prev' } }) // a fresh test text before it sends
         await h.setEsim(e._id, 'testing', { note: `reused for ${b._id}` }); reused++; left--
       }
+      // Resting lines that come back before this order's send start: wait for them instead of buying new $10 lines.
+      let waiting = 0
+      if (left > 0 && b.startAt) {
+        const returning = await C('bsEsims').find({
+          status: 'resting', orderCampaign: null, role: { $in: ['service', null] },
+          restUntil: { $ne: null, $lte: new Date(b.startAt) },
+          iccid: { $ne: null }, msisdn: { $ne: null }
+        }).limit(left + 20).toArray()
+        const willReturn = returning.filter(e => cleanRecord(e, c)).length
+        if (willReturn > 0) {
+          waiting = Math.min(left, willReturn)
+          left -= waiting
+          h.alert(`⏳ Order ${b._id}: ${waiting} resting line(s) come back before the send starts (${new Date(b.startAt).toISOString().slice(0, 16)} UTC) — waiting for them instead of buying new ones.`)
+        }
+      }
       let funds = false
       while (left > 0) {
         if (bought) await new Promise(r => setTimeout(r, process.env.WEB_CLOUDIVR_DRY_RUN === 'true' ? 0 : 8000)) // see BUY_GAP_MS
@@ -66,9 +81,9 @@ function createOrders(h) {
         if (!r.ok) { error = r.error || 'purchase failed'; funds = isFunds(r); break }
         bought++; left--
       }
-      if (reused || bought) h.audit('order_lines', { bookingId: b._id, need, reused, bought, missing: left })
+      if (reused || bought || waiting) h.audit('order_lines', { bookingId: b._id, need, reused, bought, waiting, missing: left })
       await outcome(b, c, { need, missing: left, funds, error })
-      return { need, reused, bought, missing: left, error, funds }
+      return { need, reused, bought, waiting, missing: left, error, funds }
     } finally { await h.unlock('provision') }
   }
 
