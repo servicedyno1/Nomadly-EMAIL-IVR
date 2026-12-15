@@ -1251,7 +1251,7 @@ const testUnit = (cp, c) => Math.round((cp.withLinks ? c.priceLink : c.pricePlai
 const sameUser = (cid) => ({ $regex: `:${String(cid).split(':').pop().replace(/\D/g, '')}$` })
 async function testStatus() {
   const r = await ready(), c = await cfg()
-  const tester = (await C('bsEsims').findOne({ role: 'tester', status: { $ne: 'retired' } })) || null
+  const tester = (await C('bsEsims').findOne({ role: 'tester', status: { $nin: GONE } }, { sort: { createdAt: -1 } })) || (await C('bsEsims').findOne({ role: 'tester' }, { sort: { createdAt: -1 } })) || null
   const repl = tester ? await C('bsReplacements').findOne({ oldEsimId: tester._id }, { sort: { at: -1 } }) : null
   const lookupOk = !!process.env.API_ALCAZAR || swLookup() != null
   return {

@@ -475,9 +475,51 @@ async function paidFromWallet(chatId, info, price) {
 
 // Admin commands (bot admins only): /bulk, /bulkoff, /bulkon, /bulkpause, /bulkresume, /bulkset key value, /bulkprovision, /bulktest, /bulkreplace ESIM-0001 reason,
 // /bulklimit brand:chatId 3000, /bulksuspend brand:chatId, /bulkrestore brand:chatId, /bulkbookings, /bulkcancel bookingCode, /bulkwebhook, /bulkaccounts, /bulkreport, /bulklines, /bulkplan
+// Shown in the admin's Telegram "/" menu (registered in _index.js) and by /bulkhelp. Telegram: lowercase names, max 100 commands.
+const ADMIN_COMMANDS = [
+  ['bulk', 'BulkSMS overview — sending, credit, lines, capacity'],
+  ['bulkcredit', 'Spenza balance, lines bought in 48 h, buying pause'],
+  ['bulktest', 'Test line status — is campaign testing on?'],
+  ['bulkprovision', 'Buy 1 line now (≈$10) — /bulkprovision [tester|monitor]'],
+  ['bulkreplace', 'Retire a line and buy a new one — /bulkreplace ESIM-0001 reason'],
+  ['bulkset', 'Show settings, or change one — /bulkset key value'],
+  ['bulkaccounts', 'Spenza accounts — lines, rate, credit'],
+  ['bulklines', 'Line history, last 14 days'],
+  ['bulkplan', 'Capacity plan for the coming days'],
+  ['bulkbookings', 'Last 15 bookings'],
+  ['bulkcampaigns', 'Recent campaigns with results'],
+  ['bulkreport', 'Sent / failed per day, last 7 days'],
+  ['bulkcancel', 'Cancel a booking — /bulkcancel bookingCode'],
+  ['bulkguard', 'Single-text guard — flagged customers'],
+  ['bulklimit', 'Customer daily limit — /bulklimit brand:chatId 3000'],
+  ['bulksuspend', 'Suspend a customer — /bulksuspend brand:chatId'],
+  ['bulkrestore', 'Restore a customer — /bulkrestore brand:chatId'],
+  ['bulkpause', 'Pause sending (orders stay open)'],
+  ['bulkresume', 'Resume sending'],
+  ['bulkoff', 'Switch BulkSMS OFF for customers everywhere'],
+  ['bulkon', 'Switch BulkSMS back ON'],
+  ['bulkwebhook', 'Re-register the Spenza webhook'],
+  ['bulkhelp', 'List all BulkSMS admin commands'],
+].map(([command, description]) => ({ command, description }))
+const NEEDS_ARG = { '/bulkreplace': 'ESIM-0001 reason', '/bulkcancel': 'bookingCode', '/bulklimit': 'brand:chatId 3000', '/bulksuspend': 'brand:chatId', '/bulkrestore': 'brand:chatId' }
+const hEsc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 async function admin(chatId, message, say) {
   const [cmd, a1, ...rest] = String(message).trim().split(/\s+/), by = `admin:${chatId}`, ok = (r) => say(r?.error ? `⚠️ ${r.args ? t('en', r.error, ...r.args) : r.error}` : `✅ Done${r?.esimId || r?.newEsimId ? ` (${r.esimId || r.newEsimId})` : ''}`)
+  if (NEEDS_ARG[cmd] && (!a1 || (cmd === '/bulklimit' && !rest[0]))) return say(`Usage: ${cmd} ${hEsc(NEEDS_ARG[cmd])}`)
   switch (cmd) {
+    case '/bulkhelp': return say(`🛰 <b>BulkSMS admin commands</b>\n${ADMIN_COMMANDS.map(c => `/${c.command} — ${hEsc(c.description)}`).join('\n')}`)
+    case '/bulkcredit': {
+      const s = await B.creditStatus(), c = await B.cfg(), when = (d) => (d ? new Date(d).toISOString().slice(5, 16).replace('T', ' ') : '?')
+      const hold = c.planHoldHours ? await B.db().collection('bsEsims').find({ planLostAt: { $gt: new Date(Date.now() - c.planHoldHours * 3600000) } }).project({ _id: 1 }).toArray() : []
+      return say([`💳 <b>Spenza credit</b>`,
+        ...s.accounts.map(a => `${a.id}: $${a.credit}${a.suspended ? ' 🚫 suspended' : a.low ? ' ⛔ low' : ''} · ${a.lines} live line(s)${a.creditAt ? ` · read ${when(a.creditAt)} UTC` : ''}`),
+        `Live lines: ${s.totalLines}${s.paused.length ? ` · ⏸ paused: ${s.paused.join(', ')}` : ''}`,
+        hold.length ? `⏸ Automatic line buying is PAUSED — Spenza dropped the plan on ${hold.map(e => e._id).join(', ')} in the last ${c.planHoldHours} h. /bulkset planHoldHours 0 lifts it; /bulkprovision buys by hand.` : '▶️ Automatic line buying: on',
+        `\n<b>Lines ordered, last 48 h</b> (${s.recentOrders.length})`,
+        ...(s.recentOrders.length ? s.recentOrders.map(e => `${when(e.createdAt)} ${e._id} ${e.role || 'service'} · ${e.status}${e.msisdn ? ` · ${e.msisdn}` : ''}`) : ['none']),
+        `\n<b>Replacements, last 48 h</b> (${s.recentReplacements.length})`,
+        ...(s.recentReplacements.length ? s.recentReplacements.map(r => `${when(r.at)} ${r.oldEsimId} → ${r.boughtEsimId || r.status} · ${hEsc(String(r.reason || '').slice(0, 60))}`) : ['none'])].join('\n'))
+    }
     case '/bulk': {
       const o = await B.overview(), e = o.esims, f = o.forecast, c = o.config, cp = o.capacity
       const credit = o.credit == null ? '?' : `$${o.credit}${f ? ` · promised $${f.committed} · free $${f.available}${f.runway != null ? ` · ~${f.runway} days left` : ''}` : ''}`
@@ -488,7 +530,7 @@ async function admin(chatId, message, say) {
     case '/bulkpause': await B.pause('admin', rest.join(' ') || a1 || 'manual'); return say('⏸ Paused.')
     case '/bulkresume': await B.resume('admin'); await B.creditWatch(); return say(`▶️ ${(await B.state()).reasons?.length ? `Still paused: ${(await B.state()).reasons.join(', ')}` : 'Sending.'}`)
     case '/bulkset': return a1 ? ok(await B.setConfig({ [a1]: rest[0] }, by)) : say(`Settings:\n${Object.entries(await B.cfg()).filter(([k]) => k !== 'accounts').map(([k, v]) => `${k} = ${v}`).join('\n')}`)
-    case '/bulkprovision': return ok(await B.provisionOne('admin', by))
+    case '/bulkprovision': { const role = ['tester', 'monitor'].includes(a1) ? a1 : 'service'; return ok(await B.provisionOne('admin', by, role, null, role === 'service' ? {} : { want: (await B.db().collection('bsEsims').countDocuments({ role, status: { $nin: ['replaced', 'failed', 'expired', 'retired', 'released', 'suspended'] } })) + 1 })) }
     case '/bulktest': {
       const ts = await B.testStatus()
       const lines = [`🧪 <b>Campaign testing status</b>\n`]
@@ -738,4 +780,4 @@ async function offerSend({ chatId, numbers, lang = 'en', fromBulk = false, send 
   return true
 }
 
-module.exports = { offerSend, askReviews, sendWinbacks, sendPendingTexts, PRODUCT_KEY, BTN, homeBtn, handle, paid, paidFromWallet, showHome: (send, chatId, lang) => home(send, chatId, lang), admin, startNotices, onCallback, brand, init: (o) => { T = o; return B.init(o) } }
+module.exports = { offerSend, askReviews, sendWinbacks, sendPendingTexts, PRODUCT_KEY, BTN, homeBtn, ADMIN_COMMANDS, handle, paid, paidFromWallet, showHome: (send, chatId, lang) => home(send, chatId, lang), admin, startNotices, onCallback, brand, init: (o) => { T = o; return B.init(o) } }
