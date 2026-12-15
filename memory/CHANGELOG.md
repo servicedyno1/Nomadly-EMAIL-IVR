@@ -4300,3 +4300,11 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - 2 human-requested support escalations open since Dec 14 ~01:05 UTC. Broadcasts retry ~440 dead recipients twice each run.
 - Abuse watch: domain viewdocwordshareaccess.com (chat 840923854, Dec 14).
 - Scripts: scripts/prod_activity_48h.js, scripts/prod_user_activity.js.
+
+## 2026-12-15 — Minor noise/waste cleanup (broadcast retries, SSL defers)
+- **Broadcast retries wasted on blocked users** (utils.js `_executeBroadcast`): a user who blocked the bot (403) was retried 3× (MAX_RETRIES) before being opted out — ~440 blocked users × 3 attempts × 2 broadcasts/run. Now a 403/blocked/chat-not-found/no-rights error opts the chat out immediately on the first failure (no retry); retries are kept only for genuinely transient errors. Also increments blockCount for bot_blocked so auto-promo's escalating re-test TTL works. Verified with mock: 1 attempt on blocked chat, good chats still delivered.
+- **auto-promo.js** sendPromoToUser: same fix — skip the retry/sleep loop when the error is a block/403 (was sleeping then giving up anyway).
+- **134 "SSL deferred" warnings/sweep** (protection-enforcer.js collectAllDomains): the enforcer enforced SSL mode on domains of deleted/suspended cPanel accounts (153 of 185 accounts are deleted/suspended — mostly taken-down phishing domains). Each sweep probed their dead WHM origin, timed out, and logged "SSL DEFERRED". Now deleted/suspended accounts are skipped when collecting domains. Purged 147 stale sslGracePeriod docs in prod (168→21; 33 live hosted domains). Verified with mock: deleted/suspended domains excluded, addon domains of live accounts kept.
+- **2 unmatched BulkSMS inbound replies**: investigated — both were unsolicited short-code spam ("Chase code…", "WhatsApp!") landing on our sending lines (ESIM-0098, ESIM-0369) with no active conversation session, correctly held as `unrouted` and not misrouted. The 2 `unmatched_number` were inbound to a msisdn with no live eSIM (old/retired line). Working as designed — no change.
+- **BulkSMS 24h**: 18 failed + 1 rejected of 4,466 sent = 0.4% failure (healthy).
+- Changes in /app/js only (bot repo). Deploy to prod via **Save to GitHub** → GitHub Actions auto-deploys app-main/wl/voodoo/proshop.

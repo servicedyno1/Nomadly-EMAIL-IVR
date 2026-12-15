@@ -109,7 +109,11 @@ async function collectAllDomains() {
   // 3. cpanelAccounts — main domain + try to get addon domains via CF zones
   try {
     const cpAccounts = await db.collection('cpanelAccounts').find({}).toArray()
+    let cpSkipped = 0
     for (const account of cpAccounts) {
+      // Deleted/suspended accounts have no live origin — enforcing SSL just times out on a dead
+      // WHM host every sweep and spams "SSL DEFERRED" (2026-12: 153 deleted accts → ~134 warnings).
+      if (account.deleted || account.suspended) { cpSkipped++; continue }
       const mainDomain = account.domain
       if (mainDomain && mainDomain.includes('.')) {
         // Include cpUser for SSL upgrade logic (AutoSSL needs the cPanel username)
@@ -145,7 +149,7 @@ async function collectAllDomains() {
         }
       }
     }
-    log(`[ProtectionEnforcer] cpanelAccounts: ${cpAccounts.length} accounts`)
+    log(`[ProtectionEnforcer] cpanelAccounts: ${cpAccounts.length} accounts (${cpSkipped} deleted/suspended skipped)`)
   } catch (e) {
     log(`[ProtectionEnforcer] Error reading cpanelAccounts: ${e.message}`)
   }
