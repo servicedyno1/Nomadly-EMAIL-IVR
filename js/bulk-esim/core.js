@@ -17,7 +17,7 @@ const DEFAULTS = {
   minEsims: 2, monitorEsims: 0, testerEsims: 1, testerRenumberDaily: true, maxEsims: 0, autoProvision: true, manualApproval: false, provisionThreshold: 0.8, provisionBudget: 0,
   minCredit: 0, healthEveryMin: 10, testEveryHours: 6, sessionHours: 48, emergencyStop: false,
   perOrderSims: false, textsPerSim: 500, simOverflowPct: 20, restDays: 2, reuseMinPlanDays: 3, reuseMaxFailPct: 30, reuseMaxStopPct: 3, emailRefundHours: 24, sharedPerMin: 25, allocAheadHours: 6, allocMaxFails: 3,
-  esimDailyLimit: 400, warmupDays: 0, warmupStart: 50, leadDays: 1, reserveBooking: false, demandDays: 14, providerSmsCost: 0.01, creditWarnDays: 3, renewalWindowDays: 30, autoReplace: true, reorderProviderFails: false, maxReplacesPerDay: 3, cancelDeadAfterDays: 3, checkEveryTexts: 50, warmStaleMin: 60, warmLeadMin: 15, apiFailsToReplace: 3, platformPerMinAuto: true,
+  esimDailyLimit: 400, warmupDays: 0, warmupStart: 50, leadDays: 1, reserveBooking: false, demandDays: 14, providerSmsCost: 0.01, creditWarnDays: 3, renewalWindowDays: 30, autoReplace: true, reorderProviderFails: false, maxReplacesPerDay: 3, cancelDeadAfterDays: 3, checkEveryTexts: 50, warmStaleMin: 60, warmLeadMin: 15, apiFailsToReplace: 3, planHoldHours: 48, orderRebuyMax: 2, platformPerMinAuto: true,
 }
 const today = () => new Date().toISOString().slice(0, 10)
 const daysAhead = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(today())) / 86400000)
@@ -27,6 +27,7 @@ const lineCap = (c, age) => (age >= c.warmupDays ? c.esimDailyLimit : Math.max(c
 const LIVE_BOOKING = ['pending', 'awaiting_payment', 'confirmed', 'provisioning', 'scheduled', 'processing']
 const USABLE = ['active', 'available', 'allocated']
 const GOOD_HEALTH = ['healthy', 'degraded']
+const PLAN_GONE = /SUBSCRIPTION_NOT_FOUND|No active or cancel-scheduled subscription/i
 const GONE = ['replaced', 'failed', 'expired', 'retired', 'released']
 const AUX = ['monitor', 'tester']
 const SERVICE = { role: { $nin: AUX } }
@@ -260,6 +261,15 @@ async function adviseAccounts(c, { lines, target } = {}) {
 async function provisionOne(reason, by, role = 'service', account = null, { want, dedicate = null, key = null } = {}) {
   const c = await cfg(), month = new Date().toISOString().slice(0, 7)
   if (AUX.includes(role) && (await roleCount(role)) >= Math.max(c[`${role}Esims`], want || 0)) return { error: `${role} line already present.` }
+  // Spenza dropped the plan on a line recently (SUBSCRIPTION_NOT_FOUND): a new line would likely go the same way, so automatic
+  // pool/tester/monitor buying waits. Customer orders (dedicate) and the admin's /bulkprovision still buy.
+  if ((!by || by === 'system') && !dedicate && c.planHoldHours) {
+    const lost = await C('bsEsims').countDocuments({ planLostAt: { $gt: new Date(Date.now() - c.planHoldHours * HOUR) } })
+    if (lost) {
+      if (await once(`planhold:${today()}`)) alert(`⏸ Automatic line buying is paused: Spenza dropped the plan on ${lost} line(s) in the last ${c.planHoldHours} h, so a new line would likely be lost too (reason: ${reason}). Ask Spenza why, then buy by hand with /bulkprovision, or /bulkset planHoldHours 0 to lift the pause.`)
+      return { error: `Automatic buying paused — Spenza dropped the plan on ${lost} line(s) in the last ${c.planHoldHours} h.`, kind: 'plan_hold' }
+    }
+  }
   const spent = await spentMonth(), live = await liveCount()
   if (!AUX.includes(role) && live >= maxLines(c)) { await adviseAccounts(c, { lines: live }); return { error: `Inventory is at the line ceiling (${maxLines(c)}${c.maxEsims ? '' : ` — set by the Spenza sending rate of ${c.accounts.length} account(s)`}).` } }
   const rooms = await acctRoom(c, role), pick = (account && rooms.find(r => r.id === account)) || rooms[0]
@@ -457,14 +467,14 @@ async function healthCheck() {
       const sv = pending ? null : await P.serviceState(e.iccid, e.account), st = String(sim?.status || '').toUpperCase()
       if (sub?.endDate && !isNaN(Date.parse(sub.endDate))) expires = new Date(sub.endDate)
       if (pending && noDevice) health = 'never_activated'; else if (pending) health = 'activating'; else if (expires && expires < new Date()) health = 'expired'; else if (/SUSPEND|BLOCK/.test(st)) health = 'suspended'; else if (sv && sv.sms === false) health = 'provider_restricted'; else if (st && st !== 'ACTIVE') health = 'temporarily_unavailable'
-    } catch (x) { err = x; health = x.kind === 'temporary' || x.kind === 'rate' ? 'temporarily_unavailable' : 'technically_failed' }
-    const apiFails = health === 'technically_failed' ? (e.apiFails || 0) + 1 : 0
+    } catch (x) { err = x; health = PLAN_GONE.test(`${x.code || ''} ${x.message || ''}`) ? 'plan_missing' : x.kind === 'temporary' || x.kind === 'rate' ? 'temporarily_unavailable' : 'technically_failed' }
+    const apiFails = ['technically_failed', 'plan_missing'].includes(health) ? (e.apiFails || 0) + 1 : 0
     const recent = await C('bsMessages').find({ esimId: e._id, direction: 'out', submittedAt: { $gt: new Date(Date.now() - DAY) } }, { projection: { status: 1 } }).toArray()
     const fails = recent.filter(m => m.status === 'failed').length, rate = recent.length ? fails / recent.length : 0
     if (health === 'healthy' && ((recent.length >= 20 && rate > 0.3) || ((e.sendMiss || 0) >= 2 && e.status !== 'testing'))) health = 'sending_failure'; else if (health === 'healthy' && (e.sendMiss || 0) >= 1 && e.status !== 'testing') health = 'suspect'; else if (health === 'healthy' && (e.recvMiss || 0) >= 3) health = 'degraded'
     const score = Math.max(0, Math.round(100 - rate * 100 - (e.recvMiss || 0) * 5 - (health === 'healthy' ? 0 : 30)))
     await C('bsTests').insertOne({ esimId: e._id, type: 'status', result: health, providerResponse: err?.message || null, errorCode: err?.code || null, at: new Date() })
-    const set = { health, healthScore: score, lastTestAt: new Date(), expirationDate: expires, apiFails, ...(health === 'healthy' ? { lastOkAt: new Date() } : {}) }
+    const set = { health, healthScore: score, lastTestAt: new Date(), expirationDate: expires, apiFails, planLostAt: health === 'plan_missing' ? (e.planLostAt || new Date()) : health === 'healthy' ? null : (e.planLostAt || null), ...(health === 'healthy' ? { lastOkAt: new Date() } : {}) }
     // SIM was never bound to a device (PENDING sub + no device IMEI) → structurally stuck, will never
     // activate. Retire immediately — don't wait 24 h. Don't try to cancel (Spenza can't cancel PENDING).
     if (health === 'never_activated') {
@@ -490,6 +500,20 @@ async function healthCheck() {
       continue
     }
     if (health === 'expired') { await setEsim(e._id, 'expired', { ...set, note: 'plan ended' }); alert(`⌛ ${e._id} ${e.msisdn || ''}: plan ended (not renewed by Spenza — check the account credit). It left the pool.`); incident('esim_expired', { esimId: e._id }); continue }
+    // Spenza says the line has no plan (SUBSCRIPTION_NOT_FOUND) — a provider-side problem a new $10 line does not fix (prod
+    // 2026-12-15: testers ESIM-0364/0365/0380). The line leaves the sending pool and is re-checked every run; it comes back by
+    // itself if the plan returns. Retired after 24 h, never auto-replaced. A customer's order line is retired after
+    // apiFailsToReplace checks so the order sweep can rebuy it (capped by orderRebuyMax).
+    if (health === 'plan_missing') {
+      if (Date.now() - new Date(set.planLostAt).getTime() > DAY || (e.orderBooking && apiFails >= c.apiFailsToReplace)) {
+        await setEsim(e._id, 'failed', { ...set, note: 'Spenza has no plan on this line (SUBSCRIPTION_NOT_FOUND)' })
+        incident('plan_missing_retired', { esimId: e._id, role: e.role || 'service', apiFails })
+        alert(`❌ ${e._id} ${e.msisdn || ''}${AUX.includes(e.role) ? ` (${e.role} line)` : ''}: Spenza still reports no plan on this line — retired. ${e.orderBooking ? `The customer's order gets a replacement (at most ${c.orderRebuyMax} extra per order).` : 'No replacement is bought automatically.'} Ask Spenza why the plan was dropped and to refund ICCID ${e.iccid}.`)
+        continue
+      }
+      if (e.health !== 'plan_missing') { alert(`⚠️ ${e._id} ${e.msisdn || ''}${AUX.includes(e.role) ? ` (${e.role} line)` : ''}: Spenza reports no plan on this line (${esc(err.message)}). It is out of the sending pool${e.role === 'tester' ? ' — ⚠️ campaign testing is OFF while no test line is healthy' : ''}. Nothing is bought: it is re-checked every ${c.healthEveryMin} min and returns by itself if Spenza restores the plan${e.orderBooking ? '' : '; retired after 24 h otherwise'}. Check the Spenza balance / ask Spenza about ICCID ${e.iccid}.`); incident('esim_health', { esimId: e._id, health }) }
+      await C('bsEsims').updateOne({ _id: e._id }, { $set: set }); continue
+    }
     // A line still in testing/provisioning that keeps failing technically (e.g. plan never attached — SUBSCRIPTION_NOT_FOUND):
     // retire it. Per-order lines are rebought under the customer by the order sweep; pool lines get a fresh order here.
     if (['testing', 'provisioning'].includes(e.status) && health === 'technically_failed' && apiFails >= c.apiFailsToReplace) {
@@ -553,7 +577,7 @@ async function dutyTester() {
   if (any) await C('bsConfig').updateOne({ _id: 'testerDuty' }, { $set: { esimId: any._id, since: new Date() } }, { upsert: true })
   return any
 }
-const monitorLine = () => C('bsEsims').findOne({ role: 'monitor', status: { $in: [...USABLE, 'testing'] }, health: { $nin: ['suspended', 'technically_failed', 'provider_restricted'] }, msisdn: { $ne: null } })
+const monitorLine = () => C('bsEsims').findOne({ role: 'monitor', status: { $in: [...USABLE, 'testing'] }, health: { $nin: ['suspended', 'technically_failed', 'provider_restricted', 'plan_missing'] }, msisdn: { $ne: null } })
 async function startCheck(e, kind) {
   if (await C('bsTests').findOne({ esimId: e._id, type: 'check', result: 'pending' })) return 'pending'
   if ((await cfg()).perOrderSims) {
@@ -986,7 +1010,7 @@ async function cancelDead(c) {
   }
 }
 async function expireHolds() {
-  await C('bsConfig').deleteMany({ _id: /^(creditwarn|replaces|scale|provcredit|help|replimit|acctadvice|authfail|aifallback|aidown|lookupdown|creditfail|syncfail|noselfurl|urlcheckdown|linkflag|freecap|ordertopup|growth):/, at: { $lt: new Date(Date.now() - 30 * DAY) } }).catch(() => {})
+  await C('bsConfig').deleteMany({ _id: /^(creditwarn|replaces|scale|provcredit|help|replimit|acctadvice|authfail|aifallback|aidown|lookupdown|creditfail|syncfail|noselfurl|urlcheckdown|linkflag|freecap|ordertopup|growth|planhold):/, at: { $lt: new Date(Date.now() - 30 * DAY) } }).catch(() => {})
   for (const b of await C('bsBookings').find({ status: { $in: ['pending', 'awaiting_payment'] }, holdUntil: { $lt: new Date(Date.now() - 6 * HOUR) } }).limit(100).toArray()) await setBooking(b._id, 'cancelled', { note: 'hold_expired' })
 }
 
@@ -1239,6 +1263,22 @@ async function testStatus() {
     testSends: c.testSends
   }
 }
+
+async function creditStatus() {
+  const c = await cfg(), st = await state(), accounts = []
+  for (const a of c.accounts) {
+    const lines = await C('bsEsims').countDocuments({ account: a.id, status: { $nin: GONE } })
+    const acct = await C('bsAccounts').findOne({ _id: a.id }) || {}
+    accounts.push({ id: a.id, credit: acct.credit ?? '?', low: !!acct.low, suspended: !!acct.suspended, lines, creditAt: acct.creditAt, forecast: acct.forecast })
+  }
+  // Recent eSIM orders (last 48h)
+  const since = new Date(Date.now() - 48 * 60 * 60 * 1000)
+  const recentOrders = await C('bsEsims').find({ createdAt: { $gte: since } }).sort({ createdAt: -1 }).limit(10).project({ _id: 1, msisdn: 1, status: 1, role: 1, account: 1, createdAt: 1 }).toArray()
+  const recentReplacements = await C('bsReplacements').find({ at: { $gte: since } }).sort({ at: -1 }).limit(10).toArray()
+  const totalLines = await C('bsEsims').countDocuments({ status: { $nin: GONE } })
+  return { accounts, recentOrders, recentReplacements, totalLines, paused: st.reasons || [], minCredit: c.minCredit }
+}
+
 
 async function testOffer(cid) {
   if (!(await cfg()).testSends) return { firstTime: false, free: true, open: !(await testBarred(cid)), barred: await testBarred(cid) } // unlimited free tests, guarded
@@ -2132,4 +2172,4 @@ const db = () => S.db
 // Live (non-simulated) use needs the shared database so all bots use one pool and one Spenza rate limit.
 const configured = () => P.configured() && (P.dry() || !!process.env.BULK_ESIM_MONGO_URL)
 orders = require('./orders').createOrders({ C, P, DAY, HOUR, GONE, USABLE, lock, unlock, setEsim, setBooking, provisionOne, cancelBooking, notify, alert, audit, esc, userTag, planCost: () => planCost(), log: (m) => (S?.log || console.log)(m) })
-module.exports = { REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
+module.exports = { REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }

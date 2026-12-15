@@ -60,6 +60,8 @@ function createOrders(h) {
       while (left > 0) {
         if (bought) await new Promise(r => setTimeout(r, process.env.WEB_CLOUDIVR_DRY_RUN === 'true' ? 0 : 8000)) // see BUY_GAP_MS
         const seq = await C('bsEsims').countDocuments({ orderBooking: b._id })
+        const paid = await C('bsEsims').countDocuments({ orderBooking: b._id, iccid: { $ne: null } }) // lines Spenza really delivered (failed transactions are not billed)
+        if (paid >= need + c.orderRebuyMax) { error = `replacement limit reached: ${paid} eSIMs already bought for an order that needs ${need}`; break } // lines keep dying → stop paying for more
         const r = await h.provisionOne(`order ${b._id}`, 'system', 'service', null, { dedicate: d, key: `${b._id}-n${seq + 1}` })
         if (!r.ok) { error = r.error || 'purchase failed'; funds = isFunds(r); break }
         bought++; left--
