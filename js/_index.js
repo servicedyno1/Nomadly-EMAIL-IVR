@@ -16854,10 +16854,16 @@ All verified numbers generated during sourcing.`))
     return send(chatId, greeting, trans('o'))
   }
   //
-  if (message === user.businessEmail || message === '/email' || String(action || '').startsWith('bizMail:')) {
+  if (message === user.businessEmail || message === '/email' || message === '/inbox' || String(action || '').startsWith('bizMail:')) {
     if (await require('./biz-mail').handleUser({ chatId, message, action, label: user.businessEmail, setAction: (v) => set(state, chatId, 'action', v) })) return
   }
-  if (isAdmin(chatId) && (message === admin.bizEmail || /^\/bizemails?$/.test(message || '') || String(action || '').startsWith('bizEmail:'))) {
+  if (isAdmin(chatId) && (message === admin.bizEmail || /^\/bizemails?$/.test(message || '') || message === '/bizinbox' || String(action || '').startsWith('bizEmail:'))) {
+    if (message === '/bizinbox') {
+      const mail = require('./biz-mail'), E = require('./biz-email')
+      const mine = await E.col().find({ chatId: String(chatId), status: { $nin: ['stopped', 'expired', 'failed'] } }).toArray()
+      if (mine.length) { await send(chatId, `📧 <b>Admin email</b>\n\n${mine.map(b => `• <b>${b.local}@${b._id}</b> — ${b.status}`).join('\n')}`, { ...mail.openBtn() }); return }
+      await send(chatId, 'No admin business email set up yet. Use /bizemail to create one.'); return
+    }
     if (await require('./biz-email').handle({ chatId, message, action, label: admin.bizEmail, setAction: (v) => set(state, chatId, 'action', v) })) return
   }
   if (message === admin.blockUser) {

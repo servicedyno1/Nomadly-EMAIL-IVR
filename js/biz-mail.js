@@ -26,6 +26,12 @@ const id = () => crypto.randomBytes(9).toString('hex')
 async function handleUser({ chatId, message, action, setAction, label }) {
   const cid = String(chatId)
   const say = (t, o = { parse_mode: 'HTML' }) => S.bot.sendMessage(chatId, t, o)
+  if (message === '/inbox') {
+    const mine = await boxes().find({ chatId: cid, kind: 'customer', status: { $nin: ['stopped', 'expired', 'failed'] } }).toArray()
+    if (!mine.length) { await say("You don't have a business email yet. Tap 📧 Business email to set one up."); return true }
+    await say(`📧 <b>Your business email</b>\n\n${mine.map(b => `• <b>${b.local}@${b._id}</b> — ${stateOf(b)}`).join('\n')}`, { parse_mode: 'HTML', ...openBtn() })
+    return true
+  }
   if (message === label || message === '/email') {
     const mine = await boxes().find({ chatId: cid, kind: 'customer', status: { $nin: ['stopped', 'expired', 'failed'] } }).toArray()
     await setAction('bizMail:menu')
