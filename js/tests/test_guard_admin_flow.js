@@ -136,6 +136,17 @@ async function run() {
   const indexSrc = require('fs').readFileSync(require('path').join(__dirname, '..', '_index.js'), 'utf8')
   ok('bg: prefix routed to bulkEsimBot.onCallback', indexSrc.includes("data.startsWith('bg:')"))
 
+  // ═══ Test 11: User notification on guard clear ═══
+  console.log('\n── 11. User notification on unblock ──')
+  ok('oneGuardSet notifies user via guard_cleared', src.includes("notify(doc._id, 'info', 'guard_cleared')"))
+  ok('notification sent to all sameUser CIDs', src.includes('sameUser(cid)') && src.includes('for (const doc of related)'))
+  const i18nSrc = require('fs').readFileSync(require('path').join(__dirname, '..', 'bulk-esim', 'i18n.js'), 'utf8')
+  ok('guard_cleared i18n key exists for EN', i18nSrc.includes("LANGS.en.guard_cleared"))
+  ok('guard_cleared i18n key exists for FR', i18nSrc.includes("LANGS.fr.guard_cleared"))
+  ok('guard_cleared i18n key exists for ZH', i18nSrc.includes("LANGS.zh.guard_cleared"))
+  ok('guard_cleared i18n key exists for HI', i18nSrc.includes("LANGS.hi.guard_cleared"))
+  ok('guard_cleared i18n key exists for FA', i18nSrc.includes("LANGS.fa.guard_cleared"))
+
   console.log(`\n${'═'.repeat(40)}\nRESULT: ${passed} passed, ${failed} failed`)
   process.exit(failed ? 1 : 0)
 }

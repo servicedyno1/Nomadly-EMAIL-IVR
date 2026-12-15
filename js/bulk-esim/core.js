@@ -1437,7 +1437,12 @@ async function oneGuardSet(cid, what, by) {
     : what === 'unblock' ? { $set: { 'oneGuard.blocked': false, 'oneGuard.testOff': false, 'oneGuard.strikes': 0, 'oneGuard.approved': true, 'oneGuard.approvedBy': by, 'oneGuard.approvedAt': new Date(), 'oneGuard.at': new Date() } }
     : null
   if (!op) return { error: 'Use: /bulkguard <customer> unblock | clear | trust' }
-  const r = await C('bsCustomers').updateOne({ _id: cid }, op); audit('one_guard', { cid, what, by }); return r.matchedCount ? { ok: true } : { error: 'Customer not found.' }
+  const r = await C('bsCustomers').updateOne({ _id: cid }, op); audit('one_guard', { cid, what, by })
+  if (!r.matchedCount) return { error: 'Customer not found.' }
+  // Notify the user (and their accounts on other bots) that the restriction is lifted
+  const related = await C('bsCustomers').find({ _id: sameUser(cid) }).project({ _id: 1 }).toArray()
+  for (const doc of related) notify(doc._id, 'info', 'guard_cleared').catch(() => {})
+  return { ok: true }
 }
 async function sendOne(cid, to, text, sessionId, { optOut = true, unlimited = false } = {}) {
   const cu = await C('bsCustomers').findOne({ _id: cid }), p = normPhone(to), body = String(text || '').trim(), c = await cfg(), lim = c.freeOneSends ?? 2, counted = !sessionId && !unlimited
