@@ -94,3 +94,14 @@ subscriptions cancel, POST /sms (30/min/account), webhooks, register-sip, credit
 - Gigs (developers.gigs.com): plans/subscriptions/sims credentials (QR, activation code), porting, webhooks. No SMS-send API. Sales contract.
 - Reach, OXIO, Atomic Mobile, Telegent: white-label MVNO platforms, partner/contract access; not read in depth.
 Conclusion: eSIM product replaceable (MeiSIM or Telnyx first). No provider documents bulk SMS from mobile lines; MeiSIM blocks it explicitly.
+
+## White-label platforms read in depth (2026-12-16) — all five sell voice + SMS plans
+- Telegent mPaaS (docs.telegent.com, api.telegent.com/v1.0): CLOSEST TO SPENZA. POST /numbers/provision returns number + eSIM QR
+  (sample LPA host T-MOBILE.IDEMIA.IO); ProductType Sms-Only | Data-Only | Sms+Data | Sms+Data+Voice; NumberType mvno (a2p or p2p) / iot (p2p only);
+  POST /message/outbound (send SMS by API), message route = inbound webhook, voice route = Trunk(SIP) | URL | Forward; port-in/out, webhooks,
+  products/packages/subscriptions, distributor sub-accounts. 120 req/min, provision 1/s. Onboarding tab + pricing not read. Send limits/AUP not read.
+- Reach (docs.reachplatform.com): talk/text/data plans, pSIM/eSIM activation, MNO choice T-Mobile/AT&T/Verizon, staging env, "outbound SMS" listed under Support
+  use cases (looks like notifications to subscribers, verify). Full managed MVNO (storefront, billing, KYC); platform fee per commercial agreement. No SIP seen.
+- Gigs: plans carry voiceSeconds + smsMessages allowances, eSIM credentials (QR/activation code), porting. No SMS-send or voice-routing API. Contract.
+- OXIO: lines, numbers, plans, porting, webhooks; US + Mexico; API keys only for authorized customers. SMS-send endpoint not confirmed (search summary only).
+- Atomic Mobile: AT&T, eSIM subscriptions, plans with voice/SMS/data usage. No SMS-send or SIP shown. Access only with partnership.
