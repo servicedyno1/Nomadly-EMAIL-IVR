@@ -67,7 +67,15 @@ function simFor(plan, prods) {
   const same = prods.filter(x => x.operator === plan.operator)
   return [...same].sort((a, b) => (b.isEsim - a.isEsim) || ((b.inStock > 0) - (a.inStock > 0)))[0] || null
 }
-async function forSale() { return (await catalog()).filter(p => p.enabled && p.price > 0) }
+// Spenza account suspended (spenzaConfig 'manual' on): USA eSIMs still sell from the saved plan and the admin sends each QR by
+// hand (aQR in the admin bot); Texting Numbers are off and renewals pause (no one is charged).
+let manualC = { on: false, at: 0 }
+async function manual() {
+  if (S?.db && Date.now() - manualC.at > 15000) manualC = { on: !!(await S.db.collection('spenzaConfig').findOne({ _id: 'manual' }).catch(() => null))?.on, at: Date.now() }
+  return manualC.on
+}
+const savedPlans = async () => (await S.db.collection('esimPlans').find({ enabled: true, price: { $gt: 0 } }).toArray()).map(c => ({ planId: c._id, price: c.price, enabled: true, label: c.label || null, simId: 'manual', validityDays: 30, data: 'Unlimited', voiceMinutes: null, sms: 'Unlimited' }))
+async function forSale() { if (await manual()) return savedPlans(); return (await catalog()).filter(p => p.enabled && p.price > 0) }
 async function plansForCustomers() { return (await forSale()).map(custPlan) }
 
 // ---------- admin fleet ----------
@@ -171,12 +179,13 @@ async function buy(chatId, { planId, imei, zipcode, email, autoRenew, source, la
   if (!plan.simId) return { error: 'eSIMs are temporarily unavailable. Try again later.' }
   if (!(await S.w.debit(chatId, plan.price))) return { error: `Your wallet needs $${plan.price} for this eSIM. Top up first.`, code: 'insufficient_balance' }
   const _id = 'es_' + crypto.randomBytes(6).toString('hex')
-  const doc = { _id, chatId: String(chatId), planId, price: plan.price, imei: im || null, zipcode: zip || null, simId: plan.simId, qrEmail: qrEmail || null, autoRenew: autoRenew !== false, status: later ? 'awaiting_imei' : 'provisioning', callsTo: 'device', ...(bot ? { source: 'telegram', lang: ['en', 'fr', 'hi', 'zh', 'fa'].includes(lang) ? lang : 'en' } : {}), createdAt: new Date(), updatedAt: new Date() }
+  const man = await manual()
+  const doc = { _id, ...(man ? { manual: true } : {}), chatId: String(chatId), planId, price: plan.price, imei: im || null, zipcode: zip || null, simId: plan.simId, qrEmail: qrEmail || null, autoRenew: autoRenew !== false, status: later ? 'awaiting_imei' : 'provisioning', callsTo: 'device', ...(bot ? { source: 'telegram', lang: ['en', 'fr', 'hi', 'zh', 'fa'].includes(lang) ? lang : 'en' } : {}), createdAt: new Date(), updatedAt: new Date() }
   await S.col.insertOne(doc)
   await txn(chatId, 'esim-purchase', plan.price, { planId, lineId: _id })
-  adminNote(doc, '🛒 New paid', later ? '\n⏳ Waiting for the customer’s IMEI' : '\n⚙️ Sent to Spenza for setup').catch(() => {})
+  if (!man || later) adminNote(doc, '🛒 New paid', later ? `\n⏳ Waiting for the customer’s IMEI${man ? ' — the 📷 Send QR alert follows once it arrives' : ''}` : '\n⚙️ Sent to Spenza for setup').catch(() => {})
   if (later) return { item: pub(doc), awaitingImei: true }
-  return provision(doc)
+  return man ? manualOrder(doc) : provision(doc)
 }
 
 // A bot order whose line was refunded shows as refunded in order reports.
@@ -261,7 +270,7 @@ async function provision(doc) {
 
 // Lines waiting for a Spenza top-up: create them once the balance is back; refund after 48 hours.
 async function retryAwaitingFunds() {
-  if (!S.col) return
+  if (!S.col || await manual()) return
   for (const d of await S.col.find({ status: 'awaiting_funds' }).toArray()) {
     if (Date.now() - new Date(d.createdAt).getTime() > 48 * 3600000) {
       const r = await S.col.updateOne({ _id: d._id, status: 'awaiting_funds' }, { $set: { status: 'failed', note: 'Not completed in 48 hours. Your payment was refunded.', updatedAt: new Date() } })
@@ -289,7 +298,7 @@ async function submitImei(chatId, lineId, imei) {
   const doc = await S.col.findOneAndUpdate({ _id: lineId, chatId: String(chatId), status: 'awaiting_imei' }, { $set: { imei: im, status: 'provisioning', provisionStartedAt: new Date(), updatedAt: new Date() } }, { returnDocument: 'after' })
   const d = doc?.value !== undefined ? doc.value : doc
   if (!d) return { error: 'This eSIM order is no longer waiting for an IMEI.' }
-  return provision(d)
+  return d.manual || await manual() ? manualOrder(d) : provision(d)
 }
 
 const IMEI_WAIT_MS = 7 * 86400000
@@ -333,6 +342,7 @@ async function mobileImei() {
   return imei
 }
 async function mobileOffer() {
+  if (await manual()) return { available: false, price: MOBILE_PRICE, bundlePrice: bundlePrice(), bundlePct: BUNDLE_PCT }
   const plan = (await forSale().catch((e) => { S.log(`[mobile] offer check failed: ${e.message}`); return [] })).find(p => p.simId)
   return { available: !!plan && (await mobileImei()).length === 15, price: MOBILE_PRICE, bundlePrice: bundlePrice(), bundlePct: BUNDLE_PCT }
 }
@@ -343,6 +353,7 @@ async function profileZip(chatId) {
   return a?.countryCode === 'US' ? String(a.postalCode || '').slice(0, 5) : ''
 }
 async function buyMobile(chatId, { zipcode, autoRenew, charge = MOBILE_PRICE, email }) {
+  if (await manual()) return { error: 'Texting Numbers are temporarily unavailable. Try again later.', code: 'unavailable' }
   // Web buyers use their account email; bot buyers give one with the order (kept on the line like a QR eSIM's).
   const botEmail = !require('./cloudivr-web/notify').isWebChatId(chatId) ? realEmail(email) : null
   if (!(await spenzaUser(chatId, botEmail)).email) return { error: 'Add an email address to your account (Settings) before ordering a Texting Number.', code: 'email_required' }
@@ -399,6 +410,40 @@ async function mobileSip(chatId, phone) {
 }
 const dropSip = (d) => d.sip?.credId ? require('./telnyx-service').deleteSIPCredential(d.sip.credId).catch(() => {}) : null
 
+const escH = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+// Paid USA eSIM with its IMEI while Spenza is suspended: the admin gets the order with a 📷 Send QR button.
+async function manualOrder(d) {
+  await S.col.updateOne({ _id: d._id }, { $set: { manual: true, status: 'provisioning', provisionStartedAt: new Date(), updatedAt: new Date() } })
+  const email = await acctOf(d.chatId)
+  const text = `🇺🇸 <b>New USA eSIM order (${isBot(d.chatId) ? 'bot' : 'CloudIVR web'}) — send the QR by hand</b>\n\n🆔 Order: <code>${d._id}</code>\n👤 ${who(d)}${email ? ` · ${escH(email)}` : ''}\n💵 Paid: <b>$${d.price}</b> (wallet)\n📟 IMEI: <code>${d.imei || '—'}</code>${d.zipcode ? `\n📍 ZIP: ${d.zipcode}` : ''}${d.qrEmail ? `\n📧 QR email: ${escH(d.qrEmail)}` : ''}\n\nSpenza is suspended: set the line up, then tap 📷 Send QR and send the QR photo with the phone number as the caption. The customer was told within 10 minutes.`
+  const chat = process.env.TELEGRAM_ADMIN_CHAT_ID
+  if (S.bot && chat) S.bot.sendMessage(chat, text, { parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: '📷 Send QR', callback_data: `aQR:${d._id}` }]] } }).catch(() => require('./provider-health').notifyAdmin(text))
+  else require('./provider-health').notifyAdmin(text)
+  if (!isBot(d.chatId)) say(d.chatId, '⏳ Payment received — your eSIM is being set up. We’ll send the QR code here and by email within 10 minutes.', { kind: 'billing', meta: { esim: d._id } })
+  return { item: pub({ ...d, status: 'provisioning' }), manual: true }
+}
+// Admin bot: order state for the 📷 Send QR button (same shape as a UK/Netherlands digitalOrders row).
+async function manualStatus(lineId) {
+  const d = await S.col.findOne({ _id: lineId }); if (!d) return null
+  return { product: 'USA eSIM', chatId: d.chatId, name: d.qrEmail || '', status: d.status === 'provisioning' && d.manual ? 'pending' : d.status === 'active' ? 'delivered' : d.status === 'awaiting_imei' ? 'waiting for the customer’s IMEI' : d.status }
+}
+// Admin's QR photo (Telegram file id) + number → the buyer (bot chat or web inbox, plus email); the line goes active.
+async function deliverManual(lineId, fileId, note, phone) {
+  const r = await S.col.findOneAndUpdate({ _id: lineId, manual: true, status: 'provisioning' }, { $set: { status: 'delivering', updatedAt: new Date() } })
+  const d = r?.value !== undefined ? r.value : r
+  if (!d) { const st = await manualStatus(lineId); return { error: !st ? `Order ${lineId} not found.` : `Order ${lineId} is ${st.status}.` } }
+  await S.col.updateOne({ _id: lineId }, { $set: { status: 'active', phoneNumber: phone || null, qrFileId: fileId, deliveryNote: note || null, deliveredAt: new Date(), ...period(new Date(Date.now() + MONTH_MS)), updatedAt: new Date() } })
+  const line = { ...d, status: 'active', phoneNumber: phone || null, qrFileId: fileId }
+  if (isBot(d.chatId)) await botReady(line).catch(e => S.log(`[eSIM] manual QR ${lineId}: ${e.message}`))
+  else {
+    const sent = await emailQr(line).catch(() => false)
+    await say(d.chatId, `📱 Your eSIM is ready${phone ? `: ${phone}` : ''}. Open CloudIVR eSIM and scan the QR code with your phone to install it.${sent ? ` We also emailed it to ${d.qrEmail}.` : ''}`, { kind: 'billing', meta: { esim: lineId } })
+  }
+  if (note) await say(d.chatId, `ℹ️ ${note}`, { kind: 'billing', meta: { esim: lineId } })
+  await S.db.collection('digitalOrders').updateOne({ esimLineId: lineId }, { $set: { status: 'delivered', deliveredAt: new Date() } }).catch(() => {})
+  return { ok: true, order: { product: 'USA eSIM', name: d.qrEmail || '', chatId: d.chatId } }
+}
+
 // Poll provisioning; a finished one gets its number, ICCID and QR.
 async function pollOne(d) {
   if (d.simulated) {
@@ -445,6 +490,7 @@ async function qrPng(d) {
 }
 // Bot buyer: QR image in the chat (and by email if they gave one).
 async function sendBotQr(d) {
+  if (d.qrFileId) { await S.bot.sendPhoto(d.chatId, d.qrFileId, { caption: (bt(d, 'caption', d.phoneNumber, null) || `📱 Your USA T-Mobile eSIM${d.phoneNumber ? ` ${d.phoneNumber}` : ''}\n\n${INSTALL}`).slice(0, 1024) }); return true }
   const q = await qrPng(d)
   if (!q) return false
   const caption = bt(d, 'caption', d.phoneNumber, q.code) || `📱 Your USA T-Mobile eSIM${d.phoneNumber ? ` ${d.phoneNumber}` : ''}\n\n${INSTALL}${q.code ? `\n\nManual code: ${q.code}` : ''}`
@@ -481,6 +527,11 @@ async function resendQr(chatId, id, email) {
 async function qr(chatId, id) {
   const d = await mine(chatId, id)
   if (!d || d.kind === 'mobile') return { error: 'Not found.' }
+  if (d.qrFileId) { // hand-delivered by the admin (Telegram photo)
+    if (!S.bot) return { error: 'The QR code isn’t available right now. Try again in a minute.' }
+    const img = await axios.get(await S.bot.getFileLink(d.qrFileId), { responseType: 'arraybuffer', timeout: 20000 })
+    return { image: `data:image/jpeg;base64,${Buffer.from(img.data).toString('base64')}` }
+  }
   const lpa = (v) => (typeof v === 'string' && /^LPA:/i.test(v) ? v : null) // an image URL is never shown as a "code"
   const isUrl = (v) => typeof v === 'string' && /^https?:\/\//i.test(v)
   if (lpa(d.qrCode) && (d.simulated || !d.iccid)) return { qrCode: d.qrCode }
@@ -604,6 +655,7 @@ async function setAutoRenew(chatId, id, on) {
   return { item: pub({ ...d, autoRenew: !!on }) }
 }
 async function renew(chatId, id) {
+  if (await manual()) return { error: 'Renewals are paused right now — your line wasn’t charged. Try again later.' }
   const d = await mine(chatId, id); if (!d || d.status !== 'suspended') return { error: 'Nothing to renew.' }
   if (!(await billOne({ ...d, autoRenew: true }))) return { error: `Your wallet needs $${d.price}. Top up first.`, code: 'insufficient_balance' }
   await S.col.updateOne({ _id: d._id }, { $set: { autoRenew: true } })
@@ -816,7 +868,9 @@ async function defaultPrice() {
 }
 
 async function tick() {
-  for (const d of await S.col.find({ status: 'provisioning' }).limit(50).toArray()) await pollOne(d).catch(e => S.log(`[Spenza] poll ${d._id}: ${e.message}`))
+  // Spenza suspended: nothing to poll, renewals and expiries pause (no one is charged); IMEI reminders continue.
+  if (await manual()) return imeiChase().catch(e => S.log(`[eSIM] IMEI chase: ${e.message}`))
+  for (const d of await S.col.find({ status: 'provisioning', manual: { $ne: true } }).limit(50).toArray()) await pollOne(d).catch(e => S.log(`[Spenza] poll ${d._id}: ${e.message}`))
   const live = { status: { $in: ['active', 'suspended'] }, price: { $gt: 0 } }
   // Lines from before expiry tracking: their old bill date was the period end.
   for (const d of await S.col.find({ ...live, expiresAt: null }).limit(50).toArray()) await S.col.updateOne({ _id: d._id }, { $set: period((real(d) && await subEnd(d.iccid)) || new Date(Math.max(new Date(d.nextBillAt || 0).getTime(), Date.now() + 2 * DAY_MS))) })
@@ -846,5 +900,5 @@ function init({ db, log = console.log, tell }) {
 }
 
 const api = { retryAwaitingFunds, init, setBot, sendBotQr, tick, syncUser, syncProfile, linkUser, receiptsOf, MOBILE_PRICE, bundlePrice, mobileOffer, buyMobile, mobileSip, resendQr, emailQr, replaceNumber, REPLACE_PRICE, setAutoRenew, catalog, setPlan, forSale, plansForCustomers, fleet, usage, linkSim, list, buy, submitImei, imeiChase, qr, lineUsage, renew, cancel, sendSms, messages, onWebhook, registerWebhook, setCallsTo, syncSip, TEXT_PRICE, MOBILE_TEXT_PRICE, creditBalance }
-Object.assign(api, { setLineEmail, lineNeedsEmail, realEmail })
+Object.assign(api, { setLineEmail, lineNeedsEmail, realEmail, manual, manualStatus, deliverManual })
 module.exports = api
