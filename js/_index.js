@@ -8433,7 +8433,7 @@ bot?.on('callback_query', async (query) => {
     // ── 📷 Send QR ── aQR:<orderId> (UK / Netherlands eSIM)
     if (data.startsWith('aQR:')) {
       const orderId = data.slice(4)
-      const order = await digitalOrdersCol.findOne({ orderId })
+      const order = orderId.startsWith('es_') ? await esimBot.ES.manualStatus(orderId) : await digitalOrdersCol.findOne({ orderId }) // es_… = USA eSIM (manual while Spenza is suspended)
       if (!order) { await ackPopup('Order not found'); return }
       if (order.status === 'delivered') { await ackPopup('Already delivered'); return }
       if (order.status !== 'pending') { await ackPopup(`Order is ${order.status}`); return }

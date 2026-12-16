@@ -97,6 +97,7 @@ const listFor = async (db, chatId) => (await db.collection('digitalOrders').find
 
 // Admin's photo → buyer; marks the order delivered. Returns { ok, order } or { error }.
 async function deliverQr(db, orderId, fileId, note, phone) {
+  if (/^es_/.test(orderId)) return require('./spenza').deliverManual(orderId, fileId, note, phone) // USA eSIM sent by hand while Spenza is suspended
   const col = db.collection('digitalOrders')
   const order = await col.findOne({ orderId })
   if (!order) return { error: `Order ${orderId} not found.` }
