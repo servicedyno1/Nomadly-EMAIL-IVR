@@ -1,0 +1,82 @@
+# Pixel 7a SMS gateway — research + task list (2026-12-16)
+
+Status: RESEARCH ONLY. No code written, nothing tested on a real device. Not approved to build yet.
+
+## Why
+Spenza account suspended (403 ACCOUNT_SUSPENDED). BulkSMS is closed on all bots + web. Idea: send BulkSMS from our own
+Pixel 7a phones, two eSIM lines per phone.
+
+## Production volume to replace (bulkesim DB, read-only query, campaign texts 11 Nov – 16 Dec 2026)
+- 18,476 sent on 15 active days (~1,230 per active day). Busy days: 3,742 (14 Dec), 2,912 (15 Dec).
+- 7–10 lines in use on busy days; max ~500 texts per line per day (cfg textsPerSim 500).
+- 436 campaign texts blocked, 32 lines replaced.
+- Days grouped by queue time (history[0].at), so the daily split is approximate.
+- On paper: 2 phones for an average day, 4 for the peak day, 5 to match the 10 lines used at peak.
+  Real number depends on how many texts/day a consumer line survives — UNKNOWN until tested.
+
+## Research findings (web, unverified on device)
+- Pixel 7a: two eSIM profiles active at once (MEP, Android 13+), physical SIM slot must be empty. DSDS = one radio,
+  lines alternate when sending; not truly simultaneous.
+- Android outgoing SMS limit: global settings `sms_outgoing_check_max_count` / `sms_outgoing_check_interval_ms`,
+  settable with `adb shell settings put global ...` (no root). An app granted WRITE_SECURE_SETTINGS over adb should be
+  able to set them itself — verify. Default value quoted from memory (~30 per window) — verify.
+- US carriers prohibit bulk/automated texting from consumer SIMs; silent filtering ("sent" but not delivered) and
+  line/account termination are the documented outcomes. No published safe daily limit.
+- Remote eSIM install:
+  1. Company-owned (device owner) phone on Android 15+: silent download + activation from an activation code
+     (`LPA:1$<SM-DP+>$<matching id>`), via Android Management API `ADD_ESIM` or `EuiccManager.downloadSubscription`
+     called by the device-owner app. Phone needs internet (Wi-Fi) at that moment. Space successive installs by minutes.
+  2. Ordinary app (not device owner): download can be started remotely but the phone shows a consent prompt someone must tap.
+  3. Fallback: remote screen control (adb over network) to tap through.
+  To verify: our own app as device owner (`dpm set-device-owner`, phone must have no accounts / be freshly reset),
+  two managed eSIMs active together on a 7a, remote delete of a dead profile.
+
+## What we already have
+- `/app/sms-app` — Nomadly SMS, Capacitor 6 Android app. `DirectSmsPlugin.java` (SmsManager, multipart, per-subscription
+  send, SIM list, `subscriptionIds` rotation in `startBackgroundSending`), `SmsBackgroundService.java` (foreground service).
+  Manifest has SEND_SMS, READ_SMS, RECEIVE_SMS, READ_PHONE_STATE, FOREGROUND_SERVICE.
+- BulkSMS engine sends through one adapter: `js/bulk-esim/core.js` → `P = require('./provider-spenza')` → `P.sendSms({from,to,text,key,account})`.
+
+## Tasks (in order; each independently testable)
+
+### Phase 0 — one-phone proof (blocks everything else)
+- [ ] T0.1 Buy 1 Pixel 7a + 2 US eSIM lines from a non-Spenza source. Record the source's texting terms.
+- [ ] T0.2 Confirm both eSIMs active together; `adb shell pm has-feature android.hardware.telephony.euicc.mep`.
+- [ ] T0.3 Read current SMS limit settings, raise them via adb, confirm no "allow app to send" prompt at 200+ texts.
+- [ ] T0.4 Measure texts/hour per line and with both lines alternating.
+- [ ] T0.5 Measure line survival: real delivery (to our own handsets on several carriers) at 50 / 100 / 250 / 500 per day.
+      This number sets the fleet size and decides go / no-go.
+
+### Phase 1 — app gateway mode (`/app/sms-app`)
+- [ ] T1.1 Device login: phone registers as a gateway device with a device token (not a customer account).
+- [ ] T1.2 Job loop in the foreground service: pull queued texts, send on the requested subscription, post result
+      (sent / failed + Android result code, incl. limit-exceeded).
+- [ ] T1.3 Inbound: forward received SMS (from, to-line, body, time) to the server.
+- [ ] T1.4 Heartbeat: lines (number, subscriptionId, carrier), signal, battery, app version, send counters.
+- [ ] T1.5 Keep-alive: battery-optimisation exemption, restart on boot, wake lock.
+- [ ] T1.6 Self-set the SMS limit when WRITE_SECURE_SETTINGS is granted.
+- Test: one phone, 20 texts across both lines, statuses and one reply visible on the server.
+
+### Phase 2 — server (`js/bulk-esim/`)
+- [ ] T2.1 `provider-gateway.js` with the same interface as `provider-spenza.js`; provider chosen per line/account.
+- [ ] T2.2 Device API: register, pull jobs, post result, post inbound, heartbeat (device-token auth, idempotent by message key).
+- [ ] T2.3 Lines from phones recorded in `bsEsims` (provider gateway, deviceId, subscriptionId); pacing per line and per device.
+- [ ] T2.4 Inbound → existing reply / STOP / HELP handling (`onWebhook` path).
+- [ ] T2.5 Device offline or line failing → rest line, requeue unsent, admin alert; unsent refund rules unchanged.
+- [ ] T2.6 Admin bot: fleet status, pause/resume a device or line.
+- Test: engine tests with a fake gateway device; then a 100-text internal campaign on the real phone.
+
+### Phase 3 — remote eSIM management (only if Phase 0 passes)
+- [ ] T3.1 Phone set up as company-owned with our app as device owner (Android 15+).
+- [ ] T3.2 Server command "install eSIM" (activation code) → silent download + activate; report result.
+- [ ] T3.3 Server command "remove eSIM"; automatic swap of a dead line.
+- [ ] T3.4 Fallback path documented: consent prompt / remote screen control.
+
+### Phase 4 — rollout
+- [ ] T4.1 Fleet size from T0.5; buy phones, power + Wi-Fi + charging-heat setup.
+- [ ] T4.2 Reopen BulkSMS (`/bulkon`) with daily capacity capped to the fleet.
+- [ ] T4.3 Decide whether USA texting number comes back on gateway lines.
+
+## Open decisions for the owner
+- eSIM source for the lines (and its terms on bulk texting).
+- Whether BulkSMS reopens on phones at all, or phones are kept for low-volume texting and bulk moves to registered 10DLC.
