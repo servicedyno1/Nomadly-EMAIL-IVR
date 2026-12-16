@@ -80,3 +80,17 @@ Pixel 7a phones, two eSIM lines per phone.
 ## Open decisions for the owner
 - eSIM source for the lines (and its terms on bulk texting).
 - Whether BulkSMS reopens on phones at all, or phones are kept for low-volume texting and bulk moves to registered 10DLC.
+
+## Spenza alternatives (docs research 2026-12-16, nothing signed up or tested)
+Spenza endpoints we use: POST /esim, GET /esim/{iccid}/qr, plans, sim-products, sims (usage, service-state, renew-number, assign),
+subscriptions cancel, POST /sms (30/min/account), webhooks, register-sip, credit-balance.
+- MeiSIM USA (api.meisimusa.com, docs meisimusa.com/api-docs.html) — closest shape: real T-Mobile mobile numbers, order by API,
+  POST /api/v1/sms/lines/:number/send, signed inbound webhook, SIP per line (trunk mode), prepaid wallet, test keys.
+  Limits: sending switched on per account on request; same text to >3 numbers/hour per line = 429 SAME_TEXT_FAN_OUT;
+  bulk/marketing banned ("closes the account"); 2-month first term; no cancel/refund. Handset (Talk & Text) order section not read (page truncated).
+- Telnyx (we already have TELNYX_* keys): POST /v2/actions/purchase/esims, GET /sim_cards/{id}/activation_code, real +1 mobile number,
+  VoLTE via enable_voice ($5/mo/SIM, best effort, no SLA, live Nov 2026). API SMS from the SIM number: docs have a Messaging tab, not read; verify.
+- eSIM.tech: POST /v1/esims/usa → LPA + number in response, 6 US carriers. No SMS-send or SIP API seen. Rate card on request.
+- Gigs (developers.gigs.com): plans/subscriptions/sims credentials (QR, activation code), porting, webhooks. No SMS-send API. Sales contract.
+- Reach, OXIO, Atomic Mobile, Telegent: white-label MVNO platforms, partner/contract access; not read in depth.
+Conclusion: eSIM product replaceable (MeiSIM or Telnyx first). No provider documents bulk SMS from mobile lines; MeiSIM blocks it explicitly.
