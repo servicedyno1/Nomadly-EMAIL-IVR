@@ -105,3 +105,13 @@ Conclusion: eSIM product replaceable (MeiSIM or Telnyx first). No provider docum
 - Gigs: plans carry voiceSeconds + smsMessages allowances, eSIM credentials (QR/activation code), porting. No SMS-send or voice-routing API. Contract.
 - OXIO: lines, numbers, plans, porting, webhooks; US + Mexico; API keys only for authorized customers. SMS-send endpoint not confirmed (search summary only).
 - Atomic Mobile: AT&T, eSIM subscriptions, plans with voice/SMS/data usage. No SMS-send or SIP shown. Access only with partnership.
+
+## Telegent deeper read (2026-12-17; onboarding index, send-message spec, resources/reference)
+- Onboarding is partner-led, not self-serve: POC kickoff + NDA + scope + Slack -> credentials -> webhooks/CDR/SIP -> sandbox testing -> prod cutover -> 30-day review.
+  Contact support@telegent.com. No prices published. A2P (10DLC), IoT, static IP are "conditional add-ons" (page /onboarding/add-ons NOT read).
+- POST /v1.0/message/outbound: From (our provisioned number), To[] (array, several recipients), Body, CampaignId, MMS. Returns MessageId, Status Queued, Cost
+  (sample 0.0045). Delivery/status callbacks go to CallbackMessageUrl on the message route (Spenza had no receipts). No per-number send cap in pages read; API 120 req/min.
+- NumberType rules: iot = p2p only; voip = a2p only; mvno = a2p or p2p on a mobile-style line.
+- Voice: route types Trunk (SIP, two trunks for failover) | URL | Forward; separate SIP Control Plane API for SIP credentials.
+- Hierarchy Aggregator > Distributor > Account > Subscriber > Number; every number needs an Account + Subscriber. Products (wholesale Cost) -> Packages -> Subscriptions.
+- eSIM QR returned by /numbers/provision. Auth: OAuth token scoped per ApiEndpoint URL.
