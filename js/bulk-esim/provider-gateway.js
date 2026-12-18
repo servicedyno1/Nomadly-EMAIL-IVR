@@ -167,4 +167,25 @@ const http = {
   },
 }
 
-module.exports = { ID, isGw, bind, online, onlineLineCount, lineId, deviceIdOf, setDevice, status, http, name: 'phones', MAX_ACCOUNTS: 1, dry, configured: () => true, sharedMain: () => false, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription: ok, credit, plan, provision, replaceNumber, setSms: ok, assign: ok, registerWebhook, norm }
+// Connection alerts while BulkSMS sends from the phones: phone offline/back, no phone connected, SIM without number,
+// low battery, phones waiting for approval. once(key) = true the first time a key is seen (keys carry the hour/day).
+async function watch(alert, once) {
+  const hour = new Date().toISOString().slice(0, 13), day = hour.slice(0, 10), all = await devices()
+  const approved = all.filter(d => d.approved), up = approved.filter(online)
+  for (const d of approved) {
+    const now = online(d) ? 'online' : d.paused ? 'paused' : 'offline'
+    if (d.link && d.link !== now && now !== 'paused') alert(now === 'online' ? `🟢 Phone <b>${d.name}</b> (${d._id}) is connected again — its ${(d.lines || []).length} line(s) send again.` : `🔴 Phone <b>${d.name}</b> (${d._id}) lost connection (last contact ${d.lastSeen ? Math.round((Date.now() - new Date(d.lastSeen).getTime()) / 60000) + ' min ago' : 'never'}). Its lines sit out; queued texts move to other phones. Check power, Wi-Fi and that the Gateway app is ON.`)
+    if (d.link !== now) await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { link: now } })
+    if (!online(d)) continue
+    for (const l of d.lines || []) if (!l.number && await once(`gw-nonum:${d._id}:${l.subId}:${day}`)) alert(`⚠️ Phone <b>${d.name}</b>: SIM ${l.slot + 1} (${l.carrier || '?'}) has no number — type it in the Gateway app, or that SIM can't send.`)
+    if (!(d.lines || []).length && await once(`gw-nosim:${d._id}:${day}`)) alert(`⚠️ Phone <b>${d.name}</b> is connected but reports no active SIM.`)
+    if (d.battery >= 0 && d.battery < 20 && !d.charging && await once(`gw-batt:${d._id}:${hour}`)) alert(`🔋 Phone <b>${d.name}</b> battery ${d.battery}% and not charging — plug it in.`)
+  }
+  const block = `${day}-${Math.floor(new Date().getUTCHours() / 6)}` // reminder every 6 h while nothing is connected
+  if (!up.length && await once(`gw-none:${block}`)) alert(approved.length ? `🚨 <b>Phone gateway: no phone connected</b> (${approved.length} approved, 0 online). BulkSMS can't send — texts wait in the queue. Check the phones' power, internet and the Gateway app.` : '🚨 <b>Phone gateway: no phone approved yet.</b> BulkSMS can\'t send. Install the app (/bulkphones app) and approve the phone.')
+  const pending = all.filter(d => !d.approved)
+  if (pending.length && await once(`gw-pending:${day}`)) alert(`⏳ ${pending.length} phone(s) waiting for approval: ${pending.map(d => `/bulkphones approve ${d._id}`).join(' · ')}`)
+  return { approved: approved.length, online: up.length }
+}
+
+module.exports = { watch, ID, isGw, bind, online, onlineLineCount, lineId, deviceIdOf, setDevice, status, http, name: 'phones', MAX_ACCOUNTS: 1, dry, configured: () => true, sharedMain: () => false, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription: ok, credit, plan, provision, replaceNumber, setSms: ok, assign: ok, registerWebhook, norm }

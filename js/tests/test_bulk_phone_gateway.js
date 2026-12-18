@@ -128,6 +128,18 @@ async function phone(token, log) {
     const e1b = await C('bsEsims').findOne({ _id: e1._id })
     t(!['healthy', 'degraded'].includes(e1b.health) || e1b.status !== 'available', 'offline phone line leaves the sending pool', JSON.stringify([e1b.status, e1b.health]))
 
+    // 8b. Connection alerts: lost connection / none connected / back again
+    const al = [], seenK = new Set(), once = async (k) => (seenK.has(k) ? false : (seenK.add(k), true))
+    await C('bsGwDevices').updateOne({ _id: deviceId }, { $set: { link: 'online' } })
+    await G.watch(x => al.push(x), once)
+    t(al.some(x => /lost connection/.test(x)) && al.some(x => /no phone connected/.test(x)), 'alerts: phone lost connection + no phone connected', JSON.stringify(al))
+    al.length = 0; await G.watch(x => al.push(x), once)
+    t(!al.some(x => /lost connection/.test(x)), 'lost-connection alert not repeated')
+    await api('POST', 'heartbeat', { lines: [...lines, { subId: 3, slot: 2, number: '', carrier: 'X' }], battery: 12, charging: false }, tok)
+    al.length = 0; await G.watch(x => al.push(x), once)
+    t(al.some(x => /connected again/.test(x)) && al.some(x => /no number/.test(x)) && al.some(x => /battery 12%/.test(x)), 'alerts: back online, SIM without number, low battery', JSON.stringify(al))
+    await api('POST', 'heartbeat', { lines, battery: 88, charging: true }, tok)
+
     // 9. Admin status + pause, and switching back
     const s = await G.status()
     t(s.some(d => d.id === deviceId && d.lines.length === 2 && d.lines.some(l => l.today >= 1)), 'admin status lists the phone, its lines and today\'s texts')
