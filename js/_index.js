@@ -9585,6 +9585,17 @@ bot?.on('message', msg => {
       return send(chatId, `🔁 Retrying ${r.modifiedCount} waiting order(s) now — completed ones are announced here.`)
     } catch (e) { return send(chatId, '❌ Error: ' + e.message) }
   }
+  // OpenAI has no balance API: admin enters the balance after a top-up; spend since then comes from OpenAI's cost report (OPENAI_ADMIN_KEY).
+  if (isAdmin(chatId) && /^\/aicredit\b/i.test(message || '')) {
+    const ph = require('./provider-health'), amt = Number((message.split(/\s+/)[1] || '').replace(/[$,]/g, ''))
+    try {
+      if (amt > 0) await ph.setOpenaiCredit(amt)
+      const s = ph.snapshot().openai || {}, base = !!process.env.OPENAI_ADMIN_KEY
+      return send(chatId, [`🤖 <b>OpenAI credit</b> — ${s.down ? `🚨 ${s.reason}` : '✅ answering'}`,
+        Number.isFinite(s.balance) ? `About <b>$${s.balance.toFixed(2)}</b> left (alert below $${ph.LOW.openai})` : !base ? 'Balance estimate needs OPENAI_ADMIN_KEY (an OpenAI Admin key) — out-of-credit alerts work without it.' : 'Send /aicredit <balance> after each top-up to track what is left.',
+        amt > 0 ? `Saved: $${amt.toFixed(2)} as of now.` : 'Usage: /aicredit 50 — after a top-up, enter the new balance shown on OpenAI billing.'].join('\n'), { parse_mode: 'HTML' })
+    } catch (e) { return send(chatId, '❌ Error: ' + (e.response?.data?.error?.message || e.message)) }
+  }
   if (isAdmin(chatId) && message === '/jobs') {
     try {
       const all = await require('./redis').jobs()
@@ -53547,6 +53558,7 @@ const setupTelegramWebhook = async (retryCount = 0) => {
         { command: 'resetdead', description: 'Reset promo opt-outs of dead chats — /resetdead [all]' },
         { command: 'testlogs', description: 'Test-call logs — /testlogs [days]' },
         { command: 'tunnel', description: 'Cloudflare tunnel — /tunnel or /tunnel status' },
+        { command: 'aicredit', description: 'OpenAI credit left / set it after a top-up — /aicredit 50' },
         ...(resellerPayouts.enabled() ? [{ command: 'payouts', description: 'Reseller payouts — record payouts to white-label bot owners' }] : []),
         ...bulkEsimBot.ADMIN_COMMANDS,
       ]

@@ -1883,6 +1883,7 @@ async function getAiResponse(chatId, userMessage, lang = 'en') {
       (e.message && e.message.includes('429'))
     if (is429) {
       log(`[AI Support] OpenAI quota exceeded for ${chatId} — escalating to human agent`)
+      require('./provider-health').openaiRefused(e?.error || e)
     } else {
       log(`[AI Support] OpenAI error: ${e.message}`)
     }
@@ -1973,6 +1974,7 @@ async function getAiResponseStreaming(chatId, userMessage, lang = 'en', onDelta 
       (e.message && e.message.includes('429'))
     if (is429) {
       log(`[AI Support] OpenAI quota exceeded (stream) for ${chatId} — escalating to human agent`)
+      require('./provider-health').openaiRefused(e?.error || e)
     } else {
       log(`[AI Support] OpenAI stream error: ${e.message}`)
     }

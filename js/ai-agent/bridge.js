@@ -294,6 +294,7 @@ class Bridge {
         // Our create collided with a response the server started itself (caller spoke): retry after it ends.
         if (e.error?.code === 'conversation_already_has_active_response' && this.lastCreate && !this.queued) this.queued = this.lastCreate
         this.log(`[AIAgent] OpenAI error: ${JSON.stringify(e.error || {}).slice(0, 300)}`)
+        require('../provider-health').openaiRefused(e.error)
         this.flush()
         break
       default: break

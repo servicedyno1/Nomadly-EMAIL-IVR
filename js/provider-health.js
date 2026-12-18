@@ -4,14 +4,14 @@
 // Admin gets one Telegram + email alert per change (down / back up) and one low-balance alert per 12h.
 // Balance under WARN → alert. Under STOP → that provider's numbers are hidden while the other number provider is healthy.
 const axios = require('axios')
-const LOW = { multitel: 20, infobip: 20, spenza: 25 }
+const LOW = { multitel: 20, infobip: 20, spenza: 25, openai: Number(process.env.OPENAI_LOW_CREDIT_USD) || 15 }
 const STOP = { multitel: 10, infobip: 10, spenza: 10 }
 const EUR_USD = 1.08
 const state = {}
 const log = (...a) => console.log('[Providers]', ...a)
 // MultiTEL is no longer a number provider on this bot (NUMBER_PROVIDERS): its up/down changes are logged, not alerted.
 // Names admins read in alerts: Spenza has two kinds of accounts, and this one is the eSIM sales one (BulkSMS accounts alert from bulk-esim).
-const NAME = { spenza: process.env.BULK_ESIM_USE_MAIN === 'true' ? 'Spenza main account (USA eSIMs + Texting Numbers + BulkSMS eSIMs)' : 'Spenza eSIM sales account (Texting Numbers + USA eSIMs, not BulkSMS)', multitel: 'MultiTEL', infobip: 'Infobip', bird: 'Bird', '2chat': '2Chat' }
+const NAME = { spenza: process.env.BULK_ESIM_USE_MAIN === 'true' ? 'Spenza main account (USA eSIMs + Texting Numbers + BulkSMS eSIMs)' : 'Spenza eSIM sales account (Texting Numbers + USA eSIMs, not BulkSMS)', multitel: 'MultiTEL', infobip: 'Infobip', openai: 'OpenAI (AI receptionist + AI support)', bird: 'Bird', '2chat': '2Chat' }
 const nameOf = (p) => NAME[p] || p
 const quiet = (p) => (p === 'multitel' && !require('./multitel').selling()) || (p === '2chat' && !require('./twochat').selling())
 let notify = () => {}
@@ -58,11 +58,49 @@ const CHECKS = {
     }
     return NaN
   },
+  // OpenAI has no balance API: a 1-token request shows "out of credit"; the balance is estimated (/aicredit) when an admin key is set.
+  openai: async () => {
+    const key = process.env.OPENAI_API_KEY
+    if (!key) return null
+    try { await axios.post('https://api.openai.com/v1/chat/completions', { model: 'gpt-4o-mini', max_tokens: 1, messages: [{ role: 'user', content: 'ok' }] }, { headers: { Authorization: `Bearer ${key}` }, timeout: 20000 }) } catch (e) {
+      const code = e.response?.data?.error?.code || e.response?.data?.error?.type
+      if (/insufficient_quota|credit_balance|billing/i.test(code || '')) throw new Error(`out of credit (${code})`)
+      if (e.response?.status !== 429) throw e
+    }
+    return openaiCredit()
+  },
   spenza: async () => {
     const sp = require('./spenza')
     if (typeof sp.creditBalance !== 'function') return null
     return Number(await sp.creditBalance())
   },
+}
+
+// Remaining OpenAI credit = last top-up the admin entered (/aicredit 50) − OpenAI's own cost report since then.
+async function openaiCredit() {
+  const base = seen['openai-credit'], admin = process.env.OPENAI_ADMIN_KEY
+  if (!base || !admin) return NaN
+  let spent = 0, page = null
+  for (let i = 0; i < 10; i++) {
+    const r = await axios.get('https://api.openai.com/v1/organization/costs', { params: { start_time: Math.floor(base.at / 1000), bucket_width: '1d', limit: 31, ...(page ? { page } : {}) }, headers: { Authorization: `Bearer ${admin}` }, timeout: 20000 })
+    for (const b of r.data?.data || []) for (const x of b.results || []) spent += Number(x.amount?.value) || 0
+    if (!r.data?.has_more) break
+    page = r.data.next_page
+  }
+  return Math.round((base.amount - spent) * 100) / 100
+}
+function setOpenaiCredit(amount) {
+  seen['openai-credit'] = { amount: Number(amount), at: Date.now() }
+  delete seen['openai-low']; delete seen['openai-stop']
+  try { require('fs').writeFileSync(SEEN_FILE, JSON.stringify(seen)) } catch {}
+  return check('openai').then(() => state.openai)
+}
+// Called by the AI receptionist / AI support the moment OpenAI refuses for credit: alert right away, not 10 min later.
+function openaiRefused(err) {
+  const code = err?.code || err?.error?.code || err?.type || ''
+  if (!/insufficient_quota|credit_balance/i.test(`${code} ${err?.message || ''}`)) return false
+  if (once(`${process.env.DB_NAME}:openai-out`, 30 * 60000)) alert(`🚨 [Providers] OpenAI is OUT OF CREDIT. AI receptionist calls hang up after 2 seconds and AI support can't answer customers. Top up at platform.openai.com/settings/organization/billing, then send /aicredit <amount>.`)
+  return true
 }
 
 async function check(p) {
@@ -73,17 +111,18 @@ async function check(p) {
     s.fails = 0; s.checkedAt = new Date(); s.reason = null; s.oks = (s.oks || 0) + 1
     if (Number.isFinite(bal)) s.balance = bal
     // Back up only after 2 good checks in a row (one lucky answer between refusals is not a recovery).
-    if (s.down && s.oks >= 2) { s.down = false; if (quiet(p)) log(`${p} answers again (not selling here — no alert)`); else if (once(`${process.env.DB_NAME}:${p}-up`, 30 * 60000)) alert(`✅ [Providers] ${nameOf(p)} is back up${Number.isFinite(bal) ? ` — balance $${bal.toFixed(2)}` : ''}. Its numbers are on sale again.`) }
+    if (s.down && s.oks >= 2) { s.down = false; if (quiet(p)) log(`${p} answers again (not selling here — no alert)`); else if (once(`${process.env.DB_NAME}:${p}-up`, 30 * 60000)) alert(`✅ [Providers] ${nameOf(p)} is back up${Number.isFinite(bal) ? ` — balance $${bal.toFixed(2)}` : ''}.${p === 'openai' ? ' AI receptionist and AI support work again.' : ' Its numbers are on sale again.'}`) }
     if (p === 'bird' && bal === 0 && once('bird-empty', 12 * 3600000)) { s.lowAlertAt = Date.now(); alert(`🚨 [Providers] Bird wallet is empty (HTTP 402). Calls, lookups and eSIMs will fail — top up Bird now.`) }
     // Separate throttles: "low" (under WARN) and "numbers hidden" (under STOP) each alert at most once per 12h.
     const stop = Number.isFinite(bal) && STOP[p] != null && bal < STOP[p]
     if (Number.isFinite(bal) && LOW[p] != null && bal < LOW[p] && once(`${p}-${stop ? 'stop' : 'low'}`, 12 * 3600000)) {
       s.lowAlertAt = Date.now()
-      alert(`⚠️ [Providers] ${nameOf(p)} balance is low: $${bal.toFixed(2)} (alert below $${LOW[p]}). Orders keep going — if the provider refuses one for low balance it waits and completes automatically after the top-up. Top it up so orders, calls and texts keep working.`)
+      if (p === 'openai') alert(`⚠️ [Providers] OpenAI credit is low: about $${bal.toFixed(2)} left (alert below $${LOW[p]}). When it runs out, AI receptionist calls hang up and AI support stops answering. Top up at platform.openai.com/settings/organization/billing, then send /aicredit <new balance>.`)
+      else alert(`⚠️ [Providers] ${nameOf(p)} balance is low: $${bal.toFixed(2)} (alert below $${LOW[p]}). Orders keep going — if the provider refuses one for low balance it waits and completes automatically after the top-up. Top it up so orders, calls and texts keep working.`)
     }
   } catch (e) {
     s.fails++; s.oks = 0; s.checkedAt = new Date(); s.reason = e.response?.data?.error?.code ? `${e.response.data.error.code}: ${e.response.data.error.message || ''}`.trim() : e.response?.status ? `HTTP ${e.response.status}` : e.message
-    if (!s.down && s.fails >= 2) { s.down = true; if (quiet(p)) log(`${p} not answering (${s.reason}) — not selling here, no alert`); else if (once(`${process.env.DB_NAME}:${p}-down`, 30 * 60000)) alert(/SUSPEND/i.test(s.reason) ? `🚫 [Providers] ${nameOf(p)} is SUSPENDED by the provider (${s.reason}).${p === 'spenza' ? ' New Texting Number and USA eSIM orders will fail and be refunded. BulkSMS accounts are checked separately.' : ''} Contact the provider's support.` : `🚨 [Providers] ${nameOf(p)} is DOWN (${s.reason}). Its stock is hidden and new orders go to the backup provider.`) }
+    if (!s.down && s.fails >= 2) { s.down = true; if (quiet(p)) log(`${p} not answering (${s.reason}) — not selling here, no alert`); else if (p === 'openai') { if (/credit/i.test(s.reason)) openaiRefused({ code: 'insufficient_quota' }); else if (once(`${process.env.DB_NAME}:openai-down`, 30 * 60000)) alert(`🚨 [Providers] OpenAI is not answering (${s.reason}). AI receptionist and AI support may fail.`) } else if (once(`${process.env.DB_NAME}:${p}-down`, 30 * 60000)) alert(/SUSPEND/i.test(s.reason) ? `🚫 [Providers] ${nameOf(p)} is SUSPENDED by the provider (${s.reason}).${p === 'spenza' ? ' New Texting Number and USA eSIM orders will fail and be refunded. BulkSMS accounts are checked separately.' : ''} Contact the provider's support.` : `🚨 [Providers] ${nameOf(p)} is DOWN (${s.reason}). Its stock is hidden and new orders go to the backup provider.`) }
   }
 }
 
@@ -155,4 +194,4 @@ function numbersFull(p, count, phone) {
   if (once(`${p}-numbers-full`, 6 * 3600000)) alert(`🚨 [Providers] ${p} refused to sell ${phone}: the account is at its maximum of phone numbers (${count} held). The customer was refunded and ${p} numbers are hidden from search for 2 hours. Ask ${p} support to raise the number limit, or release unused numbers.`)
 }
 
-module.exports = { notifyAdmin: (t) => { try { notify(t) } catch (_) {} }, start, tick, isDown, isLow, snapshot, buyWithBackup, alert, numbersFull, LOW, STOP, _check: check, _setNotify: (fn) => { notify = fn } }
+module.exports = { openaiRefused, setOpenaiCredit, openaiCredit, notifyAdmin: (t) => { try { notify(t) } catch (_) {} }, start, tick, isDown, isLow, snapshot, buyWithBackup, alert, numbersFull, LOW, STOP, _check: check, _setNotify: (fn) => { notify = fn } }

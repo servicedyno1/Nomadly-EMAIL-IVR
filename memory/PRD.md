@@ -1303,3 +1303,7 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Admin: /bulkphones [on|off|pair|pause|resume|remove]; 500 texts/line/day default (/bulkset phoneDailyLimit).
 - Pending: build APK, one real Pixel 7a test, deploy server to droplet, then /bulkphones on → /bulkon.
 - 2026-12-17: Infobip call failures were low balance (€3.57, error 10309 SERVICE_UNAVAILABLE); resolved after top-up.
+
+## 2026-12-18 — OpenAI out-of-credit incident + alerts
+- Root cause of "call hangs up / beep" (877-405-2348 and 2 other numbers): OpenAI credit exhausted 2026-12-17 18:38 UTC → AI receptionist closed every call after 2s (24 calls, charged $0.10–0.12 each, not refunded), AI support chat escalated every message. User topped up; OpenAI answers 200 again (18:2x UTC).
+- Added: provider-health `openai` check (1-token request every 5 min → down alert on insufficient_quota), instant alert from ai-agent/bridge.js + ai-support.js on refusal (once/30 min), low-credit alert < $15 (OPENAI_LOW_CREDIT_USD) using /aicredit <balance> + OpenAI costs API (needs OPENAI_ADMIN_KEY, not set on droplet). Admin menu: /aicredit. Not deployed yet.
