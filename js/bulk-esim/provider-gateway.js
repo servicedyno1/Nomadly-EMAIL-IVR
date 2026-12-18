@@ -1,0 +1,170 @@
+'use strict'
+// Phone gateway: our own Android phones (Nomadly SMS app in gateway mode) send BulkSMS from their eSIM lines — the Spenza backup.
+// The engine sees one pseudo account "phones"; every number on a paired phone is a pool line (iccid gw-<device>-<subId>).
+// A phone long-polls for texts, sends each on the requested SIM and posts the result; delivery reports and replies come back too.
+const crypto = require('crypto')
+const ID = 'phones'
+const OFFLINE_MS = 3 * 60000
+const dry = () => process.env.WEB_CLOUDIVR_DRY_RUN === 'true'
+const POLL_MS = () => (dry() ? 200 : 700)
+const QUEUE_MS = () => Number(process.env.BULK_GW_QUEUE_MS) || 45000 // phone didn't pick the text up → back to the engine queue
+const SEND_MS = () => Number(process.env.BULK_GW_SEND_MS) || 180000 // picked up, no result → counted as sent (result may still arrive)
+let getDb = null
+const bind = (get) => { getDb = get }
+const C = (n) => getDb().collection(n)
+const sleep = (ms) => new Promise(r => setTimeout(r, ms))
+const hash = (t) => crypto.createHash('sha256').update(String(t)).digest('hex')
+const norm = (n) => { const x = String(n || '').replace(/[^\d+]/g, ''); return x.startsWith('+') ? x : x.length === 10 ? '+1' + x : x ? '+' + x : '' }
+const lineId = (dev, sub) => `gw-${dev}-${sub}`
+const isGw = (id) => String(id || '') === ID
+const online = (d) => !!d && !!d.approved && !d.paused && !d.removed && !!d.lastSeen && Date.now() - new Date(d.lastSeen).getTime() < OFFLINE_MS
+const devices = () => C('bsGwDevices').find({ removed: { $ne: true } }).toArray()
+const err = (message, kind, status) => Object.assign(new Error(message), { kind, status: status || null })
+async function lineOf(match) {
+  for (const d of await devices()) { const l = (d.lines || []).find(match(d)); if (l) return { d, l } }
+  return null
+}
+const byIccid = (iccid) => lineOf((d) => (l) => lineId(d._id, l.subId) === iccid)
+const byNumber = (num) => lineOf(() => (l) => l.number === norm(num))
+const onlineLineCount = async () => (await devices()).filter(online).reduce((s, d) => s + (d.lines || []).filter(l => l.number).length, 0)
+
+// ---------- provider interface (same shape as provider-spenza) ----------
+const accounts = () => [{ id: ID, n: 0, key: ID, secret: null, imei: '', email: '' }]
+const smsRate = () => ({ limit: null, remaining: null, resetAt: null, at: 0 })
+async function sendSms({ from, to, text, key }) {
+  const hit = await byNumber(from)
+  if (!hit) throw err(`No paired phone has the number ${from}`, 'permanent', 404)
+  if (!online(hit.d)) throw err(`Phone ${hit.d.name || hit.d._id} is offline or paused`, 'temporary', 503)
+  const job = { _id: String(key), deviceId: hit.d._id, subId: hit.l.subId, from: hit.l.number, to, text, status: 'queued', at: new Date() }
+  try { await C('bsGwJobs').insertOne(job) } catch (e) {
+    if (e.code !== 11000) throw e
+    // Same message again (retry or restart): never text twice — follow the existing job; requeue it only if it never left the phone.
+    await C('bsGwJobs').updateOne({ _id: job._id, $or: [{ status: 'cancelled' }, { status: 'failed', kind: { $in: ['rate', 'temporary'] } }] }, { $set: { status: 'queued', deviceId: job.deviceId, subId: job.subId, from: job.from, at: new Date() }, $unset: { error: 1, kind: 1, code: 1 }, $inc: { tries: 1 } })
+  }
+  const start = Date.now()
+  for (;;) {
+    const j = await C('bsGwJobs').findOne({ _id: job._id })
+    if (j.status === 'sent') return { ok: true, providerId: j._id, resp: JSON.stringify({ via: 'phone', device: j.deviceId, subId: j.subId }) }
+    if (j.status === 'failed') throw err(j.error || 'Phone could not send', j.kind || 'permanent', j.code || null)
+    if (j.status === 'queued' && Date.now() - start > QUEUE_MS()) {
+      const r = await C('bsGwJobs').updateOne({ _id: j._id, status: 'queued' }, { $set: { status: 'cancelled', cancelledAt: new Date() } })
+      if (r.modifiedCount) throw err(`Phone ${hit.d.name || hit.d._id} did not pick the text up`, 'temporary', 504)
+      continue
+    }
+    if (j.status === 'claimed' && Date.now() - start > SEND_MS()) { await C('bsGwJobs').updateOne({ _id: j._id, status: 'claimed' }, { $set: { unconfirmed: true } }); return { ok: true, providerId: j._id, resp: '{"via":"phone","unconfirmed":true}' } }
+    await sleep(POLL_MS())
+  }
+}
+async function listSims() {
+  const out = []
+  for (const d of await devices()) for (const l of d.lines || []) if (l.number) out.push({ iccid: lineId(d._id, l.subId), phoneNumber: l.number, status: online(d) ? 'ACTIVE' : 'INACTIVE', device: { imei: d._id } })
+  return out
+}
+async function getSim(iccid) {
+  const hit = await byIccid(iccid)
+  if (!hit) throw err('This line is no longer in a paired phone', 'permanent', 404)
+  return { iccid, status: online(hit.d) ? 'ACTIVE' : 'INACTIVE', device: { imei: hit.d._id }, mdn: hit.l.number }
+}
+const serviceState = async () => ({ sms: true })
+const subscription = async () => ({ status: 'ACTIVE', endDate: new Date(Date.now() + 30 * 86400000).toISOString() })
+const credit = async () => 1e6
+const plan = async () => ({ planId: 'phone', simId: null, cost: 0 })
+const provision = async () => { throw err('Phone lines are not bought — put an eSIM in a gateway phone', 'permanent') }
+const replaceNumber = async () => { throw err('A phone line cannot change its number by API', 'permanent') }
+const ok = async () => ({ ok: true })
+const registerWebhook = async (url) => ({ url, statusUrl: 'phones', signingSecret: null, simulated: true })
+
+// ---------- identity + admin ----------
+// Fixed ID from the phone itself (Android ID + model): same phone → same ID after reinstalls; the admin gives it a name.
+const deviceIdOf = (hwId, model) => {
+  const m = String(model || 'PHONE').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) || 'PHONE'
+  const h = BigInt('0x' + hash(`gw|${hwId}`).slice(0, 12)).toString(32).toUpperCase().slice(0, 6).padStart(6, '0')
+  return `GW-${m}-${h}`
+}
+async function setDevice(id, set) {
+  id = String(id || '').toUpperCase(); const r = await C('bsGwDevices').updateOne({ _id: id, removed: { $ne: true } }, { $set: { ...set, updatedAt: new Date() } }); return r.matchedCount ? { ok: true } : { error: `No phone ${id}` } }
+async function status() {
+  const since = new Date(new Date().toISOString().slice(0, 10))
+  const sent = Object.fromEntries((await C('bsGwJobs').aggregate([{ $match: { status: 'sent', at: { $gte: since } } }, { $group: { _id: { d: '$deviceId', s: '$subId' }, n: { $sum: 1 } } }]).toArray()).map(r => [`${r._id.d}:${r._id.s}`, r.n]))
+  return (await devices()).map(d => ({ id: d._id, name: d.name, model: d.model || null, approved: !!d.approved, online: online(d), paused: !!d.paused, lastSeen: d.lastSeen || null, battery: d.battery ?? null, charging: !!d.charging, appVersion: d.appVersion || null, smsLimit: d.smsLimit ?? null, lines: (d.lines || []).map(l => ({ ...l, today: sent[`${d._id}:${l.subId}`] || 0 })) }))
+}
+
+// ---------- phone API (Authorization: Bearer <device token>) ----------
+async function auth(req) {
+  const t = String(req.headers?.authorization || '').replace(/^Bearer\s+/i, '')
+  return t ? C('bsGwDevices').findOne({ tokenHash: hash(t), removed: { $ne: true } }) : null
+}
+const deny = { status: 401, body: { error: 'unknown device' } }
+const KIND = { 1: 'temporary', 2: 'temporary', 4: 'temporary', 5: 'rate' } // Android SmsManager result codes
+const http = {
+  // No login: the phone announces itself, then waits until an admin approves it (/bulkphones approve GW-…).
+  async register(req) {
+    const b = req.body || {}, hwId = String(b.hwId || '').slice(0, 64), model = String(b.model || '').slice(0, 40)
+    if (!/^[\w-]{6,64}$/.test(hwId)) return { status: 400, body: { error: 'missing device id' } }
+    const id = deviceIdOf(hwId, model), token = crypto.randomBytes(24).toString('hex'), old = await C('bsGwDevices').findOne({ _id: id })
+    if (old?.hwHash && old.hwHash !== hash(hwId)) return { status: 409, body: { error: 'Device ID clash — contact support' } }
+    if (!old && await C('bsGwDevices').countDocuments({ approved: { $ne: true }, removed: { $ne: true } }) >= 20) return { status: 429, body: { error: 'Too many phones waiting for approval' } }
+    // A new install (or a removed phone coming back) must be approved again — its old token stops working.
+    await C('bsGwDevices').updateOne({ _id: id }, { $set: { tokenHash: hash(token), hwHash: hash(hwId), model, approved: false, removed: false, registeredAt: new Date() }, $setOnInsert: { name: id, lines: [], createdAt: new Date() } }, { upsert: true })
+    require('./core').adminAlert(`📱 Phone <b>${old?.name && old.name !== id ? old.name + ' — ' : ''}${id}</b> (${model || 'Android'}) ${old ? 're-installed the gateway app' : 'wants to join as a BulkSMS gateway'}.\n/bulkphones approve ${id} · /bulkphones name ${id} Pixel-1 · /bulkphones remove ${id}`)
+    return { status: 200, body: { deviceId: id, token, name: old?.name || id, approved: false } }
+  },
+  async heartbeat(req) {
+    const d = await auth(req); if (!d) return deny
+    const b = req.body || {}
+    const lines = (Array.isArray(b.lines) ? b.lines : []).slice(0, 4).map(l => ({ subId: Number(l.subId), slot: Number(l.slot ?? -1), number: norm(l.number), carrier: String(l.carrier || '').slice(0, 40) })).filter(l => Number.isInteger(l.subId))
+    await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { lines, lastSeen: new Date(), battery: Number(b.battery ?? -1), charging: !!b.charging, signal: b.signal ?? null, appVersion: String(b.appVersion || '').slice(0, 20), smsLimit: b.smsLimit ?? null } })
+    return { status: 200, body: { ok: true, id: d._id, name: d.name, approved: !!d.approved, paused: !!d.paused } }
+  },
+  async jobs(req) {
+    const d = await auth(req); if (!d) return deny
+    const wait = Math.min(25, Math.max(0, Number(req.query?.wait) || 0)) * 1000, start = Date.now(), out = []
+    for (;;) {
+      await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { lastSeen: new Date() } })
+      const cur = await C('bsGwDevices').findOne({ _id: d._id })
+      if (!cur?.approved) return { status: 200, body: { jobs: [], pending: true } }
+      if (cur.paused || cur.removed) return { status: 200, body: { jobs: [], paused: true } }
+      while (out.length < 5) {
+        const r = await C('bsGwJobs').findOneAndUpdate({ deviceId: d._id, status: 'queued' }, { $set: { status: 'claimed', claimedAt: new Date() } }, { sort: { at: 1 }, returnDocument: 'after' }), j = r?.value !== undefined ? r.value : r
+        if (!j) break
+        out.push({ id: j._id, subId: j.subId, to: j.to, text: j.text })
+      }
+      if (out.length || Date.now() - start >= wait) return { status: 200, body: { jobs: out } }
+      await sleep(POLL_MS())
+    }
+  },
+  async result(req) {
+    const d = await auth(req); if (!d) return deny
+    const b = req.body || {}, sent = b.status === 'sent'
+    const set = sent ? { status: 'sent', sentAt: new Date() } : { status: 'failed', error: String(b.error || `Android error ${b.code ?? '?'}`).slice(0, 200), code: b.code ?? null, kind: KIND[b.code] || 'permanent' }
+    const r = await C('bsGwJobs').updateOne({ _id: String(b.id), deviceId: d._id, status: { $in: ['claimed', 'queued'] } }, { $set: { ...set, resultAt: new Date() } })
+    // A result after the engine stopped waiting (unconfirmed): pass a failure on as a delivery report.
+    if (!r.modifiedCount && !sent) await require('./core').recordStatus(JSON.stringify(b), { messageId: String(b.id), status: 'failed', error: set.error })
+    return { status: 200, body: { ok: true } }
+  },
+  async delivery(req) {
+    const d = await auth(req); if (!d) return deny
+    const b = req.body || {}, j = await C('bsGwJobs').findOne({ _id: String(b.id), deviceId: d._id })
+    if (!j) return { status: 200, body: { ok: false } }
+    const state = b.status === 'delivered' ? 'delivered' : 'failed'
+    await C('bsGwJobs').updateOne({ _id: j._id }, { $set: { delivery: state, deliveryAt: new Date() } })
+    // The report can beat the engine marking the text sent: retry a few times until the text carries its provider id.
+    const apply = async (n) => {
+      const m = await C('bsMessages').findOne({ _id: j._id }, { projection: { providerId: 1 } })
+      if (m && !m.providerId && n < 5) return setTimeout(() => apply(n + 1).catch(() => {}), 2000)
+      await require('./core').recordStatus(JSON.stringify({ id: j._id, s: state, n }), { messageId: j._id, status: state, to: j.to, from: j.from, error: b.error || null })
+    }
+    await apply(0)
+    return { status: 200, body: { ok: true } }
+  },
+  async inbound(req) {
+    const d = await auth(req); if (!d) return deny
+    const b = req.body || {}, l = (d.lines || []).find(x => x.subId === Number(b.subId)) || (d.lines || [])[0]
+    if (!l?.number || !b.from || !b.text) return { status: 200, body: { ok: false } }
+    const body = { from: norm(b.from), to: l.number, text: String(b.text).slice(0, 2000), id: `gw-${d._id}-${String(b.id || hash(`${b.from}|${b.text}|${b.at}`)).slice(0, 40)}` }
+    await require('./core').onWebhook(JSON.stringify(body), {}, body, { verified: true })
+    return { status: 200, body: { ok: true } }
+  },
+}
+
+module.exports = { ID, isGw, bind, online, onlineLineCount, lineId, deviceIdOf, setDevice, status, http, name: 'phones', MAX_ACCOUNTS: 1, dry, configured: () => true, sharedMain: () => false, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription: ok, credit, plan, provision, replaceNumber, setSms: ok, assign: ok, registerWebhook, norm }

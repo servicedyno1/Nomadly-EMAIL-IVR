@@ -5192,6 +5192,15 @@ const loadData = async () => {
     res.setHeader('ETag', `"${stat.size}-${stat.mtimeMs}"`)
     res.sendFile(apk.path)
   })
+  // Nomadly Gateway app (phones that send BulkSMS for us) — static/nomadly-gateway.apk, link from /bulkphones app.
+  app.get('/sms-app/gateway.apk', (req, res) => {
+    const f = require('path').join(__dirname, '..', 'static', 'nomadly-gateway.apk')
+    if (!require('fs').existsSync(f)) return res.status(404).json({ error: 'Gateway app not available' })
+    res.setHeader('Content-Disposition', 'attachment; filename=nomadly-gateway.apk')
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive')
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+    res.sendFile(f)
+  })
   app.get('/sms-app/download/info', (req, res) => {
     const apk = smsBrand.resolveApk()
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
@@ -41049,6 +41058,13 @@ const app = earlyApp
 app.post('/api/bulk-esim/webhook-status', async (req, res) => {
   try { const x = await require('./bulk-esim/core').onStatus(req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(req.body || {}), req.headers, req.body); res.status(x.status).json({ ok: x.status === 200 }) } catch (e) { log(`[BulkESIM] status webhook: ${e.message}`); res.status(500).json({ ok: false }) }
 })
+// BulkSMS phone gateway: paired Android phones (Nomadly SMS app, gateway mode) pull texts, report results, deliveries and replies.
+for (const [method, path, fn] of [['post', 'register', 'register'], ['post', 'heartbeat', 'heartbeat'], ['get', 'jobs', 'jobs'], ['post', 'result', 'result'], ['post', 'delivery', 'delivery'], ['post', 'inbound', 'inbound']]) {
+  app[method](`/api/bulk-gateway/${path}`, async (req, res) => {
+    try { const x = await require('./bulk-esim/provider-gateway').http[fn](req); res.status(x.status).json(x.body) } catch (e) { log(`[BulkGateway] ${path}: ${e.message}`); res.status(500).json({ error: 'server error' }) }
+  })
+}
+
 app.post('/api/bulk-esim/webhook', async (req, res) => {
   try { const x = await require('./bulk-esim/core').onWebhook(req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(req.body || {}), req.headers, req.body); res.status(x.status).json({ ok: x.status === 200 }) } catch (e) { log(`[BulkESIM] webhook: ${e.message}`); res.status(500).json({ ok: false }) }
 })
@@ -53517,7 +53533,7 @@ const setupTelegramWebhook = async (retryCount = 0) => {
     // Admin-only commands visible only to the admin
     const adminChatId = Number(process.env.TELEGRAM_ADMIN_CHAT_ID)
     if (adminChatId) {
-      await bot.setMyCommands([
+      const adminMenu = [
         { command: 'start', description: 'Start the bot / Main menu' },
         { command: 'ad', description: 'Preview the service ad in chat' },
         { command: 'orders', description: 'List pending digital product orders' },
@@ -53530,12 +53546,28 @@ const setupTelegramWebhook = async (retryCount = 0) => {
         { command: 'monetization', description: 'Monetization stats — bonuses, win-back, conversions' },
         { command: 'winback', description: 'Trigger win-back campaign for inactive users' },
         { command: 'escalations', description: 'List open AI-support escalations needing reply' },
+        { command: 'bizinbox', description: 'Business email inbox' },
+        { command: 'refundpending', description: 'Refund a user\'s pending order — /refundpending <user|chatId>' },
+        { command: 'gift5all', description: 'Give the welcome bonus to every user who has not had it' },
+        { command: 'mpban', description: 'Ban a user from the marketplace — /mpban <user> [reason]' },
+        { command: 'mpunban', description: 'Lift a marketplace ban — /mpunban <user>' },
+        { command: 'spamhold', description: 'Spam watch — hold caught texts/calls for approval: /spamhold on|off' },
+        { command: 'callerid', description: 'Caller ID check — /callerid on|off' },
+        { command: 'hostingstatus', description: 'Hosting servers and accounts status' },
+        { command: 'dnsheal', description: 'Repair a domain\'s DNS — /dnsheal <domain>' },
+        { command: 'repairshortener', description: 'Repair a shortener domain — /repairshortener <domain>' },
+        { command: 'retryorders', description: 'Retry waiting phone-number orders now' },
+        { command: 'jobs', description: 'Background job queue status' },
+        { command: 'resetdead', description: 'Reset promo opt-outs of dead chats — /resetdead [all]' },
+        { command: 'testlogs', description: 'Test-call logs — /testlogs [days]' },
+        { command: 'tunnel', description: 'Cloudflare tunnel — /tunnel or /tunnel status' },
         ...(resellerPayouts.enabled() ? [{ command: 'payouts', description: 'Reseller payouts — record payouts to white-label bot owners' }] : []),
         ...bulkEsimBot.ADMIN_COMMANDS,
-      ], {
+      ]
+      await bot.setMyCommands(adminMenu, {
         scope: JSON.stringify({ type: 'chat', chat_id: adminChatId }),
       })
-      log(`✅ Admin bot commands registered for chat ${adminChatId}`)
+      log(`✅ Admin bot commands registered for chat ${adminChatId} (${adminMenu.length})`)
     }
   } catch (error) {
     log('⚠️ Failed to register bot commands:', error.message)
