@@ -1,10 +1,10 @@
-package com.nomadly.sms.services;
+package com.nomadly.gateway;
 
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 
-/** Restarts the phone gateway after a reboot or app update when it was switched on. */
+/** Restarts the gateway after a reboot or app update when it was switched on. */
 public class GatewayBootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent intent) {

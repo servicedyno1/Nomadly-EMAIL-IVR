@@ -24,7 +24,6 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.nomadly.sms.services.SmsBackgroundService;
-import com.nomadly.sms.services.GatewayService;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -45,14 +44,6 @@ import java.util.List;
         @Permission(
             strings = { Manifest.permission.READ_PHONE_STATE },
             alias = "phone"
-        ),
-        @Permission(
-            strings = { Manifest.permission.RECEIVE_SMS },
-            alias = "receiveSms"
-        ),
-        @Permission(
-            strings = { "android.permission.READ_PHONE_NUMBERS" },
-            alias = "phoneNumbers"
         )
     }
 )
@@ -740,94 +731,5 @@ public class DirectSmsPlugin extends Plugin {
         } catch (Exception e) {
             call.reject("Failed to get status: " + e.getMessage());
         }
-    }
-
-    // ---------- Phone gateway (BulkSMS backup) ----------
-    /** Pairs this phone with the server using the admin's one-time code (/bulkphones pair). */
-    @PluginMethod
-    public void gatewayPair(PluginCall call) {
-        String url = call.getString("url", ""), code = call.getString("code", ""), name = call.getString("name", "");
-        new Thread(() -> {
-            try {
-                SharedPreferences p = GatewayService.prefs(getContext());
-                p.edit().putString("url", url).remove("token").apply();
-                org.json.JSONObject r = GatewayService.http(getContext(), "POST", "/api/bulk-gateway/register", new org.json.JSONObject().put("code", code).put("name", name), 20_000);
-                p.edit().putString("token", r.getString("token")).putString("deviceId", r.getString("deviceId")).apply();
-                JSObject out = new JSObject(); out.put("deviceId", r.getString("deviceId")); call.resolve(out);
-            } catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
-        }).start();
-    }
-
-    /** Saves the number of each SIM (Android often can't read eSIM numbers): { numbers: { "<subId>": "+1..." } }. */
-    @PluginMethod
-    public void gatewaySetNumbers(PluginCall call) {
-        JSObject nums = call.getObject("numbers", new JSObject());
-        GatewayService.prefs(getContext()).edit().putString("numbers", nums.toString()).apply();
-        new Thread(() -> { try { GatewayService.heartbeat(getContext()); } catch (Exception ignore) {} }).start();
-        call.resolve();
-    }
-
-    private boolean has(String perm) {
-        return androidx.core.content.ContextCompat.checkSelfPermission(getContext(), perm) == android.content.pm.PackageManager.PERMISSION_GRANTED;
-    }
-
-    @PluginMethod
-    public void gatewayStart(PluginCall call) {
-        SharedPreferences p = GatewayService.prefs(getContext());
-        if (p.getString("token", "").isEmpty()) { call.reject("Pair this phone first"); return; }
-        if (!has(Manifest.permission.SEND_SMS) || !has(Manifest.permission.RECEIVE_SMS) || !has(Manifest.permission.READ_PHONE_STATE)) { requestAllPermissions(call, "gatewayPermCallback"); return; }
-        startGateway(call);
-    }
-
-    @com.getcapacitor.annotation.PermissionCallback
-    private void gatewayPermCallback(PluginCall call) {
-        if (!has(Manifest.permission.SEND_SMS) || !has(Manifest.permission.RECEIVE_SMS) || !has(Manifest.permission.READ_PHONE_STATE)) { call.reject("SMS and phone permissions are needed for the gateway"); return; }
-        startGateway(call);
-    }
-
-    private void startGateway(PluginCall call) {
-        SharedPreferences p = GatewayService.prefs(getContext());
-        p.edit().putBoolean("enabled", true).apply();
-        GatewayService.start(getContext());
-        call.resolve();
-    }
-
-    @PluginMethod
-    public void gatewayStop(PluginCall call) {
-        GatewayService.prefs(getContext()).edit().putBoolean("enabled", false).apply();
-        getContext().stopService(new Intent(getContext(), GatewayService.class));
-        call.resolve();
-    }
-
-    @PluginMethod
-    public void gatewayStatus(PluginCall call) {
-        SharedPreferences p = GatewayService.prefs(getContext());
-        JSObject out = new JSObject();
-        out.put("paired", !p.getString("token", "").isEmpty());
-        out.put("deviceId", p.getString("deviceId", ""));
-        out.put("url", p.getString("url", ""));
-        out.put("enabled", p.getBoolean("enabled", false));
-        out.put("running", GatewayService.isRunning());
-        out.put("lastPollAt", GatewayService.lastPollAt());
-        out.put("lastError", GatewayService.lastError());
-        out.put("sent", GatewayService.sent());
-        out.put("failed", GatewayService.failed());
-        out.put("smsLimit", Settings.Global.getInt(getContext().getContentResolver(), "sms_outgoing_check_max_count", 30));
-        android.os.PowerManager pm = (android.os.PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
-        out.put("batteryUnrestricted", Build.VERSION.SDK_INT < 23 || (pm != null && pm.isIgnoringBatteryOptimizations(getContext().getPackageName())));
-        try { out.put("lines", new JSArray(GatewayService.lines(getContext()).toString())); } catch (Exception e) { out.put("lines", new JSArray()); }
-        out.put("numbers", p.getString("numbers", "{}"));
-        call.resolve(out);
-    }
-
-    /** Opens Android's "allow unrestricted battery" prompt so the gateway isn't frozen. */
-    @PluginMethod
-    public void gatewayBatteryPrompt(PluginCall call) {
-        if (Build.VERSION.SDK_INT >= 23) {
-            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getContext().getPackageName()));
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            getContext().startActivity(i);
-        }
-        call.resolve();
     }
 }

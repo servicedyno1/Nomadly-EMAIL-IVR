@@ -41,20 +41,25 @@ async function phone(token, log) {
   const prevRoute = (await C('bsConfig').findOne({ _id: 'route' }))?.value || 'spenza'
   const G = B.gateway, phonesLog = []
   try {
-    // 1. Pairing
-    const bad = await api('POST', 'register', { code: '00000000' })
-    t(bad.status === 400, 'wrong pairing code refused')
-    const code = await G.pairCode('TestPixel')
-    const reg = await api('POST', 'register', { code })
-    t(reg.status === 200 && reg.body.token && reg.body.deviceId, 'phone pairs with a one-time code', JSON.stringify(reg.body))
-    const reuse = await api('POST', 'register', { code })
-    t(reuse.status === 400, 'pairing code works only once')
+    // 1. No login: the phone registers itself with its fixed ID and waits for admin approval
+    const hw = `hw${R}${Date.now()}`
+    t((await api('POST', 'register', {})).status === 400, 'register without a device id refused')
+    const reg = await api('POST', 'register', { hwId: hw, model: 'Pixel 7a' })
     const { token, deviceId } = reg.body
+    t(reg.status === 200 && token && /^GW-PIXEL7A-[0-9A-Z]{6}$/.test(deviceId), 'phone registers itself, fixed ID from the phone', JSON.stringify(reg.body))
+    const again = await api('POST', 'register', { hwId: hw, model: 'Pixel 7a' })
+    t(again.body.deviceId === deviceId, 'same phone → same ID after reinstall')
+    t((await api('POST', 'heartbeat', {}, token)).status === 401, 'old token stops working after a reinstall')
+    const tok = again.body.token
     t((await api('POST', 'heartbeat', {}, 'nope')).status === 401, 'unknown token refused')
+    const pend = await api('GET', 'jobs?wait=0', null, tok)
+    t(pend.body.pending === true, 'unapproved phone gets no texts')
+    await G.setDevice(deviceId, { approved: true }); await G.setDevice(deviceId, { name: 'Pixel-1' })
+    t((await G.status()).some(d => d.id === deviceId && d.approved && d.name === 'Pixel-1'), 'admin approves and names the phone')
 
     // 2. Heartbeat reports both eSIM lines
-    const hb = await api('POST', 'heartbeat', { lines, battery: 88, charging: true, appVersion: 'test', smsLimit: 10000 }, token)
-    t(hb.status === 200, 'heartbeat accepted')
+    const hb = await api('POST', 'heartbeat', { lines, battery: 88, charging: true, appVersion: 'test', smsLimit: 10000 }, tok)
+    t(hb.status === 200 && hb.body.name === 'Pixel-1' && hb.body.approved, 'heartbeat accepted, phone learns its name')
 
     // 3. Admin switches BulkSMS to the phones
     await B.setRoute('phones', 'test')
@@ -69,7 +74,7 @@ async function phone(token, log) {
     t(/Phone gateway/.test(pro?.error || ''), 'buying a line is blocked while on phones', JSON.stringify(pro))
 
     // 4. Delivery checks run through the phone (text out on one line, back in on the other)
-    phone(token, phonesLog)
+    phone(tok, phonesLog)
     let ok = false
     for (let i = 0; i < 40 && !ok; i++) {
       await B.claimWorker(); await B.healthCheck().catch(e => console.log('hc', e.message)); for (let k = 0; k < 3; k++) await B.tick().catch(e => console.log('tick', e.message))
@@ -94,10 +99,10 @@ async function phone(token, log) {
 
     // 6. Customer replies and opts out through the phone
     const sub = lines.find(l => l.number === m.from).subId
-    await api('POST', 'inbound', { subId: sub, from: CUST, text: 'Thanks got it', id: `r-${ch}` }, token)
+    await api('POST', 'inbound', { subId: sub, from: CUST, text: 'Thanks got it', id: `r-${ch}` }, tok)
     await sleep(500)
     t(!!(await C('bsMessages').findOne({ to: m.from, from: CUST, direction: 'in' }) || await C('bsInbound').findOne({ from: CUST })), 'reply received through the phone')
-    await api('POST', 'inbound', { subId: sub, from: CUST, text: 'STOP', id: `s-${ch}` }, token)
+    await api('POST', 'inbound', { subId: sub, from: CUST, text: 'STOP', id: `s-${ch}` }, tok)
     await sleep(800)
     t(!!(await C('bsSuppression').findOne({ phone: CUST })), 'STOP through the phone opts the number out')
 
@@ -126,7 +131,7 @@ async function phone(token, log) {
     // 9. Admin status + pause, and switching back
     const s = await G.status()
     t(s.some(d => d.id === deviceId && d.lines.length === 2 && d.lines.some(l => l.today >= 1)), 'admin status lists the phone, its lines and today\'s texts')
-    t((await G.setDevice(deviceId, { paused: true })).ok && (await api('GET', 'jobs?wait=0', null, token)).body.paused === true, 'paused phone gets no texts')
+    t((await G.setDevice(deviceId, { paused: true })).ok && (await api('GET', 'jobs?wait=0', null, tok)).body.paused === true, 'paused phone gets no texts')
     await B.setRoute('spenza', 'test')
     t((await B.cfg()).accounts.every(a => a.id !== 'phones'), 'switching back to Spenza takes the phones out')
   } catch (e) { fail++; console.log('❌ crashed', e.stack) } finally {
@@ -135,7 +140,7 @@ async function phone(token, log) {
     const ids = (await C('bsEsims').find({ account: 'phones' }).toArray()).map(e => e._id)
     await C('bsEsims').updateMany({ _id: { $in: ids } }, { $set: { status: 'replaced', note: 'gateway test cleanup' } })
     await C('bsMessages').updateMany({ esimId: { $in: ids }, status: 'queued' }, { $set: { status: 'expired', note: 'gateway test cleanup' } })
-    await C('bsGwDevices').updateMany({ name: 'TestPixel' }, { $set: { removed: true } })
+    await C('bsGwDevices').updateMany({ model: 'Pixel 7a', name: 'Pixel-1' }, { $set: { removed: true, approved: false } })
     console.log(`\n${pass} passed, ${fail} failed`); await cli.close(); process.exit(fail ? 1 : 0)
   }
 })()

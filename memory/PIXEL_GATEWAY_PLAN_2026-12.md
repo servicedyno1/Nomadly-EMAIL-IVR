@@ -128,3 +128,11 @@ Android (sms-app): services/GatewayService.java (foreground dataSync, long-poll,
 Tests: js/tests/test_bulk_phone_gateway.js (simulated phone) 28/0; test_bulk_esim_bot_flow 24/0; test_esim_manual_mode 16/0.
 Not deployed to production yet. BulkSMS still closed (/bulkon after phone lines pass checks).
 Preview DB note: 1975 stale queued preview messages (Nomadly:990000112) were expired as test residue.
+
+## 2026-12-18 (later) — separate app, no login, admin approval, download link
+- Gateway moved OUT of the Nomadly SMS app (sms-app reverted to be4d5413d) into its own native app `/app/gateway-app` (com.nomadly.gateway, no Capacitor, no deps). APK built here: static/nomadly-gateway.apk (24 KB), served at `/sms-app/gateway.apk` (must stay under /sms-app/ — the SPA catch-all swallows other paths).
+- Identity: GW-<MODEL>-<6 base32 of sha256(Android ID)>; same phone → same ID; reinstall = new token + needs approval again; admin names it (/bulkphones name GW-… Pixel-1).
+- Server: /api/bulk-gateway/register {hwId, model} (no code; max 20 pending); jobs → {pending:true} until approved; heartbeat returns {id,name,approved,paused}.
+- Bot: /bulkphones [on|off|app|approve|name|pause|resume|remove]. Pairing codes removed.
+- Admin "/" menu: all admin commands now registered (52 in preview: main admin + spamhold, callerid, bizinbox, refundpending, gift5all, mpban/unban, hostingstatus, dnsheal, repairshortener, retryorders, jobs, resetdead, testlogs, tunnel + every /bulk* incl. bulkbackfill).
+- Tests: test_bulk_phone_gateway.js 31/0. App NOT run on a device/emulator (aarch64 host, no emulator).
