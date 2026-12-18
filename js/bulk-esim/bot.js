@@ -499,6 +499,7 @@ const ADMIN_COMMANDS = [
   ['bulkoff', 'Switch BulkSMS OFF for customers everywhere'],
   ['bulkon', 'Switch BulkSMS back ON'],
   ['bulkwebhook', 'Re-register the Spenza webhook'],
+  ['bulkphones', 'Phone gateway — status, on/off, pair, pause/resume/remove a phone'],
   ['bulkhelp', 'List all BulkSMS admin commands'],
 ].map(([command, description]) => ({ command, description }))
 const NEEDS_ARG = { '/bulkreplace': 'ESIM-0001 reason', '/bulkcancel': 'bookingCode', '/bulklimit': 'brand:chatId 3000', '/bulksuspend': 'brand:chatId', '/bulkrestore': 'brand:chatId' }
@@ -551,6 +552,19 @@ async function admin(chatId, message, say) {
     case '/bulkrestore': return ok(await B.setCustomer(a1, { status: 'active' }, by))
     case '/bulkbookings': { const bs = await B.db().collection('bsBookings').find({}).sort({ createdAt: -1 }).limit(15).toArray(); return say(bs.map(b => `${b._id.slice(-6)} ${b.cid} ${b.date} ${b.hour}:00 ${b.volume} SMS $${b.price} ${b.status}`).join('\n') || 'No bookings.') }
     case '/bulkcancel': { const b = await B.db().collection('bsBookings').findOne({ _id: new RegExp(`${String(a1 || '').replace(/\W/g, '')}$`) }); return ok(b ? await B.cancelBooking(b._id, { by: 'admin' }) : { error: 'Booking not found.' }) }
+    case '/bulkphones': {
+      const G = B.gateway, sub = String(a1 || '').toLowerCase(), dev = rest[0]
+      if (sub === 'on' || sub === 'off') { await B.setRoute(sub === 'on' ? 'phones' : 'spenza', by); const closed = (await B.state()).reasons?.includes('closed'); return say(sub === 'on' ? `📱 BulkSMS now sends from the phones.${closed ? ' BulkSMS is still OFF for customers — /bulkon when the phone lines have passed their checks.' : ''}` : '🛰 BulkSMS is back on Spenza.') }
+      if (sub === 'pair') { const code = await G.pairCode(rest.join(' ') || dev); return say(`📱 Pairing code: <code>${code}</code> (valid 30 min, one phone)
+In the Nomadly SMS app: “Phone gateway (admin)” → server <code>${hEsc(String(process.env.SELF_URL || '').replace(/\/api\/?$/, ''))}</code> → enter the code.`) }
+      if (['pause', 'resume', 'remove'].includes(sub)) { if (!dev) return say(`Usage: /bulkphones ${sub} ph-xxxxxx`); return ok(await G.setDevice(dev, sub === 'remove' ? { removed: true } : { paused: sub === 'pause' })) }
+      const c = await B.cfg(), list = await G.status(), ago = (d) => (d ? `${Math.round((Date.now() - new Date(d).getTime()) / 60000)} min ago` : 'never')
+      return say([`📱 <b>Phone gateway</b> — BulkSMS sends from: <b>${c.route === 'phones' ? 'PHONES' : 'Spenza'}</b> (/bulkphones ${c.route === 'phones' ? 'off' : 'on'})`, `Per line: ${c.phoneDailyLimit} texts/day, ${c.phonePerMin}/min (/bulkset phoneDailyLimit 500 · /bulkset phonePerMin 6)`,
+        ...(list.length ? list.map(d => `
+${d.online ? '🟢' : d.paused ? '⏸' : '🔴'} <b>${hEsc(d.name)}</b> ${d.id} · seen ${ago(d.lastSeen)}${d.battery >= 0 ? ` · 🔋${d.battery}%${d.charging ? '⚡' : ''}` : ''}${d.appVersion ? ` · app ${hEsc(d.appVersion)}` : ''}${d.smsLimit != null ? ` · Android limit ${d.smsLimit}` : ''}
+${d.lines.map(l => `   SIM ${l.slot >= 0 ? l.slot + 1 : '?'} ${l.number || '⚠️ number not set in the app'} ${hEsc(l.carrier)} · today ${l.today}/${c.phoneDailyLimit}`).join('\n') || '   no SIM reported'}`) : ['\nNo phones yet — /bulkphones pair Phone1']),
+        '\n/bulkphones pair [name] · pause|resume|remove ph-xxxxxx'].join('\n'))
+    }
     case '/bulkwebhook': { const r = await B.registerWebhook(process.env.SELF_URL); return say(`Webhook → ${r.url} for ${r.accounts.length} account(s)${r.simulated ? ' (simulated)' : ''}`) }
     case '/bulkaccounts': { const o = await B.overview(), n = o.accounts.length; return say(`🔑 <b>Spenza accounts</b> (${n})\n${o.accounts.map(a => `#${a.n} · ${a.lines} of ${a.maxLines} lines · ${a.perMin} SMS/min · ceiling ${a.ceiling} SMS/day · credit $${a.credit ?? '?'}${a.available != null ? ` (free $${a.available})` : ''}${a.low ? ' · ⛔ LOW — lines sit out' : ''}`).join('\n')}\nPool ceiling: ${o.capacity.maxLines} lines · ${o.capacity.perDay} SMS today.\n${n < 9 ? `To add account #${n + 1}: set SPENZA_BULK_API_KEY_${n + 1} + SPENZA_BULK_API_SECRET_${n + 1} (and SPENZA_BULK_IMEI_${n + 1} if its handset differs) and redeploy — the engine connects it on start.` : 'Maximum accounts reached.'}`) }
     case '/bulkplan': { const p = await B.plan(await B.cfg()); return say(`📐 <b>Capacity plan</b> · ${p.lines} line(s), ceiling ${p.maxLines} · busiest day in the window: ${p.peak} SMS\nday · booked → target · have · ceiling · lines to buy\n${p.rows.map(r => `${r.date} · ${r.booked} → ${r.target} · ${r.have} · ${r.ceiling} · ${r.short ? `+${r.short}` : 'ok'}`).join('\n')}\nTarget = booked + room for one more full booking, never below the busiest recent day; capped by the Spenza rate × open hours.`) }

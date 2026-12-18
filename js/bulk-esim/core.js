@@ -5,7 +5,8 @@
 const crypto = require('crypto')
 const axios = require('axios')
 const { MongoClient } = require('mongodb')
-const P = require('./provider-spenza')
+const P = require('./provider')
+const GW = P.gateway
 const U = require('./url-check')
 const MW = require('../msg-watch')
 const { validUsCa, quietWait, hourOpen } = require('./tz')
@@ -18,6 +19,7 @@ const DEFAULTS = {
   minCredit: 0, healthEveryMin: 10, testEveryHours: 6, sessionHours: 48, emergencyStop: false,
   perOrderSims: false, textsPerSim: 500, simOverflowPct: 20, restDays: 2, reuseResting: false, reuseMinPlanDays: 3, reuseMaxFailPct: 30, reuseMaxStopPct: 3, emailRefundHours: 24, sharedPerMin: 25, allocAheadHours: 6, allocMaxFails: 3,
   esimDailyLimit: 400, warmupDays: 0, warmupStart: 50, leadDays: 1, reserveBooking: false, demandDays: 14, providerSmsCost: 0.01, creditWarnDays: 3, renewalWindowDays: 30, autoReplace: true, reorderProviderFails: false, maxReplacesPerDay: 3, cancelDeadAfterDays: 3, checkEveryTexts: 50, warmStaleMin: 60, warmLeadMin: 15, apiFailsToReplace: 3, planHoldHours: 48, orderRebuyMax: 2, platformPerMinAuto: true,
+  phoneDailyLimit: 500, phonePerMin: 6, // phone gateway (/bulkphones on): texts per phone line per day, per line per minute
 }
 const today = () => new Date().toISOString().slice(0, 10)
 const daysAhead = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(today())) / 86400000)
@@ -65,10 +67,13 @@ const noCountryCode = (t) => !/^\s*(\+|00)/.test(String(t)) && String(t).replace
 // headers), credit and forecast; `low` = balance under the floor → its lines sit out until it is topped up.
 async function cfg() {
   const stored = (await C('bsConfig').findOne({ _id: 'settings' }))?.values || {}
-  const c = { ...DEFAULTS, perOrderSims: P.sharedMain(), ...stored }, docs = await C('bsAccounts').find({}).toArray() // per-order eSIMs come with the shared main account unless set
+  P.setRoute((await C('bsConfig').findOne({ _id: 'route' }))?.value)
+  const c = { ...DEFAULTS, perOrderSims: P.sharedMain(), ...stored, route: P.route() }, docs = await C('bsAccounts').find({}).toArray() // per-order eSIMs come with the shared main account unless set
   c.accounts = P.accounts().map(a => { const d = docs.find(x => x._id === a.id) || {}; return { id: a.id, n: a.n, perMin: Math.max(1, ((c.platformPerMinAuto && d.perMin) || c.platformPerMin) - (c.rateMargin || 0)), limitPerMin: (c.platformPerMinAuto && d.perMin) || c.platformPerMin, low: !!d.low, orderBlockedBal: d.orderBlockedBal ?? null, credit: d.credit ?? null, forecast: d.forecast || null, suspended: !!d.suspended, status: d.status || 'active' } }).filter(a => a.status !== 'disabled')
   // Shared with the eSIM sales account: BulkSMS keeps under its share of Spenza's per-account SMS limit.
   if (P.sharedMain()) for (const a of c.accounts) { a.perMin = Math.min(a.perMin, c.sharedPerMin); a.limitPerMin = Math.min(a.limitPerMin, c.sharedPerMin) }
+  // Phones: a shared pool of the lines in the paired phones — nothing is bought, each line sends up to phoneDailyLimit a day.
+  if (c.route === 'phones') { Object.assign(c, { perOrderSims: false, autoProvision: false, esimDailyLimit: c.phoneDailyLimit, esimPerMin: c.phonePerMin, warmupDays: 0 }); const n = await GW.onlineLineCount(); for (const a of c.accounts) a.perMin = a.limitPerMin = Math.max(1, n * c.phonePerMin) }
   if (c.perOrderSims) c.testerEsims = Math.max(c.testerEsims, 2) // two test lines take turns (dutyTester)
   c.priceLink = c.pricePlain // one price for any content
   S.rateMargin = c.rateMargin || 0 // header pacing stops this many sends before Spenza's own limit
@@ -80,7 +85,7 @@ const acctIds = (c) => c.accounts.map(a => a.id)
 const ratePerMin = (c) => c.accounts.reduce((a, x) => a + x.perMin, 0) || c.platformPerMin
 const setAccount = (id, set) => { const ins = { addedAt: new Date(), n: Number(String(id).replace(/\D/g, '')) || 1, status: 'active' }; for (const k of Object.keys(set)) delete ins[k]; return C('bsAccounts').updateOne({ _id: id }, { $set: { ...set, updatedAt: new Date() }, $setOnInsert: ins }, { upsert: true }) }
 const roleTag = (e) => (e.role === 'tester' ? ' ⚠️ This is the test line — campaign testing is OFF for all customers until the replacement passes its delivery check.' : e.role === 'monitor' ? ' (monitor line)' : '')
-const acctLabel = (id) => `BulkSMS account #${String(id).replace(/\D/g, '') || 1}`
+const acctLabel = (id) => (P.isGw(id) ? 'phone gateway' : `BulkSMS account #${String(id).replace(/\D/g, '') || 1}`)
 const dayKey = (t, c) => new Date(new Date(t).getTime() - (c.resetHourUtc || 0) * HOUR).toISOString().slice(0, 10)
 const nextReset = (c) => { const d = new Date(Date.now() - c.resetHourUtc * HOUR); d.setUTCHours(0, 0, 0, 0); return new Date(d.getTime() + DAY + c.resetHourUtc * HOUR) }
 const audit = (action, d = {}) => C('bsAudit').insertOne({ action, ...d, at: new Date() }).catch(() => {})
@@ -193,7 +198,7 @@ async function creditWatch() {
   }
   if (!seen) return
   // Spenza answered with our keys again → lift an auth pause on its own (it was never lifted before without /bulkresume).
-  if ((await state()).reasons?.includes('provider_auth')) { await resume('provider_auth'); alert('▶️ Spenza accepts our credentials again — sending resumed automatically.') }
+  if (c.route !== 'phones' && (await state()).reasons?.includes('provider_auth')) { await resume('provider_auth'); alert('▶️ Spenza accepts our credentials again — sending resumed automatically.') }
   const r2 = (x) => Math.round(x * 100) / 100, f = { ...sum, credit: r2(sum.credit), committed: r2(sum.committed), available: r2(sum.available), daily: r2(sum.daily), runway: sum.daily > 0 ? Math.round((sum.available / sum.daily) * 10) / 10 : null, accounts: seen, low: lows, at: new Date() }
   await C('bsConfig').updateOne({ _id: 'state' }, { $set: { credit: f.credit, creditAt: new Date(), forecast: f } }, { upsert: true }).catch(() => {})
   if (lows === seen) {
@@ -260,6 +265,7 @@ async function adviseAccounts(c, { lines, target } = {}) {
 }
 async function provisionOne(reason, by, role = 'service', account = null, { want, dedicate = null, key = null } = {}) {
   const c = await cfg(), month = new Date().toISOString().slice(0, 7)
+  if (c.route === 'phones') return { error: 'Phone gateway is on: lines are not bought — put a new eSIM in a gateway phone (it joins after its delivery check).' }
   if (AUX.includes(role) && (await roleCount(role)) >= Math.max(c[`${role}Esims`], want || 0)) return { error: `${role} line already present.` }
   // Spenza dropped the plan on a line recently (SUBSCRIPTION_NOT_FOUND): a new line would likely go the same way, so automatic
   // pool/tester/monitor buying waits. Customer orders (dedicate) and the admin's /bulkprovision still buy.
@@ -376,13 +382,16 @@ async function syncAccount(sims, account, c0) {
     // A customer's own eSIM / Texting Number is never taken into the BulkSMS pool.
     if (iccid && await C('esimLines').findOne({ iccid }, { projection: { _id: 1 } })) { console.log(`[BulkSMS] ${iccid} is a customer line — not added to the pool`); continue }
     let e = await C('bsEsims').findOne({ iccid, status: { $ne: 'replaced' } })
+    // Phone line taken out of use: it rests restDays, then comes back as a new line that must pass its delivery check again.
+    if (!e && P.isGw(account) && await C('bsEsims').findOne({ iccid, status: 'replaced', updatedAt: { $gt: new Date(Date.now() - c0.restDays * DAY) } }, { projection: { _id: 1 } })) continue
     // Lines bought with a trackable order get their own SIM from provisionCheck; only untracked ones take the next new SIM.
     // Shared with eSIM sales: only SIMs this engine ordered (matched by ICCID / order transaction) are BulkSMS lines.
     if (!e && P.sharedMain()) continue
     if (!e) e = await C('bsEsims').findOne({ status: 'provisioning', iccid: null, account, providerRef: { $not: /^v3_/ } })
     // A bought line is still waiting for its order's SIM: leave new SIMs to provisionCheck for now (no duplicate line).
     if (!e && await C('bsEsims').findOne({ status: 'provisioning', iccid: null, account, providerRef: /^v3_/, createdAt: { $gt: new Date(Date.now() - DAY) } })) continue
-    if (!e) { await addEsim({ iccid, msisdn, imsi: s.imsi || null, account, role: (await roleCount('tester')) < c0.testerEsims ? 'tester' : (await monitorCount()) < c0.monitorEsims ? 'monitor' : 'service' }); continue }
+    const rc = (role) => (P.isGw(account) ? C('bsEsims').countDocuments({ role, account, status: { $nin: [...GONE, 'suspended'] } }) : roleCount(role))
+    if (!e) { await addEsim({ iccid, msisdn, imsi: s.imsi || null, account, role: (await rc('tester')) < c0.testerEsims ? 'tester' : (await rc('monitor')) < c0.monitorEsims ? 'monitor' : 'service' }); continue }
     const set = { iccid, providerEsimId: iccid, imsi: s.imsi || e.imsi || null, account, hasDevice: !!s.device?.imei }
     if (msisdn && msisdn !== e.msisdn) Object.assign(set, { msisdn, activationDate: new Date() })
     // Number changed at Spenza on a line already in use (renew-number done by hand / outside the engine): adopt it, tell the admin.
@@ -588,9 +597,11 @@ async function startCheck(e, kind) {
     const peer = (duty && duty._id !== e._id ? duty : null) || await C('bsEsims').findOne({ ...good, role: 'tester' }) || await monitorLine() || (e.role === 'tester' && await C('bsEsims').findOne({ ...good, ...SERVICE }))
     return peer && peer._id !== e._id ? startCheckWith(e, kind, peer) : 'no_peer'
   }
-  const mon = await monitorLine(), peer = mon && mon._id !== e._id ? mon : await C('bsEsims').findOne({ _id: { $ne: e._id }, ...SERVICE, status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } })
+  // The partner must be on a sending account (phones ⇄ phones, Spenza ⇄ Spenza): a reply from a line that sits out never goes.
+  const ids = acctIds(await cfg()), on = (x) => (x && ids.includes(x.account || ids[0]) ? x : null), acc = { account: { $in: ids } }
+  const mon = on(await monitorLine()), peer = mon && mon._id !== e._id ? mon : await C('bsEsims').findOne({ _id: { $ne: e._id }, ...SERVICE, ...acc, status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } })
   // Last resort: the tester and the monitor check each other while there is no service line.
-  const aux = peer ? null : await C('bsEsims').findOne({ _id: { $ne: e._id }, role: { $in: AUX }, status: { $in: [...USABLE, 'testing'] }, health: { $in: [...GOOD_HEALTH, 'unknown'] }, msisdn: { $ne: null } })
+  const aux = peer ? null : await C('bsEsims').findOne({ _id: { $ne: e._id }, ...acc, role: { $in: AUX }, status: { $in: [...USABLE, 'testing'] }, health: { $in: [...GOOD_HEALTH, 'unknown'] }, msisdn: { $ne: null } })
   if (!peer && !aux) return 'no_peer'
   if (!peer) return startCheckWith(e, kind, aux)
   return startCheckWith(e, kind, peer)
@@ -1663,9 +1674,9 @@ const claimWorker = () => C('bsLocks').updateOne({ _id: 'worker' }, { $set: { ow
 async function leader() { try { await C('bsLocks').findOneAndUpdate({ _id: 'worker', $or: [{ until: { $lt: new Date() } }, { owner: me }] }, { $set: { owner: me, until: new Date(Date.now() + 20000) } }, { upsert: true }); return true } catch (e) { if (e.code === 11000) return false; throw e } }
 const mark = (m, status, extra = {}) => C('bsMessages').updateOne({ _id: m._id }, { $set: { status, ...extra }, $push: { history: { s: status, at: new Date(), ...(extra.failureReason ? { r: extra.failureReason } : {}) } } })
 async function pickEsim(m, c) {
-  const open = openAccounts(c), onOpen = (e) => e && open.includes(e.account || firstAccount(c))
+  const open = openAccounts(c), onOpen = (e) => e && open.includes(e.account || firstAccount(c)), onAcc = { account: { $in: [...open, ...(open.includes(firstAccount(c)) ? [null] : [])] } } // lines of accounts that sit out (Spenza ⇄ phones) are never candidates
   if (m.esimId) { const e = await C('bsEsims').findOne({ _id: m.esimId, msisdn: { $ne: null } }); return onOpen(e) && lineRoom(e, c) ? e : null } // pinned lines keep the per-line pace too
-  if (m.test) { const t = c.perOrderSims ? await dutyTester() : await C('bsEsims').findOne({ role: 'tester', status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }); if (t) return onOpen(t) && lineRoom(t, c) ? t : null }
+  if (m.test) { const t = c.perOrderSims ? await dutyTester() : await C('bsEsims').findOne({ role: 'tester', ...onAcc, status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }); if (t) return onOpen(t) && lineRoom(t, c) ? t : null }
   // A customer reply is pinned to its session's line — never moved to another line.
   if (m.sessionId) { const ss = await C('bsSessions').findOne({ _id: m.sessionId }), e = ss && await C('bsEsims').findOne({ _id: ss.esimId, msisdn: { $ne: null } }); return e && USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health) && onOpen(e) && lineRoom(e, c) ? e : null }
   const s = await C('bsSessions').findOne({ cid: m.cid, to: m.to, status: 'active' }, { sort: { lastActivityAt: -1 } })
@@ -1677,7 +1688,7 @@ async function pickEsim(m, c) {
   // Per-order eSIMs: an order's texts go only from its own lines; other texts never use a line that belongs to an order.
   const ded = c.perOrderSims && m.campaignId && !m.test ? !!(await C('bsEsims').countDocuments({ orderCampaign: m.campaignId }, { limit: 1 })) : false
   if (ded) m._ded = true
-  const pool = await C('bsEsims').find({ ...SERVICE, ...(ded ? { orderCampaign: m.campaignId } : c.perOrderSims ? { orderCampaign: null } : {}), status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }).sort({ 'stats.submitted': 1 }).toArray(), d = dayKey(Date.now(), c)
+  const pool = await C('bsEsims').find({ ...SERVICE, ...onAcc, ...(ded ? { orderCampaign: m.campaignId } : c.perOrderSims ? { orderCampaign: null } : {}), status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }).sort({ 'stats.submitted': 1 }).toArray(), d = dayKey(Date.now(), c)
   const used = Object.fromEntries((await C('bsEsimDaily').find({ _id: { $in: pool.map(e => `${e._id}:${d}`) } }).toArray()).map(x => [x._id, x.n]))
   const fits = (e) => (used[`${e._id}:${d}`] || 0) < Math.max(lineCap(c, lineAge(e.activationDate || e.createdAt, d)), e.orderCampaign ? Math.ceil(c.textsPerSim * (1 + c.simOverflowPct / 100)) : 0)
   // Campaigns fall back to a shared line rather than stall (an ambiguous reply is held for admin review).
@@ -1687,7 +1698,7 @@ async function pickEsim(m, c) {
   if (!hit && m.unlimited && taken.size) { const sh = pool.find(e => shareOk(e) && fits(e)); if (sh) { m._shared = true; return sh } }
   if (hit || m.campaignId || pool.length) return hit || null
   // No service line yet (always so with per-order eSIMs): a single text goes out on the (duty) tester line.
-  const t = c.perOrderSims ? await dutyTester() : await C('bsEsims').findOne({ role: 'tester', status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } })
+  const t = c.perOrderSims ? await dutyTester() : await C('bsEsims').findOne({ role: 'tester', ...onAcc, status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } })
   if (!ok(t) && m.unlimited && shareOk(t)) { m._shared = true; return t }
   return ok(t) ? t : null
 }
@@ -1962,6 +1973,10 @@ async function optOutWatch(cid) {
 // Spenza delivery-status callback: store every payload (schema unpublished), match it to our text, record delivered/failed.
 async function onStatus(raw, headers, body) {
   if (!P.dry()) { const secrets = [...(await C('bsAccounts').find({ 'webhook.signingSecret': { $ne: null } }).toArray()).map(a => a.webhook.signingSecret), (await C('bsConfig').findOne({ _id: 'webhook' }))?.signingSecret].filter(Boolean); if (!secrets.some(s => P.verify(raw, headers['x-spenza-signature'], headers['x-spenza-timestamp'], s))) return { status: 401 } }
+  return recordStatus(raw, body)
+}
+// Delivery report (Spenza callback or a gateway phone) → match it to our text, record delivered/failed.
+async function recordStatus(raw, body) {
   const x = P.parseStatus(body), dupKey = crypto.createHash('sha1').update(String(raw)).digest('hex')
   try { await C('bsDlr').insertOne({ _id: dupKey, payload: body, parsed: x, at: new Date() }) } catch (e) { if (e.code === 11000) return { status: 200 }; throw e }
   if (x.test || !x.state) return { status: 200 }
@@ -2050,6 +2065,14 @@ async function lineHistory(days = 14) {
   const [esims, rows, inc] = await Promise.all([C('bsEsims').find({}, { projection: { history: 0 } }).sort({ _id: 1 }).toArray(), C('bsEsimDaily').find({ day: { $gte: since } }).sort({ day: 1 }).toArray(), C('bsIncidents').find({ type: { $in: ['line_suspended', 'esim_health', 'verify_failed', 'esim_expired'] }, at: { $gt: new Date(Date.now() - days * DAY) } }).toArray()])
   return esims.map(e => ({ id: e._id, msisdn: e.msisdn, status: e.status, health: e.health, age: lineAge(e.activationDate || e.createdAt, d), stats: e.stats, days: rows.filter(r => r.esimId === e._id).map(r => ({ day: r.day, age: r.age, n: r.n || 0, out: r.out || 0, sent: r.sent || 0, failed: r.failed || 0, in: r.in || 0, stops: r.stops || 0 })), incidents: inc.filter(x => x.esimId === e._id).map(x => ({ type: x.type, why: x.why || x.health || null, age: x.age ?? null, at: x.at })) }))
 }
+// Admin switch (/bulkphones on|off): BulkSMS sends from the paired phones instead of Spenza, or back to Spenza.
+async function setRoute(route, by) {
+  const r = route === 'phones' ? 'phones' : 'spenza'
+  await C('bsConfig').updateOne({ _id: 'route' }, { $set: { value: r, by, at: new Date() } }, { upsert: true }); P.setRoute(r); audit('route', { by, route: r })
+  if (r === 'phones') { await resume('provider_auth'); await syncInventory(GW.ID).catch(e => S.log(`[BulkESIM] phone sync: ${e.message}`)) }
+  alert(r === 'phones' ? '📱 BulkSMS now sends from the paired phones (Spenza lines sit out). New phone lines join after their delivery check.' : '🛰 BulkSMS is back on Spenza (phone lines sit out).')
+  return { ok: true, route: r }
+}
 async function setConfig(patch, by) {
   const allowed = Object.keys(DEFAULTS), clean = {}
   for (const [k, v] of Object.entries(patch || {})) if (allowed.includes(k)) clean[`values.${k}`] = typeof DEFAULTS[k] === 'boolean' ? v === true || v === 'true' || v === 'on' : Number(v)
@@ -2107,11 +2130,11 @@ async function bootstrap() {
   try { return await bootstrapRun() } finally { await unlock('bootstrap') }
 }
 async function bootstrapRun() {
-  const envAccts = P.accounts(); if (!envAccts.length) return { skipped: true }
+  const envAccts = P.envAccounts(); if (!envAccts.length) return { skipped: true }
   const hash = (k) => crypto.createHash('sha256').update(k).digest('hex').slice(0, 16)
   const legacy = await C('bsConfig').findOne({ _id: 'provider' }) // single-account installs before bsAccounts existed
   if (legacy && !(await C('bsAccounts').countDocuments())) { await setAccount('spenza1', { keyHash: legacy.keyHash }); await C('bsEsims').updateMany({ account: null }, { $set: { account: 'spenza1' } }); await C('bsConfig').deleteOne({ _id: 'provider' }) }
-  const known = await C('bsAccounts').find({}).toArray(); let retired = 0, added = [], changed = []
+  const known = await C('bsAccounts').find({ _id: { $ne: GW.ID } }).toArray(); let retired = 0, added = [], changed = []
   for (const a of envAccts) {
     const k = known.find(x => x._id === a.id), h = hash(a.key)
     if (k?.keyHash === h && k.status !== 'disabled') continue
@@ -2157,12 +2180,14 @@ async function backfillIdentity(nameOfCollection) {
 function init({ db, log = console.log, notifyAdmin }) {
   const own = db, url = process.env.BULK_ESIM_MONGO_URL
   S = { db: own, log, notifyAdmin }
+  GW.bind(() => S.db)
   const ready = url ? MongoClient.connect(url).then(cl => { S.db = cl.db(process.env.BULK_ESIM_DB || 'bulkesim') }) : Promise.resolve()
   return ready.then(() => {
     C('bsEsims').createIndex({ orderCampaign: 1 }).catch(() => {}); C('bsEsims').createIndex({ orderBooking: 1 }).catch(() => {})
     MW.addStore(C('bsHeld')); C('bsHeld').createIndex({ groupKey: 1 }, { unique: true, sparse: true }).catch(() => {})
     C('bsMessages').createIndex({ status: 1, priority: -1, nextAt: 1 }).catch(() => {}); C('bsMessages').createIndex({ campaignId: 1, status: 1 }).catch(() => {}); C('bsMessages').createIndex({ cid: 1, createdAt: -1 }).catch(() => {}); C('bsMessages').createIndex({ fp: 1, createdAt: -1 }, { sparse: true }).catch(() => {})
     C('bsSessions').createIndex({ esimId: 1, to: 1, status: 1 }).catch(() => {}); C('bsLists').createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 }).catch(() => {}); C('bsLists').createIndex({ cid: 1, at: -1 }).catch(() => {}); C('bsSuppression').createIndex({ cid: 1, phone: 1 }, { unique: true }).catch(() => {}); C('bsNotify').createIndex({ brand: 1, sent: 1 }).catch(() => {}); C('bsEsims').createIndex({ msisdn: 1 }).catch(() => {}); C('bsEsimDaily').createIndex({ day: 1 }).catch(() => {}); C('bsTests').createIndex({ esimId: 1, type: 1, result: 1 }).catch(() => {})
+    C('bsGwJobs').createIndex({ deviceId: 1, status: 1, at: 1 }).catch(() => {}); C('bsGwDevices').createIndex({ tokenHash: 1 }).catch(() => {})
     if (process.env.BULK_ESIM_WORKER === 'false') return
     if (!configured()) { log('[BulkESIM] needs SPENZA_BULK_API_KEY/SECRET and BULK_ESIM_MONGO_URL (shared DB) — engine idle'); return }
     const every = (ms, fn, name) => setInterval(async () => { try { if (await leader()) await fn() } catch (e) { log(`[BulkESIM] ${name}: ${e.message}`) } }, ms)
@@ -2179,4 +2204,4 @@ const db = () => S.db
 // Live (non-simulated) use needs the shared database so all bots use one pool and one Spenza rate limit.
 const configured = () => P.configured() && (P.dry() || !!process.env.BULK_ESIM_MONGO_URL)
 orders = require('./orders').createOrders({ C, P, DAY, HOUR, GONE, USABLE, lock, unlock, setEsim, setBooking, provisionOne, cancelBooking, notify, alert, audit, esc, userTag, planCost: () => planCost(), log: (m) => (S?.log || console.log)(m) })
-module.exports = { REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
+module.exports = { recordStatus, setRoute, gateway: GW, REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }

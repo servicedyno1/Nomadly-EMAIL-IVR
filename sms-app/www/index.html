@@ -36,6 +36,54 @@
       <div class="login-help">
         <p>Don't have a code?</p>
         <a href="https://t.me/NomadlyBot" data-brand-href="botUrl" class="btn btn-ghost" target="_blank">Open <span data-brand="botHandle">@NomadlyBot</span></a>
+        <button class="btn btn-ghost" data-testid="open-gateway-from-login" onclick="Gateway.open('loginScreen')">Phone gateway (admin)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════ PHONE GATEWAY SCREEN (admin: this phone sends BulkSMS for the server) ═══════ -->
+  <div id="gatewayScreen" class="screen">
+    <div class="app-header">
+      <div class="header-left">
+        <button class="header-back" data-testid="gateway-back-btn" onclick="Gateway.back()">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+        </button>
+        <h1 class="header-title">Phone gateway</h1>
+      </div>
+    </div>
+    <div class="settings-page">
+      <div class="settings-section" id="gwPairSection">
+        <h3>1. Pair this phone</h3>
+        <div class="settings-item" style="flex-direction:column;align-items:stretch;gap:8px">
+          <small style="color:var(--text-muted)">In the admin bot send <b>/bulkphones pair</b>, then enter the server address and the 8-digit code.</small>
+          <input class="schedule-input" id="gwUrl" data-testid="gateway-url-input" placeholder="https://server address" autocomplete="off">
+          <input class="schedule-input" id="gwName" data-testid="gateway-name-input" placeholder="Phone name, e.g. Pixel-1" autocomplete="off">
+          <input class="schedule-input" id="gwCode" data-testid="gateway-code-input" type="number" inputmode="numeric" placeholder="Pairing code">
+          <button class="btn btn-primary" id="gwPairBtn" data-testid="gateway-pair-btn" onclick="Gateway.pair()">Pair phone</button>
+        </div>
+      </div>
+      <div class="settings-section">
+        <h3>2. SIM numbers</h3>
+        <div class="settings-item" style="flex-direction:column;align-items:stretch;gap:8px">
+          <small style="color:var(--text-muted)">Android often can't read an eSIM's own number — type it for each SIM (+1…).</small>
+          <div id="gwSims" data-testid="gateway-sim-list"></div>
+          <button class="btn btn-secondary" data-testid="gateway-save-numbers-btn" onclick="Gateway.saveNumbers()">Save numbers</button>
+        </div>
+      </div>
+      <div class="settings-section">
+        <h3>3. Run</h3>
+        <div class="settings-item" style="justify-content:space-between">
+          <span>Gateway on</span>
+          <label class="switch"><input type="checkbox" id="gwOn" data-testid="gateway-on-toggle" onchange="Gateway.toggle()"><span class="slider"></span></label>
+        </div>
+        <div class="settings-item"><span>Status</span><span class="settings-val" id="gwState" data-testid="gateway-state">-</span></div>
+        <div class="settings-item"><span>Sent / failed (since start)</span><span class="settings-val" id="gwCounts" data-testid="gateway-counts">-</span></div>
+        <div class="settings-item"><span>Android SMS limit</span><span class="settings-val" id="gwLimit" data-testid="gateway-sms-limit">-</span></div>
+        <div class="settings-item"><span>Battery</span><button class="btn btn-secondary" id="gwBattery" data-testid="gateway-battery-btn" onclick="Gateway.battery()">-</button></div>
+        <div class="settings-item" style="flex-direction:column;align-items:stretch">
+          <small style="color:var(--text-muted)" data-testid="gateway-checklist">Keep the phone plugged in. Turn OFF chat features (RCS) in Google Messages so replies arrive as SMS. Raise the Android limit once over USB: <code>adb shell settings put global sms_outgoing_check_max_count 10000</code></small>
+          <small style="color:var(--danger,#e55)" id="gwError" data-testid="gateway-error"></small>
+        </div>
       </div>
     </div>
   </div>
@@ -389,6 +437,10 @@
         </div>
       </div>
       <div class="settings-section">
+        <h3>Phone gateway</h3>
+        <div class="settings-item"><button class="btn btn-secondary" style="flex:1" data-testid="open-gateway-from-settings" onclick="Gateway.open('settingsScreen')">Use this phone as a BulkSMS gateway</button></div>
+      </div>
+      <div class="settings-section">
         <h3>About</h3>
         <div class="settings-item">
           <span>Version</span>
@@ -434,5 +486,6 @@
   <script src="js/storage.js"></script>
   <script src="js/api.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/gateway.js"></script>
 </body>
 </html>

@@ -1298,3 +1298,8 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 
 ## 2026-12-16 — Pixel 7a SMS gateway (research only, not built)
 - Full findings + phased task list: `memory/PIXEL_GATEWAY_PLAN_2026-12.md`. Nothing tested on a device; build not yet approved.
+
+## 2026-12-18 — Phone gateway (Spenza backup) built — see memory/PIXEL_GATEWAY_PLAN_2026-12.md
+- Admin: /bulkphones [on|off|pair|pause|resume|remove]; 500 texts/line/day default (/bulkset phoneDailyLimit).
+- Pending: build APK, one real Pixel 7a test, deploy server to droplet, then /bulkphones on → /bulkon.
+- 2026-12-17: Infobip call failures were low balance (€3.57, error 10309 SERVICE_UNAVAILABLE); resolved after top-up.

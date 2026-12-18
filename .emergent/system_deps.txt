@@ -8,5 +8,6 @@ kamailio-websocket-modules=5.6.3-2
 liblinphone-dev=5.1.65-4
 linphone-cli=5.1.65-4
 netcat-openbsd=1.219-1
+openjdk-17-jdk-headless=17.0.21.1+2-1~deb12u1
 postgresql=15+248+deb12u2
 whois=5.5.17

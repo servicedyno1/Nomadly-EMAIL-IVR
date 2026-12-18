@@ -115,3 +115,16 @@ Conclusion: eSIM product replaceable (MeiSIM or Telnyx first). No provider docum
 - Voice: route types Trunk (SIP, two trunks for failover) | URL | Forward; separate SIP Control Plane API for SIP credentials.
 - Hierarchy Aggregator > Distributor > Account > Subscriber > Number; every number needs an Account + Subscriber. Products (wholesale Cost) -> Packages -> Subscriptions.
 - eSIM QR returned by /numbers/provision. Auth: OAuth token scoped per ApiEndpoint URL.
+
+## 2026-12-18 — BUILT: phone gateway as Spenza backup (Phases 1+2), not yet on a real Pixel
+User choices: admin switches manually (/bulkphones on|off); phones carry BulkSMS only (whole system: test lines, line checks, replies, STOP); 500 texts/line/day, admin-editable; 10DLC ignored.
+Server (js/bulk-esim):
+- provider-gateway.js — phone registry (bsGwDevices), pairing codes (bsGwPair, one-time, 30 min, soft-used), job queue (bsGwJobs, _id = message id → never double-sends; requeued only if it never left the phone), provider interface, HTTP handlers.
+- provider.js — router: Spenza or phones per account; route stored in bsConfig {_id:'route'}; account id "phones".
+- core.js — cfg(): phones route → shared pool, autoProvision off, esimDailyLimit=phoneDailyLimit(500), esimPerMin=phonePerMin(6), account rate = online lines × phonePerMin; provisionOne blocked on phones; retired phone line rests restDays then rejoins via a new pre-use check; line checks only pair lines on sending accounts; pickEsim only lines of sending accounts; onStatus split → recordStatus (used by phone delivery reports); setRoute(); bootstrap ignores the phones account.
+- _index.js — /api/bulk-gateway/{register,heartbeat,jobs(GET long-poll),result,delivery,inbound}, Bearer device token.
+- bot.js — /bulkphones (status), on|off, pair [name], pause|resume|remove ph-xxxxxx; limits via /bulkset phoneDailyLimit / phonePerMin.
+Android (sms-app): services/GatewayService.java (foreground dataSync, long-poll, per-SIM send with sent+delivery intents, heartbeat), GatewaySmsReceiver.java (SMS_RECEIVED → inbound, queued if offline), GatewayBootReceiver.java; DirectSmsPlugin gatewayPair/SetNumbers/Start/Stop/Status/BatteryPrompt; www gateway screen (login "Phone gateway (admin)" + Settings). javac-checked against android-34; NOT built into an APK, NOT run on a device.
+Tests: js/tests/test_bulk_phone_gateway.js (simulated phone) 28/0; test_bulk_esim_bot_flow 24/0; test_esim_manual_mode 16/0.
+Not deployed to production yet. BulkSMS still closed (/bulkon after phone lines pass checks).
+Preview DB note: 1975 stale queued preview messages (Nomadly:990000112) were expired as test residue.
