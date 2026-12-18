@@ -136,3 +136,8 @@ Preview DB note: 1975 stale queued preview messages (Nomadly:990000112) were exp
 - Bot: /bulkphones [on|off|app|approve|name|pause|resume|remove]. Pairing codes removed.
 - Admin "/" menu: all admin commands now registered (52 in preview: main admin + spamhold, callerid, bizinbox, refundpending, gift5all, mpban/unban, hostingstatus, dnsheal, repairshortener, retryorders, jobs, resetdead, testlogs, tunnel + every /bulk* incl. bulkbackfill).
 - Tests: test_bulk_phone_gateway.js 31/0. App NOT run on a device/emulator (aarch64 host, no emulator).
+
+## 2026-12-18 — route-aware alerts (user: switch prod to phones, only gateway alerts)
+- core.routeQ(c): health checks, stuck/provision checks, volume/warm-up checks, fleet capacity, cancelDead, altLine only touch lines of the active route → no Spenza line alerts while on phones (and no phone alerts while on Spenza). adviseAccounts + provisionCheck skipped on phones. Inbound-down alert wording for phones.
+- GW.watch() every minute on phones: phone lost connection / connected again (per device, on change), no phone connected / none approved (every 6 h), SIM without number (daily), battery <20% not charging (hourly), phones waiting for approval (daily).
+- Tests: gateway 34/0, bot flow 24/0. To go live: Save to GitHub (main → CI deploy), then admin sends /bulkphones on (keep /bulkoff until a phone's lines pass checks).
