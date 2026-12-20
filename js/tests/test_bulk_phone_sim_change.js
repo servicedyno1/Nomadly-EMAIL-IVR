@@ -36,9 +36,10 @@ const R = String(1000 + Math.floor(Math.random() * 8999)), A = `+1202555${R}`, B
     n = alerts.length; await hb(reg.body.token, []); await hb(reg.body.token, [L3, L2])
     t(!/SIM change/.test(since(n)), 'empty report (reboot) then same SIMs: no alert', since(n))
 
-    await B.syncInventory(G.ID)
+    await B.checkNewLines()
     const nw = await line(Cn)
-    t(nw && nw.status === 'testing', 'new SIM becomes a line under test')
+    t(nw && nw.status === 'testing', 'new SIM becomes a line under test right away (no wait for the 5-min sync)')
+    t(!!(await C('bsTests').findOne({ esimId: nw._id, type: 'check', kind: 'pre_use', result: 'pending' })), 'its delivery check starts immediately', JSON.stringify(await C('bsTests').find({ esimId: nw._id }).toArray()))
     t((await line(A)).status === 'available' && (await line(A)).simGoneAt, 'removed SIM: first sync only marks it missing')
     await E.updateOne({ msisdn: A, iccid: new RegExp(`^gw-${dev}-`) }, { $set: { simGoneAt: new Date(Date.now() - 6 * 60000) } })
     n = alerts.length; await B.syncInventory(G.ID)
@@ -62,8 +63,16 @@ const R = String(1000 + Math.floor(Math.random() * 8999)), A = `+1202555${R}`, B
     await E.updateOne({ _id: tl._id }, { $set: { status: 'testing' } })
 
     // SIM put back → line returns for a new check
-    n = alerts.length; await hb(reg.body.token, [L1, L2]); await B.syncInventory(G.ID)
+    n = alerts.length; await hb(reg.body.token, [L1, L2]); await B.checkNewLines()
     t((await line(A)).status === 'testing' && /SIM is in the phone again/.test(since(n)), 'SIM put back → line re-checked before use', since(n))
+    // Line replaced because its SIM was missing → SIM back: new check at once (no 2-day rest)
+    const la = await line(A); await E.updateOne({ _id: la._id }, { $set: { status: 'replaced', note: 'auto: technically failed', updatedAt: new Date() } })
+    n = alerts.length; await hb(reg.body.token, [L3, L2]); await hb(reg.body.token, [L1, L2]); await B.checkNewLines()
+    const back = await E.findOne({ msisdn: A, iccid: new RegExp(`^gw-${dev}-`), status: { $ne: 'replaced' } })
+    t(back && back.status === 'testing' && /starting it now/.test(since(n)), 'SIM back after "technically failed" replace → new line under test immediately, no rest', JSON.stringify(back))
+    await E.updateOne({ _id: back._id }, { $set: { status: 'replaced', note: 'auto: undelivered', updatedAt: new Date() } })
+    await hb(reg.body.token, [L3, L2]); await hb(reg.body.token, [L1, L2]); await B.checkNewLines()
+    t(!(await E.findOne({ msisdn: A, iccid: new RegExp(`^gw-${dev}-`), status: { $ne: 'replaced' } })), 'line replaced for a delivery problem still rests before coming back')
   } catch (e) { fail++; console.log('❌ crashed', e.stack) } finally {
     await B.setRoute(prevRoute).catch(() => {})
     if (dev) { await C('bsGwDevices').deleteOne({ _id: dev }); const ids = (await C('bsEsims').find({ iccid: new RegExp(`^gw-${dev}-`) }).toArray()).map(x => x._id); await C('bsEsims').deleteMany({ _id: { $in: ids } }); await C('bsTests').deleteMany({ esimId: { $in: ids } }); await C('bsMessages').deleteMany({ esimId: { $in: ids } }) }

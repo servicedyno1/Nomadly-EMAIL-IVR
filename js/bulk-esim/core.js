@@ -415,7 +415,8 @@ async function syncAccount(sims, account, c0) {
     if (iccid && await C('esimLines').findOne({ iccid }, { projection: { _id: 1 } })) { console.log(`[BulkSMS] ${iccid} is a customer line — not added to the pool`); continue }
     let e = await C('bsEsims').findOne({ iccid, status: { $ne: 'replaced' } })
     // Phone line taken out of use: it rests restDays, then comes back as a new line that must pass its delivery check again.
-    if (!e && P.isGw(account) && await C('bsEsims').findOne({ iccid, status: 'replaced', updatedAt: { $gt: new Date(Date.now() - c0.restDays * DAY) } }, { projection: { _id: 1 } })) continue
+    // A line taken out only because its SIM was missing (technically failed / removed) comes back at once for a new check.
+    if (!e && P.isGw(account) && await C('bsEsims').findOne({ iccid, status: 'replaced', note: { $not: /technically failed|SIM removed/ }, updatedAt: { $gt: new Date(Date.now() - c0.restDays * DAY) } }, { projection: { _id: 1 } })) continue
     // Lines bought with a trackable order get their own SIM from provisionCheck; only untracked ones take the next new SIM.
     // Shared with eSIM sales: only SIMs this engine ordered (matched by ICCID / order transaction) are BulkSMS lines.
     if (!e && P.sharedMain() && !P.isGw(account)) continue // (phone lines are always ours)
@@ -440,6 +441,20 @@ async function syncAccount(sims, account, c0) {
   }
   if (P.isGw(account)) await retireMissing(sims, account)
 }
+// A SIM just appeared in a phone: take it in and start its delivery check now, not at the next sync / health run.
+let newLinesRun = null
+function checkNewLines() {
+  newLinesRun = (newLinesRun || Promise.resolve()).then(async () => {
+    await syncInventory(GW.ID)
+    const c = await cfg()
+    for (const e of await C('bsEsims').find({ account: GW.ID, status: 'testing', msisdn: { $ne: null }, health: { $in: [...GOOD_HEALTH, 'unknown'] } }).toArray()) {
+      if (await preUse(e, c) !== 'passed') continue
+      await setEsim(e._id, 'available', { health: 'healthy', lastOkAt: new Date() })
+      alert(`✅ ${e._id} ${e.msisdn}${AUX.includes(e.role) ? ` (${e.role} line)` : ''} passed checks and joined the pool.`)
+    }
+  }).catch(err => S.log(`[BulkESIM] new-line check failed: ${err.message}`))
+  return newLinesRun
+}
 // Phone line whose SIM left the phone (missing on two syncs in a row) is retired; a test line hands its role on.
 // A phone reporting no SIM at all is not a removal (reboot / permission) — the "no active SIM" alert covers that.
 async function retireMissing(sims, account) {
@@ -451,7 +466,7 @@ async function retireMissing(sims, account) {
     await setEsim(e._id, 'retired', { note: 'SIM removed from the phone', ...(e.role === 'tester' ? { role: 'service', wasTester: true } : {}) })
     incident('sim_removed_retired', { esimId: e._id, msisdn: e.msisdn, role: e.role || 'service' })
     // Failed checks against the line that just left don't count against its partners.
-    await C('bsTests').updateMany({ peer: e._id, type: 'check', result: { $in: ['no_delivery', 'no_return'] } }, { $set: { result: 'void_peer_removed' } })
+    await C('bsTests').updateMany({ peer: e._id, type: 'check', result: { $in: ['pending', 'no_delivery', 'no_return'] } }, { $set: { result: 'void_peer_removed' } })
     const nt = e.role === 'tester' ? await handTester(e, account) : null
     alert(`📴 ${e._id} ${e.msisdn || ''}${AUX.includes(e.role) ? ` (${e.role} line)` : ''}: its SIM is no longer in the phone — line retired. It comes back (after a new delivery check) if the SIM is put back.${e.role === 'tester' ? nt ? ` 🧪 ${nt._id} ${nt.msisdn} is now the test line${nt.status === 'testing' ? ' (campaign testing resumes once it passes its delivery check)' : ''}.` : ' ⚠️ No other line can take the test role — campaign testing stays OFF until a new SIM is added.' : ''}`)
   }
@@ -512,6 +527,7 @@ async function replaceEsim(eid, reason, by, { keepOnFail = false } = {}) {
   // We never ask Spenza for a new number on the same SIM. A dead line is retired and a brand-new line is ordered to replace it.
   await setEsim(eid, 'replaced', { note: reason })
   const nt = P.isGw(e.account) && e.role === 'tester' ? await handTester(e, e.account) : null
+  if (P.isGw(e.account)) await C('bsTests').updateMany({ peer: eid, type: 'check', result: { $in: ['pending', 'no_delivery', 'no_return'] } }, { $set: { result: 'void_peer_removed' } })
   if (nt) alert(`🧪 ${nt._id} ${nt.msisdn} is now the test line (replacing ${eid} ${e.msisdn || ''})${nt.status === 'testing' ? ' — campaign testing resumes once it passes its delivery check' : ' — campaign testing is ON'}.`)
   await C('bsSessions').updateMany({ esimId: eid, status: 'active' }, { $set: { status: 'reassign' } })
   // Per-order line: the order sweep rebuys it under the customer's dedication. Pool/aux line: order a fresh one here.
@@ -2319,4 +2335,4 @@ const db = () => S.db
 // Live (non-simulated) use needs the shared database so all bots use one pool and one Spenza rate limit.
 const configured = () => P.configured() && (P.dry() || !!process.env.BULK_ESIM_MONGO_URL)
 orders = require('./orders').createOrders({ C, P, DAY, HOUR, GONE, USABLE, lock, unlock, setEsim, setBooking, provisionOne, cancelBooking, notify, alert, audit, esc, userTag, planCost: () => planCost(), log: (m) => (S?.log || console.log)(m) })
-module.exports = { segs, lineFailed, recheckPaused, campaignsClosed, setCampaignsClosed, joinWaitlist, onWaitlist, waitlistCount, notifyWaitlist, phoneToday, recordStatus, setRoute, gateway: GW, REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
+module.exports = { checkNewLines, segs, lineFailed, recheckPaused, campaignsClosed, setCampaignsClosed, joinWaitlist, onWaitlist, waitlistCount, notifyWaitlist, phoneToday, recordStatus, setRoute, gateway: GW, REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
