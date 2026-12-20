@@ -73,7 +73,7 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
       const campaigns = []
       for (const cp of cps) { const b = bookings.find(x => x.campaignId === cp._id); campaigns.push({ ...pub(cp), report: await B.report(cp._id).catch(() => null), booking: b ? { id: b._id, code: b._id.slice(-6), status: b.status, date: B.etParts(b.startAt).date, hour: B.etParts(b.startAt).hour, startsAt: b.startAt, mode: b.mode, price: b.price, end: b.estimatedCompletion } : null }) }
       const bill = await B.singleTextMode(cid).catch(() => ({ paid: false }))
-      res.json({ campaignsClosed: await B.campaignsClosed().catch(() => false), ready: await B.ready(), window: await B.sendWindow(), usage: await B.usage(cid), balance: r2(await w.balance(req.webChatId).catch(() => 0)),
+      res.json({ campaignsClosed: await B.campaignsClosed().catch(() => false), waitlisted: await B.onWaitlist(cid).catch(() => false), ready: await B.ready(), window: await B.sendWindow(), usage: await B.usage(cid), balance: r2(await w.balance(req.webChatId).catch(() => 0)),
         prices: { plain: c.pricePlain, link: c.priceLink, minVolume: c.minVolume, maxVolume: c.maxVolume, replyFee: c.replyFee, discountPct: c.scheduleDiscountPct, discountHours: c.scheduleMinHours, quietStart: c.quietStart, quietEnd: c.quietEnd, sessionHours: c.sessionHours },
         single: { paid: !!bill.paid, price: bill.price || null, minBalance: bill.minBalance || null, freeLeft: bill.paid ? null : await B.oneLeft(cid).catch(() => null) },
         lists: (await B.savedLists(cid)).map(l => ({ id: l._id, name: l.name, n: l.n, at: l.at })), campaigns,
@@ -187,6 +187,7 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
     }))
 
     // Single texts and the replies inbox.
+    r.post('/bulksms/waitlist', h(async (req, res) => res.json(await B.joinWaitlist(cidOf(req)))))
     r.post('/bulksms/send-one', h(async (req, res) => {
       const b = req.body || {}, to = String(b.to || '').replace(/[\s().-]/g, '')
       if (!/^(\+|00)?1\d{10}$/.test(to)) return bad(res, 'err_number', 'Enter a USA or Canada mobile number (+1…).')

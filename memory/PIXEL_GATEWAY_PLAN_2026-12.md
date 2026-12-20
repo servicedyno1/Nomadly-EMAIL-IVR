@@ -160,3 +160,9 @@ Preview DB note: 1975 stale queued preview messages (Nomadly:990000112) were exp
 - Approve → approved + syncInventory, message edits to result with a Remove button; Remove → removed, no buttons; Approve on a removed phone refused (reopen app to ask again).
 - Preview (WEB_CLOUDIVR_DRY_RUN) alerts go through notifyAdmin without buttons; production queues bsNotify with reply_markup.
 - Test: tests/test_bulk_phone_approve_buttons.js 9/0; gateway 34/0.
+
+## 2026-12-20 — Campaign waitlist + name on approve
+- Waitlist (bsWaitlist {_id: cid, notified}): bot "New campaign" in singles mode shows 🔔 Notify me (callback bse-wl); web POST /bulksms/waitlist, GET /bulksms → waitlisted. /bulkon (campaigns reopen) → setCampaignsClosed(false) notifies each waiting customer once (bsNotify key campaigns_open; bots + web inbox), admin reply shows the count. /bulk + /bulkon singles show waiting count.
+- Web singles mode: header + single-text hint no longer advertise campaign prices.
+- Name on approve: after Approve, 3 free name buttons (Pixel-N / Phone-N, not used by another current phone) → gwd:n:<id>:<name>.
+- Tests: test_bulksms_singles_only.js 24/0, test_bulk_phone_approve_buttons.js 12/0.

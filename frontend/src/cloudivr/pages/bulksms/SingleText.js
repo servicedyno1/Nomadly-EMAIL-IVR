@@ -24,8 +24,8 @@ export function SingleText({ data, onSent, hasReview }) {
     <div className="civr-card p-5 sm:p-6 space-y-4 max-w-2xl" data-testid="bulksms-single">
       <div className="flex items-start gap-2 text-sm" data-testid="bulksms-single-price">
         <Info className="w-4 h-4 mt-0.5 text-[#818cf8] shrink-0" />
-        {s.paid ? <span>Single texts are {money(s.price)} each and need at least {money(s.minBalance)} in your wallet. Sending to many people? A <b>campaign</b> is {money(data.prices.plain)} a text.</span>
-          : <span>{s.freeLeft ? `${s.freeLeft} free ${s.freeLeft === 1 ? 'text' : 'texts'} to try it — after each one we ask if it arrived.` : 'Your free texts are used.'} Then single texts are {money(1)} each — sending to many people? A <b>campaign</b> is {money(data.prices.plain)} a text.</span>}
+        {s.paid ? <span>Single texts are {money(s.price)} each and need at least {money(s.minBalance)} in your wallet. {!data.campaignsClosed && <>Sending to many people? A <b>campaign</b> is {money(data.prices.plain)} a text.</>}</span>
+          : <span>{s.freeLeft ? `${s.freeLeft} free ${s.freeLeft === 1 ? 'text' : 'texts'} to try it — after each one we ask if it arrived.` : 'Your free texts are used.'} Then single texts are {money(1)} each.{!data.campaignsClosed && <> Sending to many people? A <b>campaign</b> is {money(data.prices.plain)} a text.</>}</span>}
       </div>
       {hasReview && <p className="text-sm text-[#fbbf24]" data-testid="bulksms-single-review-first">Please answer the review above — it keeps your texts arriving.</p>}
       <input className="civr-input w-full sm:w-72" placeholder="+1 USA / Canada mobile" value={to} onChange={e => setTo(e.target.value)} data-testid="bulksms-single-to" />
