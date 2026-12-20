@@ -436,8 +436,36 @@ async function syncAccount(sims, account, c0) {
     if (/SUSPEND|DEACTIV|BLOCK/.test(st) && e.status !== 'suspended') { await setEsim(e._id, 'suspended', { ...set, note: `provider ${st}` }); alert(`⚠️ ${e._id} ${e.msisdn || ''} suspended by provider (${st}).`); await autoReplace({ ...e, ...set }, `suspended by provider (${st})`, await cfg()); continue }
     await C('bsEsims').updateOne({ _id: e._id }, { $set: set })
     if (e.status === 'provisioning' && msisdn) await setEsim(e._id, 'testing')
-    if (e.status === 'retired' && msisdn) { await setEsim(e._id, 'testing', { note: 'account re-connected', recvMiss: 0, sendMiss: 0, apiFails: 0 }); alert(`♻️ ${e._id} ${msisdn} is back (Spenza ${acctLabel(account)} re-connected) — re-checking it before use.`) }
+    if (e.status === 'retired' && msisdn) { await setEsim(e._id, 'testing', { note: 'account re-connected', recvMiss: 0, sendMiss: 0, apiFails: 0 }); alert(`♻️ ${e._id} ${msisdn} is back (${P.isGw(account) ? 'its SIM is in the phone again' : `Spenza ${acctLabel(account)} re-connected`}) — re-checking it before use.`) }
   }
+  if (P.isGw(account)) await retireMissing(sims, account)
+}
+// Phone line whose SIM left the phone (missing on two syncs in a row) is retired; a test line hands its role on.
+// A phone reporting no SIM at all is not a removal (reboot / permission) — the "no active SIM" alert covers that.
+async function retireMissing(sims, account) {
+  const seen = sims.map(s => s.iccid), phones = new Set(sims.map(s => s.device?.imei))
+  for (const e of await C('bsEsims').find({ account, iccid: { $nin: seen }, status: { $nin: GONE } }).toArray()) {
+    if (!phones.has(GW.deviceOf(e.iccid))) continue
+    if (!e.simGoneAt) { await C('bsEsims').updateOne({ _id: e._id }, { $set: { simGoneAt: new Date() } }); continue }
+    if (Date.now() - new Date(e.simGoneAt).getTime() < 4 * MIN) continue
+    await setEsim(e._id, 'retired', { note: 'SIM removed from the phone', ...(e.role === 'tester' ? { role: 'service', wasTester: true } : {}) })
+    incident('sim_removed_retired', { esimId: e._id, msisdn: e.msisdn, role: e.role || 'service' })
+    // Failed checks against the line that just left don't count against its partners.
+    await C('bsTests').updateMany({ peer: e._id, type: 'check', result: { $in: ['no_delivery', 'no_return'] } }, { $set: { result: 'void_peer_removed' } })
+    const nt = e.role === 'tester' ? await handTester(e, account) : null
+    alert(`📴 ${e._id} ${e.msisdn || ''}${AUX.includes(e.role) ? ` (${e.role} line)` : ''}: its SIM is no longer in the phone — line retired. It comes back (after a new delivery check) if the SIM is put back.${e.role === 'tester' ? nt ? ` 🧪 ${nt._id} ${nt.msisdn} is now the test line${nt.status === 'testing' ? ' (campaign testing resumes once it passes its delivery check)' : ''}.` : ' ⚠️ No other line can take the test role — campaign testing stays OFF until a new SIM is added.' : ''}`)
+  }
+  await C('bsEsims').updateMany({ account, iccid: { $in: seen }, simGoneAt: { $ne: null } }, { $unset: { simGoneAt: 1 } })
+}
+async function handTester(old, account) {
+  if (await C('bsEsims').findOne({ _id: { $ne: old._id }, role: 'tester', account, status: { $nin: [...GONE, 'suspended'] } })) return null
+  const ok = { _id: { $ne: old._id }, account, msisdn: { $ne: null } }
+  const nt = await C('bsEsims').findOne({ ...ok, status: { $in: USABLE }, health: { $in: GOOD_HEALTH } }, { sort: { activationDate: -1 } })
+    || await C('bsEsims').findOne({ ...ok, status: 'testing', health: { $in: [...GOOD_HEALTH, 'unknown'] } }, { sort: { activationDate: -1 } })
+  if (!nt) return null
+  await C('bsEsims').updateOne({ _id: nt._id }, { $set: { role: 'tester', promotedAt: new Date(), promotedFrom: old._id } })
+  incident('tester_promoted', { from: old._id, to: nt._id, reason: 'sim_removed' })
+  return nt
 }
 // A line that loses its number can't receive replies any more: list the campaigns that paid for replies and texted from it
 // within the reply window (sessionHours) so the admin can reach out / refund.
@@ -483,6 +511,8 @@ async function replaceEsim(eid, reason, by, { keepOnFail = false } = {}) {
   await replyImpact(e, reason).catch(() => {})
   // We never ask Spenza for a new number on the same SIM. A dead line is retired and a brand-new line is ordered to replace it.
   await setEsim(eid, 'replaced', { note: reason })
+  const nt = P.isGw(e.account) && e.role === 'tester' ? await handTester(e, e.account) : null
+  if (nt) alert(`🧪 ${nt._id} ${nt.msisdn} is now the test line (replacing ${eid} ${e.msisdn || ''})${nt.status === 'testing' ? ' — campaign testing resumes once it passes its delivery check' : ' — campaign testing is ON'}.`)
   await C('bsSessions').updateMany({ esimId: eid, status: 'active' }, { $set: { status: 'reassign' } })
   // Per-order line: the order sweep rebuys it under the customer's dedication. Pool/aux line: order a fresh one here.
   if (e.orderBooking) { await C('bsReplacements').insertOne({ oldEsimId: eid, reason, providerRef: e.iccid, status: 'per_order_resweep', by: by || 'system', at: new Date() }); audit('replace', { esimId: eid, reason, by, perOrder: true }); return { ok: true, perOrder: true } }
@@ -634,7 +664,9 @@ async function startCheck(e, kind) {
   const ids = acctIds(await cfg()), on = (x) => (x && ids.includes(x.account || ids[0]) ? x : null), acc = { account: { $in: ids } }
   const mon = on(await monitorLine()), peer = mon && mon._id !== e._id ? mon : await C('bsEsims').findOne({ _id: { $ne: e._id }, ...SERVICE, ...acc, status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } })
   // Last resort: the tester and the monitor check each other while there is no service line.
+  // …then any other line still under test: two new lines prove each other instead of joining unchecked.
   const aux = peer ? null : await C('bsEsims').findOne({ _id: { $ne: e._id }, ...acc, role: { $in: AUX }, status: { $in: [...USABLE, 'testing'] }, health: { $in: [...GOOD_HEALTH, 'unknown'] }, msisdn: { $ne: null } })
+    || await C('bsEsims').findOne({ _id: { $ne: e._id }, ...acc, status: 'testing', health: { $in: [...GOOD_HEALTH, 'unknown'] }, msisdn: { $ne: null } })
   if (!peer && !aux) return 'no_peer'
   if (!peer) return startCheckWith(e, kind, aux)
   return startCheckWith(e, kind, peer)
@@ -678,7 +710,10 @@ async function preUse(e, c) {
     return 'failed'
   }
   const r = await startCheck(e, 'pre_use')
-  if (r === 'no_peer') { if (await once(`nopeer:${e._id}`)) alert(`⚠️ ${e._id} ${e.msisdn}: no other line to check delivery against — joined the pool unchecked.`); return 'passed' }
+  if (r === 'no_peer') {
+    S.log(`[BulkESIM] no_peer ${e._id}: ${JSON.stringify(await C('bsEsims').find({ _id: { $ne: e._id }, status: { $nin: GONE } }).project({ account: 1, role: 1, status: 1, health: 1 }).limit(10).toArray())}`)
+    if (await once(`nopeer:${e._id}`)) alert(`⚠️ ${e._id} ${e.msisdn}: no other line to check delivery against — joined the pool unchecked.`); return 'passed'
+  }
   return r
 }
 // Active line: re-checked every testEveryHours if it sent anything since the last pass; at once when failures spike (3+ in an hour).

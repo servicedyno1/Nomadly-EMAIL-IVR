@@ -18,6 +18,16 @@ const norm = (n) => { const x = String(n || '').replace(/[^\d+]/g, ''); return x
 const lineId = (dev, sub) => `gw-${dev}-${sub}`
 const deviceOf = (iccid) => { const x = String(iccid || ''); return x.startsWith('gw-') ? x.slice(3, x.lastIndexOf('-')) : null }
 const isGw = (id) => String(id || '') === ID
+// SIM added / removed vs the last non-empty report (an empty report is a reboot or permission issue, not a removal).
+function simChange(d, lines) {
+  const was = d.lastLines || d.lines || [], key = (l) => `${l.subId}|${l.number}`
+  if (!lines.length || !was.length) return
+  const now = new Set(lines.map(key)), old = new Set(was.map(key))
+  const added = lines.filter(l => !old.has(key(l))), gone = was.filter(l => !now.has(key(l)))
+  if (!added.length && !gone.length) return
+  const row = (l) => `SIM ${l.slot >= 0 ? l.slot + 1 : '?'} ${l.number || '(no number yet)'} — ${esc(l.carrier || 'unknown carrier')}`
+  require('./core').adminAlert(`📶 Phone ${tag({ ...d, lines })}: SIM change\n${added.map(l => `➕ Added: ${row(l)}`).concat(gone.map(l => `➖ Removed: ${row(l)}`)).join('\n')}${added.length ? '\nNew lines join the pool only after a delivery check.' : ''}${gone.length ? '\nRemoved lines are retired in about 10 min if the SIM stays out.' : ''}`)
+}
 // Phone's own report of why lines may be missing (permissions, SIM slots, eSIM profiles) — small, typed fields only.
 function cleanDiag(x) {
   if (!x || typeof x !== 'object') return null
@@ -159,7 +169,8 @@ const http = {
     const d = await auth(req); if (!d) return deny
     const b = req.body || {}
     const lines = (Array.isArray(b.lines) ? b.lines : []).slice(0, 4).map(l => ({ subId: Number(l.subId), slot: Number(l.slot ?? -1), number: norm(l.number), carrier: String(l.carrier || '').slice(0, 40), signal: Number.isInteger(l.signal) && l.signal >= 0 && l.signal <= 4 ? l.signal : null })).filter(l => Number.isInteger(l.subId))
-    await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { lines, lastSeen: new Date(), battery: Number(b.battery ?? -1), charging: !!b.charging, signal: lines.reduce((m, l) => (l.signal != null && (m == null || l.signal > m) ? l.signal : m), null), diag: cleanDiag(b.diag), ...(b.selfTest ? { selfTest: cleanSelfTest(b.selfTest) } : {}), appVersion: String(b.appVersion || '').slice(0, 20), versionCode: Number(b.versionCode) || null, managed: !!b.managed, limitControl: !!b.limitControl, smsLimit: b.smsLimit ?? null }, ...(d.rebootReq || d.selfTestReq ? { $unset: { ...(d.rebootReq ? { rebootReq: 1 } : {}), ...(d.selfTestReq ? { selfTestReq: 1 } : {}) } } : {}) })
+    simChange(d, lines)
+    await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { lines, ...(lines.length ? { lastLines: lines } : {}), lastSeen: new Date(), battery: Number(b.battery ?? -1), charging: !!b.charging, signal: lines.reduce((m, l) => (l.signal != null && (m == null || l.signal > m) ? l.signal : m), null), diag: cleanDiag(b.diag), ...(b.selfTest ? { selfTest: cleanSelfTest(b.selfTest) } : {}), appVersion: String(b.appVersion || '').slice(0, 20), versionCode: Number(b.versionCode) || null, managed: !!b.managed, limitControl: !!b.limitControl, smsLimit: b.smsLimit ?? null }, ...(d.rebootReq || d.selfTestReq ? { $unset: { ...(d.rebootReq ? { rebootReq: 1 } : {}), ...(d.selfTestReq ? { selfTestReq: 1 } : {}) } } : {}) })
     if (b.selfTest) require('./core').adminAlert(selfTestText({ ...d, lines }, cleanSelfTest(b.selfTest)))
     // Managed (QR-provisioned) phones update themselves silently and can be rebooted from the bot.
     const app = appInfo(), update = d.approved && app && Number(b.versionCode) < app.versionCode ? { versionCode: app.versionCode, url: apkUrl() } : null

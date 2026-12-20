@@ -1319,3 +1319,10 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Travel eSIM (cloudivr-web/travel-esim.js settle): Bird order awaiting_funds → one admin alert (amount + lapse time), order flagged delayed/lapseAt; TravelEsim.js shows "Taking longer than usual … refund if not completed by …". Test: tests/test_travel_esim_awaiting_funds.js 3/0.
 - USA eSIM bot home (esim-bot.homeText): while Spenza manual mode is on, "⚡ Instant delivery…" becomes "⏱ Delivered within 10 minutes…" (en/fr/hi/zh).
 - All pending code (gateway, admin menu, OpenAI alerts, hosting upgrade, these) is NOT deployed — needs Save to GitHub → main.
+
+## 2026-12-20 — Gateway SIM change handling (BulkSMS phones)
+- Heartbeat alerts the admin as soon as a SIM is added/removed (slot, number, carrier); compares against `lastLines` so empty/reboot reports don't alert. (provider-gateway.js `simChange`)
+- A phone line whose SIM is missing on 2 syncs (~5–10 min) is retired (`retireMissing`); failed checks against it are voided; the test role is handed to a remaining line (`handTester`). The same handover runs when a phone test line is replaced by the health check (`replaceEsim`). The line comes back for a new check if the SIM returns.
+- Pre-use check: when the only other line is still under test, the two lines check each other (no more "joined unchecked"). A `[BulkESIM] no_peer` log line lists the candidate lines if this happens again (one unexplained prod occurrence at 14:35 UTC).
+- Test: js/tests/test_bulk_phone_sim_change.js (13 passing).
+- Live pool (Pixel-1): ESIM-0981 +13025141000 (test line) + ESIM-0980 +16152399549, both available; delivery verified both directions; old +1901 (ESIM-0979) replaced.
