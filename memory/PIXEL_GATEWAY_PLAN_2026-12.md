@@ -166,3 +166,9 @@ Preview DB note: 1975 stale queued preview messages (Nomadly:990000112) were exp
 - Web singles mode: header + single-text hint no longer advertise campaign prices.
 - Name on approve: after Approve, 3 free name buttons (Pixel-N / Phone-N, not used by another current phone) → gwd:n:<id>:<name>.
 - Tests: test_bulksms_singles_only.js 24/0, test_bulk_phone_approve_buttons.js 12/0.
+
+## 2026-12-20 — Pixel: "Allow" did nothing (Android restricted settings)
+- Cause: Android 13+ silently refuses SMS permissions for apps installed from a browser ("restricted settings") — no dialog.
+- App v1.1 (versionCode 2, same key): refusal without a dialog → help dialog with steps + "Open app settings" (App info → ⋮ → Allow restricted settings → Permissions SMS/Phone/Notifications). static/nomadly-gateway.apk rebuilt; live after deploy.
+- Build env reinstalled this fork: /opt/gradle-8.7, /opt/android/sdk (platform 34, build-tools 34.0.0), ARM aapt2 /opt/android/arm/build-tools/aapt2 (lzhiyong 34.0.3); build with --offline.
+- Not tested on a physical device.

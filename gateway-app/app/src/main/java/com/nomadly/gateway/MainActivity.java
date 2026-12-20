@@ -2,6 +2,7 @@ package com.nomadly.gateway;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -70,12 +71,35 @@ public class MainActivity extends Activity {
         url = new EditText(this); url.setText(GatewayService.server(this)); url.setTextColor(TEXT); url.setTextSize(14); url.setSingleLine(); url.setInputType(InputType.TYPE_TEXT_VARIATION_URI); c3.addView(url, full());
         Button su = button("Save server", false); su.setOnClickListener(v -> { GatewayService.prefs(this).edit().putString("url", url.getText().toString().trim()).remove("token").apply(); toast("Saved — the phone registers again"); announce(); }); c3.addView(su, full());
 
-        if (!hasPerms()) requestPermissions(PERMS, 1); else announce();
+        if (!hasPerms()) askPerms(); else announce();
     }
 
-    @Override protected void onResume() { super.onResume(); tick(); }
+    @Override protected void onResume() { super.onResume(); if (hasPerms() && GatewayService.prefs(this).getBoolean("permBlocked", false)) { GatewayService.prefs(this).edit().remove("permBlocked").apply(); simKey = ""; announce(); } tick(); }
     @Override protected void onPause() { super.onPause(); ui.removeCallbacksAndMessages(null); }
-    @Override public void onRequestPermissionsResult(int rc, String[] p, int[] r) { simKey = ""; announce(); render(); }
+    // Android 13+ silently refuses SMS permission for apps installed from a browser ("restricted settings"): no dialog shows.
+    // A refusal that comes back in under ~700 ms had no dialog → explain how to unlock it in App info.
+    private long askedAt = 0;
+    private void askPerms() {
+        if (GatewayService.prefs(this).getBoolean("permBlocked", false)) { permHelp(); return; }
+        askedAt = System.currentTimeMillis(); requestPermissions(PERMS, 1);
+    }
+    @Override public void onRequestPermissionsResult(int rc, String[] p, int[] r) {
+        simKey = ""; announce(); render();
+        if (hasPerms()) { GatewayService.prefs(this).edit().remove("permBlocked").apply(); return; }
+        boolean noDialog = System.currentTimeMillis() - askedAt < 700 || !shouldShowRequestPermissionRationale(Manifest.permission.SEND_SMS);
+        if (noDialog) { GatewayService.prefs(this).edit().putBoolean("permBlocked", true).apply(); permHelp(); }
+    }
+    private void permHelp() {
+        String steps = (Build.VERSION.SDK_INT >= 33 ? "Android blocks SMS permission for apps installed from a browser until you unlock it:\n\n"
+            + "1. Tap Open app settings.\n2. Tap Permissions → SMS. If it says \"Restricted setting\", tap OK and go back.\n"
+            + "3. Tap ⋮ (top right) → Allow restricted settings, confirm with your PIN or fingerprint.\n"
+            + "4. Tap Permissions → SMS → Allow, Phone → Allow, Notifications → Allow.\n5. Come back to this app."
+            : "Tap Open app settings → Permissions → SMS → Allow, and Phone → Allow, then come back to this app.");
+        new AlertDialog.Builder(this).setTitle("Allow SMS and phone").setMessage(steps)
+            .setPositiveButton("Open app settings", (d, w) -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))))
+            .setNeutralButton("Ask again", (d, w) -> { GatewayService.prefs(this).edit().remove("permBlocked").apply(); askedAt = System.currentTimeMillis(); requestPermissions(PERMS, 1); })
+            .setNegativeButton("Later", null).show();
+    }
 
     // Register + first heartbeat right away, so the phone shows up in the admin bot for approval.
     private void announce() {
@@ -112,7 +136,7 @@ public class MainActivity extends Activity {
         PowerManager pm = getSystemService(PowerManager.class);
         int limit = GatewayService.smsLimit(this);
         boolean charging = getSystemService(android.os.BatteryManager.class).isCharging();
-        check(hasPerms(), "SMS and phone permissions", "Allow", v -> requestPermissions(PERMS, 1));
+        check(hasPerms(), "SMS and phone permissions", "Allow", v -> askPerms());
         check(pm.isIgnoringBatteryOptimizations(getPackageName()), "Battery: unrestricted", "Fix", v -> startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))));
         check(limit >= 1000, "Android SMS limit: " + limit + (limit >= 1000 ? "" : " — run once over USB:\nadb shell settings put global sms_outgoing_check_max_count 10000"), null, null);
         check(charging, "Plugged in", null, null);
@@ -157,7 +181,7 @@ public class MainActivity extends Activity {
     private void onToggle() {
         android.content.SharedPreferences p = GatewayService.prefs(this);
         if (p.getBoolean("enabled", false)) { p.edit().putBoolean("enabled", false).apply(); stopService(new Intent(this, GatewayService.class)); render(); return; }
-        if (!hasPerms()) { requestPermissions(PERMS, 1); toast("Allow the permissions first"); return; }
+        if (!hasPerms()) { toast("Allow the permissions first"); askPerms(); return; }
         p.edit().putBoolean("enabled", true).apply(); GatewayService.start(this); render();
     }
 
