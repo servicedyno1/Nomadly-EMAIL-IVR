@@ -1313,3 +1313,9 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Bot: My Plan / Billing shows "⬆️ Upgrade available: …" + "⬆️ Upgrade — <domain>" per upgradable plan (routes to the standard upgrade flow); plan view shows an upgrade hint and the button right under Renew. hostingUpgradeTargets() in _index.js; lang keys billingUpgradeBtn/billingUpgradeHint/planViewUpgradeHint/upgradeTarget* in en/fr/zh/hi/fa.
 - Web panel overview: "Upgrade" link on the Plan card + "Upgrade plan" quick action (deep link /start upgrade_<b64 domain>) for weekly and Premium monthly plans.
 - Test: js/tests/test_hosting_upgrade_access.js 10/0. Not deployed.
+
+## 2026-12-20 — Bird funds + USA wording; admin credits
+- Credits done on prod: CloudIVR web onarrival21@gmail.com +$100 (5000000000000002 → $110.06, adminAudit); Nomadly bot @onarrival1 (5590563715, the admin) +$10,000 → $10,040.85 (TXN-20261220-3R5AX).
+- Travel eSIM (cloudivr-web/travel-esim.js settle): Bird order awaiting_funds → one admin alert (amount + lapse time), order flagged delayed/lapseAt; TravelEsim.js shows "Taking longer than usual … refund if not completed by …". Test: tests/test_travel_esim_awaiting_funds.js 3/0.
+- USA eSIM bot home (esim-bot.homeText): while Spenza manual mode is on, "⚡ Instant delivery…" becomes "⏱ Delivered within 10 minutes…" (en/fr/hi/zh).
+- All pending code (gateway, admin menu, OpenAI alerts, hosting upgrade, these) is NOT deployed — needs Save to GitHub → main.

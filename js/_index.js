@@ -11569,7 +11569,7 @@ bot?.on('message', msg => {
       const price = p?.price || esimBot.PRICE
       const waiting = mine.some(l => l.status === 'awaiting_imei')
       const tx = esimBot.tx(lang)
-      return send(chatId, (waiting ? es.waitingNote + '\n\n' : '') + es.home(price, esimBot.includes(p, lang)), k.of([...(waiting ? [[es.sendImeiPaid]] : []), [es.buy(price)], ...(tOffer.available ? [[tx.buy(tOffer.price)]] : []), ...(mine.length ? [[es.mine]] : []), ...(tMine.length ? [[tx.mine]] : []), ['↩️ Back', '🏠 Main Menu']]))
+      return send(chatId, (waiting ? es.waitingNote + '\n\n' : '') + await esimBot.homeText(es, price, esimBot.includes(p, lang)), k.of([...(waiting ? [[es.sendImeiPaid]] : []), [es.buy(price)], ...(tOffer.available ? [[tx.buy(tOffer.price)]] : []), ...(mine.length ? [[es.mine]] : []), ...(tMine.length ? [[tx.mine]] : []), ['↩️ Back', '🏠 Main Menu']]))
     },
     // ━━━ USA Texting Number: list → one number's menu (send / recent / auto-renew) ━━━
     'esim-bot-tlist': async () => {

@@ -60,6 +60,13 @@ function createTravelEsim({ db, h, walletOps, notify, notifyAdmin = () => {}, lo
       notify?.push(d.chatId, `Your ${d.name} travel eSIM is ready. Open Travel eSIM to install it.`, null, { kind: 'billing' }).catch(() => {})
       return { ...d, ...set }
     }
+    // Bird holds the order until its wallet is topped up: tell the admin once, tell the customer it's just taking longer.
+    if (o.awaiting_funds && !d.fundsAlertAt) {
+      const f = o.funding || {}, lapse = f.lapses_at || f.expires_at || f.deadline || null, need = f.amount_due?.amount || f.required?.amount || o.price?.amount
+      const r = await col.updateOne({ _id: d._id, status: 'processing', fundsAlertAt: null }, { $set: { fundsAlertAt: new Date(), delayed: true, lapseAt: lapse ? new Date(lapse) : new Date(new Date(o.created_at || d.createdAt).getTime() + 86400000) } })
+      if (r.modifiedCount) notifyAdmin(`🚨 [TravelESIM] Bird eSIM wallet is short — order ${d._id} (${d.name}, customer paid $${d.price}) is waiting for funds${need ? `: Bird needs $${need}` : ''}. Top up the Bird wallet and it completes by itself.${lapse ? ` If not funded by ${new Date(lapse).toISOString().slice(0, 16).replace('T', ' ')} UTC, Bird cancels it and the customer is refunded automatically.` : ''}`)
+      return { ...d, delayed: true }
+    }
     if (o.status === 'failed') {
       const r = await col.updateOne({ _id: d._id, status: 'processing' }, { $set: { status: 'failed', failure: o.failure_reason || o.failure_code || 'failed' } })
       if (r.modifiedCount) {
