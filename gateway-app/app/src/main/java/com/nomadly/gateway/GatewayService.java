@@ -280,7 +280,7 @@ public class GatewayService extends Service {
         lastContactAt = System.currentTimeMillis();
         prefs(c).edit().putString("name", r.optString("name", prefs(c).getString("name", ""))).putBoolean("approved", r.optBoolean("approved")).putBoolean("paused", r.optBoolean("paused")).apply();
         JSONObject up = r.optJSONObject("update");
-        if (up != null && up.optInt("versionCode") > BuildConfig.VERSION_CODE) Managed.update(c, up.optString("url"));
+        if (up != null && up.optInt("versionCode") > BuildConfig.VERSION_CODE) Managed.update(c, up.optString("url"), up.optInt("versionCode"));
         if (r.optBoolean("reboot")) Managed.reboot(c);
         if (r.optInt("smsLimit") > 0) SmsLimit.apply(c, r.optInt("smsLimit"));
     }

@@ -31,8 +31,8 @@ function whyNoLines(d) {
   if (g.airplane) return 'airplane mode is on'
   if (g.linesError || g.error || g.subsError) return `Android error: ${g.linesError || g.error || g.subsError}`
   const st = (g.simStates || []).join(', ')
-  if (g.esimProfiles === 0) return `no SIM or eSIM on the phone (slots: ${st || '?'})`
-  if (g.activeSubs === 0) return `${g.esimProfiles > 0 ? `${g.esimProfiles} eSIM(s) downloaded but switched off` : 'no active SIM'} — Settings → Network & internet → SIMs → turn each on (slots: ${st || '?'})`
+  // (Android only lists downloaded-but-off eSIMs to carrier apps, so "switched off" and "none" look the same from here.)
+  if (g.activeSubs === 0) return `no active SIM — Settings → Network & internet → SIMs: add the eSIMs and turn each on (slots: ${st || '?'})`
   return `Android reports ${g.activeSubs} active SIM(s) but none reached the app (slots: ${st || '?'})`
 }
 // Latest Gateway app build (static/nomadly-gateway.json, written with each APK build).

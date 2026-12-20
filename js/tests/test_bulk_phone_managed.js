@@ -36,7 +36,7 @@ const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     await hb({ versionCode: app.versionCode, smsLimit: 10000, limitControl: true })
     await admin('/bulkphones'); ok('status: unlocked phone → set from bot', /Android limit 10000 \(set from bot\)/.test(out[out.length - 1]))
     await hb({ versionCode: app.versionCode, lines: [], diag: { permSms: true, permPhone: true, modems: 2, simStates: ['absent', 'absent'], activeSubs: 0, esimProfiles: 2, airplane: false, junk: 'x'.repeat(999) } })
-    await admin('/bulkphones'); ok('no lines → plain reason from the phone (eSIMs switched off)', /no SIM lines — 2 eSIM\(s\) downloaded but switched off/.test(out.pop()))
+    await admin('/bulkphones'); { const o = out.pop(); ok('no lines → plain reason from the phone (no active SIM)', /no SIM lines — no active SIM — Settings → Network &amp; internet → SIMs/.test(o), o.slice(-200)) }
     const dg = (await db.collection('bsGwDevices').findOne({ _id: r.deviceId })).diag
     ok('diag stored without unknown fields', dg.esimProfiles === 2 && !('junk' in dg))
     await hb({ versionCode: app.versionCode, lines: [], diag: { permPhone: false } }); await admin('/bulkphones'); ok('no lines + phone permission off → says so', /Phone permission is off/.test(out.pop()))
