@@ -16,7 +16,7 @@ const DEFAULTS = {
   platformPerMin: 30, rateMargin: 2, esimPerMin: 10, sendLanes: 6, platformDailyLimit: 40000, slotUtilization: 0.8,
   minVolume: 500, validatedMinVolume: 100, maxVolume: 20000, pricePlain: 0.10, priceLink: 0.10, freeBookings: false, freeVolume: 500, holdMinutes: 15, testSends: 0, scheduleDiscountPct: 10, scheduleMinHours: 24, replyFee: 20, testsPerDay: 4, testsPerWeek: 10, freeTestsPerDay: 0, numberCheck: true, lookupCost: 0.0025, lookupDays: 30,
   minEsims: 2, monitorEsims: 0, testerEsims: 1, testerRenumberDaily: true, maxEsims: 0, autoProvision: true, manualApproval: false, provisionThreshold: 0.8, provisionBudget: 0,
-  minCredit: 0, healthEveryMin: 10, testEveryHours: 6, sessionHours: 48, emergencyStop: false,
+  minCredit: 0, healthEveryMin: 10, testEveryHours: 6, checkDigestHours: 24, sessionHours: 48, emergencyStop: false,
   perOrderSims: false, textsPerSim: 500, simOverflowPct: 20, restDays: 2, reuseResting: false, reuseMinPlanDays: 3, reuseMaxFailPct: 30, reuseMaxStopPct: 3, emailRefundHours: 24, sharedPerMin: 25, allocAheadHours: 6, allocMaxFails: 3,
   esimDailyLimit: 400, warmupDays: 0, warmupStart: 50, leadDays: 1, reserveBooking: false, demandDays: 14, providerSmsCost: 0.01, creditWarnDays: 3, renewalWindowDays: 30, autoReplace: true, reorderProviderFails: false, maxReplacesPerDay: 3, cancelDeadAfterDays: 3, checkEveryTexts: 50, warmStaleMin: 60, warmLeadMin: 15, apiFailsToReplace: 3, planHoldHours: 48, orderRebuyMax: 2, platformPerMinAuto: true,
   phoneDailyLimit: 500, phonePerMin: 6, // phone gateway (/bulkphones on): texts per phone line per day, per line per minute
@@ -752,15 +752,14 @@ async function preUse(e, c) {
   }
   return r
 }
-// Active line: re-checked every testEveryHours if it sent anything since the last pass; at once when failures spike (3+ in an hour).
+// Active line: re-checked every testEveryHours whether it sent anything or not (so an idle/dead SIM is caught before it is
+// ever picked), and at once when failures spike (3+ in an hour) or after checkEveryTexts texts since its last pass.
 async function dueCheck(e, c) {
-  // Monitor and tester prove themselves every testEveryHours, traffic or not; service lines when they carried traffic, and any
-  // line after checkEveryTexts texts since its last pass.
   const since = (e.stats?.submitted || 0) - (e.checkedSubmitted || 0), sentSince = AUX.includes(e.role) || since > 0, stale = Date.now() - new Date(e.lastCheckOkAt || 0).getTime() > c.testEveryHours * HOUR
   if (since >= c.checkEveryTexts) return startCheck(e, 'volume')
   const spike = await C('bsMessages').countDocuments({ esimId: e._id, status: 'failed', submittedAt: { $gt: new Date(Date.now() - HOUR) } }, { limit: 3 }) >= 3
   if (spike && Date.now() - new Date(e.lastCheckOkAt || 0).getTime() > 30 * MIN) return startCheck(e, 'spike')
-  if (stale && sentSince) return startCheck(e, 'periodic')
+  if (stale) return startCheck(e, sentSince ? 'periodic' : 'idle') // idle lines are proven too, so no dead SIM waits unchecked
 }
 // Canary: while sending, every line texts the monitor after each checkEveryTexts texts → a silently filtered line is caught in ~15 min.
 async function volumeChecks(c) {
@@ -817,6 +816,36 @@ async function checkTimeouts(c) {
     await setEsim(mon._id, 'suspended', { health: 'technically_failed', note: 'monitor not receiving' }); await autoReplace({ ...mon, status: 'suspended' }, 'monitor not receiving checks', c)
   }
 }
+
+// Periodic proof-of-life digest for the admin: every checkDigestHours, one message listing each line's role, number, health
+// and how many delivery checks (before/during/idle/periodic) passed vs missed since the last digest — so the admin sees the
+// routine passes, not only the failures. Failures still alert immediately as they happen.
+const ago = (d) => { if (!d) return 'never'; const m = Math.round((Date.now() - new Date(d).getTime()) / 60000); return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago` }
+async function checkDigest(c) {
+  const everyMs = Math.max(1, c.checkDigestHours || 24) * HOUR
+  const prev = (await C('bsConfig').findOne({ _id: 'checkDigest' }))?.at
+  if (prev && Date.now() - new Date(prev).getTime() < everyMs) return
+  const since = prev ? new Date(prev) : new Date(Date.now() - everyMs)
+  const lines = await C('bsEsims').find({ ...routeQ(c), status: { $in: [...USABLE, 'testing', 'suspended'] }, iccid: { $ne: null }, replacedBy: null }).toArray()
+  await C('bsConfig').updateOne({ _id: 'checkDigest' }, { $set: { at: new Date() } }, { upsert: true })
+  if (!lines.length) return
+  const rolePrio = { tester: 0, monitor: 1, service: 2 }
+  lines.sort((a, b) => (rolePrio[a.role] ?? 2) - (rolePrio[b.role] ?? 2))
+  const rows = [], PASS = 'passed', MISS = ['no_delivery', 'no_return', 'monitor_fault']
+  let totPass = 0, totMiss = 0
+  for (const e of lines) {
+    const tests = await C('bsTests').find({ esimId: e._id, type: 'check', at: { $gt: since }, voided: { $ne: true } }).project({ result: 1 }).toArray()
+    const pass = tests.filter(t => t.result === PASS).length, miss = tests.filter(t => MISS.includes(t.result)).length
+    totPass += pass; totMiss += miss
+    const lastPass = await C('bsTests').findOne({ esimId: e._id, type: 'check', result: PASS }, { sort: { at: -1 }, projection: { at: 1 } })
+    const ok = [...USABLE].includes(e.status) && e.health === 'healthy'
+    rows.push(`${miss ? '⚠️' : ok ? '✅' : '🟠'} ${e._id} ${e.msisdn || ''} (${e.role || 'service'}) · ${String(e.health || 'unknown').replace(/_/g, ' ')} · ${pass}/${pass + miss} delivery checks passed · last pass ${ago(lastPass?.at)}`)
+  }
+  const head = `🩺 Line check digest · last ${c.checkDigestHours || 24}h · ${P.route() === 'phones' ? 'phone gateway' : 'eSIM'} · ${lines.length} line${lines.length > 1 ? 's' : ''}`
+  const foot = totMiss ? `\n\n⚠️ ${totMiss} missed check${totMiss > 1 ? 's' : ''} in the window — see the alerts above. ${totPass} passed.` : `\n\n✅ All ${totPass} delivery check${totPass === 1 ? '' : 's'} passed. Lines are proven before use, during sending and while idle.`
+  alert(`${head}\n\n${rows.join('\n')}${foot}`)
+}
+
 
 // ---------- capacity + bookings ----------
 // Lines that can carry `date` with each one's cap that day: usable healthy lines, plus (from tomorrow) lines already bought/testing.
@@ -2354,7 +2383,7 @@ function init({ db, log = console.log, notifyAdmin }) {
     ensureStatusWebhook().catch(e => log(`[BulkESIM] status webhook: ${e.message}`))
     setInterval(tick, 2000)
     every(2 * MIN, creditWatch, 'credit'); every(5 * MIN, syncInventory, 'sync'); every(MIN, async () => { await finishCampaigns(); await expireHolds(); const c = await cfg(); await checkTimeouts(c); await dlrWatch(); await volumeChecks(c); await warmBookings(c); if (c.route === 'phones') await GW.watch(alert, once) }, 'campaigns')
-    every(10 * MIN, healthCheck, 'health'); every(MIN, async () => recheckPaused(await cfg()), 'recheckPaused'); every(2 * MIN, provisionCheck, 'provisionCheck'); every(5 * MIN, dailyTesterRenumber, 'testerRenumber'); every(2 * MIN, processLineQueue, 'lineQueue'); every(30 * MIN, autoscale, 'autoscale'); every(HOUR, async () => cancelDead(await cfg()), 'cancelDead'); every(10 * MIN, async () => { const c = await cfg(); if (c.perOrderSims) await ensureRoles(c, { monitor: false }); await orders.sweep(c) }, 'orders'); every(10 * MIN, linkSweep, 'linkSweep')
+    every(10 * MIN, healthCheck, 'health'); every(30 * MIN, async () => checkDigest(await cfg()), 'checkDigest'); every(MIN, async () => recheckPaused(await cfg()), 'recheckPaused'); every(2 * MIN, provisionCheck, 'provisionCheck'); every(5 * MIN, dailyTesterRenumber, 'testerRenumber'); every(2 * MIN, processLineQueue, 'lineQueue'); every(30 * MIN, autoscale, 'autoscale'); every(HOUR, async () => cancelDead(await cfg()), 'cancelDead'); every(10 * MIN, async () => { const c = await cfg(); if (c.perOrderSims) await ensureRoles(c, { monitor: false }); await orders.sweep(c) }, 'orders'); every(10 * MIN, linkSweep, 'linkSweep')
     log(`[BulkESIM] engine ready (${P.dry() ? 'simulated provider' : 'live Spenza'}${url ? ', shared DB' : ''})`)
   })
 }
@@ -2363,4 +2392,4 @@ const db = () => S.db
 // Live (non-simulated) use needs the shared database so all bots use one pool and one Spenza rate limit.
 const configured = () => P.configured() && (P.dry() || !!process.env.BULK_ESIM_MONGO_URL)
 orders = require('./orders').createOrders({ C, P, DAY, HOUR, GONE, USABLE, lock, unlock, setEsim, setBooking, provisionOne, cancelBooking, notify, alert, audit, esc, userTag, planCost: () => planCost(), log: (m) => (S?.log || console.log)(m) })
-module.exports = { checkNewLines, reconcilePhoneTester, segs, lineFailed, recheckPaused, campaignsClosed, setCampaignsClosed, joinWaitlist, onWaitlist, waitlistCount, notifyWaitlist, phoneToday, recordStatus, setRoute, gateway: GW, REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
+module.exports = { checkNewLines, reconcilePhoneTester, segs, lineFailed, recheckPaused, campaignsClosed, setCampaignsClosed, joinWaitlist, onWaitlist, waitlistCount, notifyWaitlist, phoneToday, recordStatus, setRoute, gateway: GW, REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, checkDigest, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
