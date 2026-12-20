@@ -149,3 +149,8 @@ Preview DB note: 1975 stale queued preview messages (Nomadly:990000112) were exp
 - Per-phone daily cap: phoneDeviceDailyLimit (default 1000), /bulkset phoneDeviceDailyLimit N; /bulkphones shows "today N/limit" per phone.
 - Tests: test_bulk_phone_spread.js 7/0 (2 phones × 2 lines, balanced, ≤1 in flight per phone, cap 3 respected); gateway 34/0.
 - Still open (user asked earlier, not yet approved to build): "single texts only" mode (campaigns closed, single $1 texts + tests open).
+
+## 2026-12-20 — Single texts only mode
+- `/bulkon singles` → BulkSMS open, bsConfig.state.campaignsClosed=true. `/bulkon` → everything on. `/bulkoff` → everything off.
+- Refused while on: core createCampaign/createBooking/confirmBooking ('campaigns_closed'), web campaign routes (noCamp middleware: contacts, content, campaigns, test, book, pay), CRM API campaigns, legacy Android app (maintenance). Bot: New campaign → notice, home shows notice. Web page: notice, hides New campaign tab, opens on Single text.
+- Single texts, replies, admin/test-line sends keep working. Test: tests/test_bulksms_singles_only.js 16/0.

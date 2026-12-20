@@ -7,11 +7,11 @@ import { Empty } from '../../ui';
 const TONE = { done: 'civr-pill-ok', completed: 'civr-pill-ok', running: 'civr-pill-on', sending: 'civr-pill-on', cancelled: 'civr-pill-bad', blocked: 'civr-pill-bad', failed: 'civr-pill-bad' };
 
 // Campaigns with live progress (sent / failed / waiting / replies) and cancel before they start.
-export function CampaignList({ campaigns, onNew, onChange }) {
+export function CampaignList({ campaigns, onNew, onChange, newLabel }) {
   const [busy, setBusy] = useState(null);
   if (!campaigns?.length) return (
     <Empty icon={Megaphone} title="No campaigns yet" sub="Paste your numbers, write one text, and we send it from real mobile numbers." testid="bulksms-campaigns-empty">
-      <button type="button" className="civr-btn civr-btn-primary" onClick={onNew} data-testid="bulksms-campaigns-new">Create your first campaign</button>
+      <button type="button" className="civr-btn civr-btn-primary" onClick={onNew} data-testid="bulksms-campaigns-new">{newLabel || 'Create your first campaign'}</button>
     </Empty>
   );
   const cancel = async (b) => { if (!window.confirm('Cancel this campaign? Unsent texts are refunded to your wallet.')) return; setBusy(b.id); try { await api(`/bulksms/bookings/${b.id}/cancel`, { method: 'POST' }); toast.success('Cancelled — refund on its way to your wallet'); onChange(); } catch (e) { toast.error(e.message); } finally { setBusy(null); } };

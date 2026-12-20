@@ -31,6 +31,7 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
   const fail = (res, r, code = 400) => res.status(code).json({ error: r.error, message: msgOf(r) })
   const bad = (res, error, message, code = 400) => res.status(code).json({ error, message })
   const on = async (req, res, next) => { if (!(B.configured() && B.db())) return bad(res, 'off', 'Bulk SMS is not available right now.', 503); if (await B.closed().catch(() => false)) return bad(res, 'closed', plain(t('en', 'closed')), 503); next() }
+  const noCamp = async (req, res, next) => (await B.campaignsClosed().catch(() => false)) ? bad(res, 'campaigns_closed', msgOf({ error: 'campaigns_closed' }).replace(/ — tap .*$/, ' — use Single text.'), 503) : next()
   const unit = (c, links) => (links ? c.priceLink : c.pricePlain)
   const campaignOf = (cid, id) => B.db().collection('bsCampaigns').findOne({ _id: id, cid })
   const price = async (cp) => { const c = await B.cfg(); return r2(cp.parts * unit(c, cp.withLinks) + (cp.replies ? c.replyFee : 0)) }
@@ -72,7 +73,7 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
       const campaigns = []
       for (const cp of cps) { const b = bookings.find(x => x.campaignId === cp._id); campaigns.push({ ...pub(cp), report: await B.report(cp._id).catch(() => null), booking: b ? { id: b._id, code: b._id.slice(-6), status: b.status, date: B.etParts(b.startAt).date, hour: B.etParts(b.startAt).hour, startsAt: b.startAt, mode: b.mode, price: b.price, end: b.estimatedCompletion } : null }) }
       const bill = await B.singleTextMode(cid).catch(() => ({ paid: false }))
-      res.json({ ready: await B.ready(), window: await B.sendWindow(), usage: await B.usage(cid), balance: r2(await w.balance(req.webChatId).catch(() => 0)),
+      res.json({ campaignsClosed: await B.campaignsClosed().catch(() => false), ready: await B.ready(), window: await B.sendWindow(), usage: await B.usage(cid), balance: r2(await w.balance(req.webChatId).catch(() => 0)),
         prices: { plain: c.pricePlain, link: c.priceLink, minVolume: c.minVolume, maxVolume: c.maxVolume, replyFee: c.replyFee, discountPct: c.scheduleDiscountPct, discountHours: c.scheduleMinHours, quietStart: c.quietStart, quietEnd: c.quietEnd, sessionHours: c.sessionHours },
         single: { paid: !!bill.paid, price: bill.price || null, minBalance: bill.minBalance || null, freeLeft: bill.paid ? null : await B.oneLeft(cid).catch(() => null) },
         lists: (await B.savedLists(cid)).map(l => ({ id: l._id, name: l.name, n: l.n, at: l.at })), campaigns,
@@ -80,7 +81,7 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
     }))
 
     // Step 1 — numbers (paste / CSV text or a saved list): parsed, free line-type check, kept as this account's draft.
-    r.post('/bulksms/contacts', h(async (req, res) => {
+    r.post('/bulksms/contacts', noCamp, h(async (req, res) => {
       const cid = cidOf(req), c = await B.cfg(), b = req.body || {}
       let raw = String(b.raw || '')
       if (b.listId) { const l = (await B.savedLists(cid)).find(x => x._id === b.listId); if (!l) return bad(res, 'not_found', 'That list has expired.'); raw = l.numbers.join('\n') }
@@ -97,7 +98,7 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
     r.post('/bulksms/lists/:id/rename', h(async (req, res) => { await B.renameList(cidOf(req), req.params.id, req.body?.name || ''); res.json({ ok: true }) }))
 
     // Step 2 — message check (opt-out line, links → link price, scam / link screening); then the campaign is made from the draft.
-    r.post('/bulksms/content', h(async (req, res) => {
+    r.post('/bulksms/content', noCamp, h(async (req, res) => {
       const cid = cidOf(req), optOut = req.body?.optOut !== false, k = B.checkContent(String(req.body?.text || ''), undefined, optOut)
       if (k.error) return fail(res, k)
       const scam = scamOf(k.parts); if (scam) return res.status(400).json(scam)
@@ -105,7 +106,7 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
       const c = await B.cfg(), d = await drafts().findOne({ _id: cid }) || {}, links = k.parts.some(B.hasLinkOrPhone), n = (d.contacts || []).length
       res.json({ ok: true, parts: k.parts, links, found: [...new Set(k.parts.flatMap(B.linksIn))], unchecked: !!sc.unchecked, n, unit: unit(c, links), price: r2(n * unit(c, links)) })
     }))
-    r.post('/bulksms/campaigns', h(async (req, res) => {
+    r.post('/bulksms/campaigns', noCamp, h(async (req, res) => {
       const cid = cidOf(req), b = req.body || {}, d = await drafts().findOne({ _id: cid })
       if (!d?.contacts?.length) return bad(res, 'no_numbers', 'Add your numbers first.')
       if (b.consent !== true) return bad(res, 'consent', 'Confirm every number agreed to get your texts.', 428)
@@ -125,7 +126,7 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
     }))
 
     // Step 3 — optional test to the customer's own phone (first one free; later ones charged, credited back when the campaign is paid).
-    r.post('/bulksms/campaigns/:id/test', h(async (req, res) => {
+    r.post('/bulksms/campaigns/:id/test', noCamp, h(async (req, res) => {
       const cid = cidOf(req), chatId = req.webChatId, cp = await campaignOf(cid, req.params.id); if (!cp) return bad(res, 'not_found', 'Campaign not found.', 404)
       const o = await B.testOffer(cid); if (o.barred) return fail(res, { error: 'err_test_guard' })
       if (!o.free) { const need = await price(cp), bal = await w.balance(chatId).catch(() => 0); if (bal < need) return bad(res, 'test_locked', `Tests after your first free one need the campaign price ($${need}) in your wallet — you have $${r2(bal)}.`, 402) }
@@ -152,13 +153,13 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
       const next = cp && (!a.capacity || a.dayFree < cp.parts) ? await B.nextFreeDay(cp.parts, date) : null
       res.json({ date, capacity: a.capacity, dayFree: a.dayFree, slots: a.slots.filter(s => s.free > 0).map(s => ({ hour: s.hour, free: s.free })), next: next?.date || null })
     }))
-    r.post('/bulksms/campaigns/:id/book', h(async (req, res) => {
+    r.post('/bulksms/campaigns/:id/book', noCamp, h(async (req, res) => {
       const b = req.body || {}, opts = b.now ? { now: true } : { date: String(b.date || B.etToday()), hour: Number(b.hour), et: true }
       const x = await B.createBooking(cidOf(req), { campaignId: req.params.id, ...opts }); if (x.error) return fail(res, x)
       const k = x.booking
       res.json({ booking: { id: k._id, code: k._id.slice(-6), date: B.etParts(k.startAt).date, hour: B.etParts(k.startAt).hour, end: k.estimatedCompletion, price: k.price, unit: k.unitPrice, volume: k.volume, replyFee: k.replyFee || 0, discountPct: k.discountPct || 0, listPrice: k.listPrice, mode: k.mode, holdMinutes: (await B.cfg()).holdMinutes } })
     }))
-    r.post('/bulksms/bookings/:id/pay', h(async (req, res) => {
+    r.post('/bulksms/bookings/:id/pay', noCamp, h(async (req, res) => {
       const cid = cidOf(req), chatId = req.webChatId, k = await B.db().collection('bsBookings').findOne({ _id: req.params.id, cid }); if (!k) return bad(res, 'not_found', 'Booking not found.', 404)
       if (!(await ensureEmail(chatId, cid))) return bad(res, 'email_required', NO_EMAIL, 400)
       if (!(await debit(chatId, k.price))) return bad(res, 'low_balance', `This campaign costs $${k.price}. Top up your wallet and pay again (the slot is held ${(await B.cfg()).holdMinutes} minutes).`, 402)
@@ -230,6 +231,7 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
   // CRM API: one call = numbers + text → campaign booked (now or a chosen UTC day/hour) and paid from the wallet.
   async function apiCampaign(chatId, b) {
     const req = { webChatId: chatId }, cid = cidOf(req), c = await B.cfg()
+    if (await B.campaignsClosed().catch(() => false)) return { status: 503, body: { error: 'campaigns_closed', message: 'Bulk campaigns are coming back soon. Single texts are open now (POST /v1/sms).' } }
     if (b.consent !== true) return { status: 428, body: { error: 'consent_required', message: 'Send "consent": true to confirm every number agreed to get your texts.' } }
     const raw = Array.isArray(b.numbers) ? b.numbers.join('\n') : String(b.numbers || '')
     const p = await B.parseContacts(cid, raw, { plusOne: true })
