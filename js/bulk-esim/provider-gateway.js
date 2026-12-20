@@ -132,8 +132,11 @@ const http = {
     const id = deviceIdOf(hwId, model), token = crypto.randomBytes(24).toString('hex'), old = await C('bsGwDevices').findOne({ _id: id })
     if (old?.hwHash && old.hwHash !== hash(hwId)) return { status: 409, body: { error: 'Device ID clash — contact support' } }
     if (!old && await C('bsGwDevices').countDocuments({ approved: { $ne: true }, removed: { $ne: true } }) >= 20) return { status: 429, body: { error: 'Too many phones waiting for approval' } }
-    // A new install (or a removed phone coming back) must be approved again — its old token stops working.
-    await C('bsGwDevices').updateOne({ _id: id }, { $set: { tokenHash: hash(token), hwHash: hash(hwId), model, approved: false, removed: false, registeredAt: new Date() }, $setOnInsert: { name: id, lines: [], createdAt: new Date() } }, { upsert: true })
+    // Re-install / update on an approved phone (same hardware ID, which only our signed app can read) keeps its approval;
+    // a new phone, or a removed one coming back, must be approved again. The old token stops working either way.
+    const keep = !!(old?.approved && !old.removed && old.hwHash === hash(hwId))
+    await C('bsGwDevices').updateOne({ _id: id }, { $set: { tokenHash: hash(token), hwHash: hash(hwId), model, approved: keep, removed: false, registeredAt: new Date() }, $setOnInsert: { name: id, lines: [], createdAt: new Date() } }, { upsert: true })
+    if (keep) { require('./core').adminAlert(`📱 Phone ${tag(old)} re-installed the gateway app — same phone, still approved.`); return { status: 200, body: { deviceId: id, token, name: old.name || id, approved: true } } }
     require('./core').adminAlert(`📱 Phone <b>${old?.name && old.name !== id ? old.name + ' — ' : ''}${id}</b> (${model || 'Android'}) ${old ? 're-installed the gateway app' : 'wants to join as a BulkSMS gateway'}${nums(old).length ? ` · 📞 was ${nums(old).join(', ')}` : ''}.\nTap Approve to let it send, or Remove if you don't know this phone. Name it later: /bulkphones name ${id} Pixel-1`, approveKb([id]))
     return { status: 200, body: { deviceId: id, token, name: old?.name || id, approved: false } }
   },

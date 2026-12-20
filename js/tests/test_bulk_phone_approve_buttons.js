@@ -14,7 +14,7 @@ const reg = async (hwId) => (await B.gateway.http.register({ body: { hwId, model
   const edits = [], answers = [], fake = { editMessageText: async (t, o) => edits.push({ t, o }), answerCallbackQuery: async (_id, o) => answers.push(o?.text) }
   const tap = (data, chat = ADMIN) => BOT.onPhoneAction({ id: 'q', data, message: { chat: { id: chat }, message_id: 1 } }, fake)
   try {
-    const t0 = new Date(), r = await reg(`btn${Date.now()}`); ids.push(r.deviceId); await sleep(300)
+    const t0 = new Date(), HW = `btn${Date.now()}`, r = await reg(HW); ids.push(r.deviceId); await sleep(300)
     const n = await db.collection('bsNotify').findOne({ type: 'admin', at: { $gte: t0 }, text: new RegExp(r.deviceId) })
     if (n) await db.collection('bsNotify').updateOne({ _id: n._id }, { $set: { sent: true, note: 'test' } })
     const row = n?.reply_markup?.inline_keyboard?.[0] || []
@@ -34,9 +34,15 @@ const reg = async (hwId) => (await B.gateway.http.register({ body: { hwId, model
     const dn = await db.collection('bsGwDevices').findOne({ _id: r.deviceId }), en = edits.pop()
     ok('tapping a name renames the phone, Remove left', dn.name === names[0] && new RegExp(names[0]).test(en.t) && en.o.reply_markup.inline_keyboard[0][0].callback_data === `gwd:r:${r.deviceId}`, dn.name)
     await tap(`gwd:a:${r.deviceId}`); ok('second Approve tap → already approved', /already approved/.test(edits.pop().t))
+    const hw = (await db.collection('bsGwDevices').findOne({ _id: r.deviceId })).hwHash
+    const again = (await B.gateway.http.register({ body: { hwId: HW, model: 'Pixel 7' } })).body
+    ok('re-install on the approved phone keeps approval (no Approve tap)', again.deviceId === r.deviceId && again.approved === true && (await db.collection('bsGwDevices').findOne({ _id: r.deviceId })).approved === true && !!hw)
     await tap(`gwd:r:${r.deviceId}`)
     const d2 = await db.collection('bsGwDevices').findOne({ _id: r.deviceId }), e2 = edits.pop()
     ok('Remove tap removes it, no buttons left', d2.removed === true && d2.approved === false && /removed/.test(e2.t) && !e2.o.reply_markup)
+    const back = (await B.gateway.http.register({ body: { hwId: HW, model: 'Pixel 7' } })).body
+    ok('removed phone re-installing must be approved again', back.approved === false)
+    await db.collection('bsGwDevices').updateOne({ _id: r.deviceId }, { $set: { removed: true, approved: false } })
     await tap(`gwd:a:${r.deviceId}`); ok('Approve on a removed phone does not bring it back', /was removed/.test(edits.pop().t) && !(await db.collection('bsGwDevices').findOne({ _id: r.deviceId })).approved)
     await tap('gwd:a:GW-NOPE-000000'); ok('unknown phone → not found', /not found/.test(edits.pop().t))
   } catch (e) { fail++; console.log('❌ crashed', e.stack) } finally {
