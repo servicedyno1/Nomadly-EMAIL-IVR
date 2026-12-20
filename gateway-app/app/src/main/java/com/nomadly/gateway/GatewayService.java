@@ -150,15 +150,31 @@ public class GatewayService extends Service {
         String id = job.getString("id");
         JSONObject res = new JSONObject().put("id", id);
         try {
-            int code = sendOn(job.getInt("subId"), id, job.getString("to"), job.getString("text"));
+            int code = simMatches(job.getInt("subId"), job.optString("from", "")) ? sendOn(job.getInt("subId"), id, job.getString("to"), job.getString("text")) : WRONG_SIM;
             if (code == -1 || code == Activity.RESULT_OK) { res.put("status", "sent"); if (code == -1) res.put("unconfirmed", true); sentCount.incrementAndGet(); }
-            else { res.put("status", "failed").put("code", code).put("error", "Android send error " + code); failedCount.incrementAndGet(); }
+            else { res.put("status", "failed").put("code", code).put("error", code == WRONG_SIM ? "SIM not active or its number changed — not sent (never falls back to another SIM)" : "Android send error " + code); failedCount.incrementAndGet(); if (code == WRONG_SIM) new Thread(() -> { try { heartbeat(this); } catch (Exception ignore) { } }).start(); }
         } catch (Exception e) {
             res.put("status", "failed").put("code", 0).put("error", String.valueOf(e.getMessage())); failedCount.incrementAndGet();
         }
         postWithRetry("/api/bulk-gateway/result", res);
         notifyText("Sending — sent " + sentCount.get() + ", failed " + failedCount.get());
     }
+
+    static final int WRONG_SIM = 100;
+    /** The job's SIM must still be active and carry the job's number: otherwise Android could silently use the default SIM. */
+    private boolean simMatches(int subId, String from) {
+        try {
+            SubscriptionManager sm = getSystemService(SubscriptionManager.class);
+            SubscriptionInfo si = sm.getActiveSubscriptionInfo(subId);
+            if (si == null) return false;
+            if (from.isEmpty()) return true;
+            String num = new JSONObject(prefs(this).getString("numbers", "{}")).optString(String.valueOf(subId), "");
+            if (num.isEmpty()) { try { num = Build.VERSION.SDK_INT >= 33 ? sm.getPhoneNumber(subId) : si.getNumber(); } catch (Exception ignore) { } }
+            String a = digits(num), b = digits(from);
+            return a.isEmpty() || a.endsWith(b.length() > 10 ? b.substring(b.length() - 10) : b) || b.endsWith(a.length() > 10 ? a.substring(a.length() - 10) : a);
+        } catch (Exception e) { return false; }
+    }
+    private static String digits(String x) { return x == null ? "" : x.replaceAll("\\D", ""); }
 
     private SmsManager managerFor(int subId) {
         if (Build.VERSION.SDK_INT >= 31) return getSystemService(SmsManager.class).createForSubscriptionId(subId);
@@ -178,8 +194,10 @@ public class GatewayService extends Service {
         };
         BroadcastReceiver dlrRx = new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) {
+                // GSM TP-Status: 0x00–0x1F delivered, 0x20–0x3F still trying (another report follows), 0x40+ failed.
                 String status = "delivered";
-                try { byte[] pdu = i.getByteArrayExtra("pdu"); if (pdu != null) { SmsMessage m = SmsMessage.createFromPdu(pdu, i.getStringExtra("format")); if (m != null && m.getStatus() >= 0x40) status = "failed"; } } catch (Exception ignore) {}
+                try { byte[] pdu = i.getByteArrayExtra("pdu"); if (pdu != null) { SmsMessage m = SmsMessage.createFromPdu(pdu, i.getStringExtra("format")); int st = m == null ? 0 : m.getStatus();
+                    if ("3gpp".equals(i.getStringExtra("format")) || i.getStringExtra("format") == null) { if (st >= 0x40) status = "failed"; else if (st >= 0x20) return; } } } catch (Exception ignore) {}
                 if (dlrLeft.decrementAndGet() <= 0 || "failed".equals(status)) {
                     try { c.unregisterReceiver(this); } catch (Exception ignore) {}
                     final String st = status;
@@ -192,7 +210,7 @@ public class GatewayService extends Service {
         ArrayList<PendingIntent> sentPIs = new ArrayList<>(), dlrPIs = new ArrayList<>();
         for (int p = 0; p < n; p++) {
             sentPIs.add(PendingIntent.getBroadcast(this, (id + "s" + p).hashCode(), new Intent(sentAction).setPackage(getPackageName()), flags));
-            dlrPIs.add(PendingIntent.getBroadcast(this, (id + "d" + p).hashCode(), new Intent(dlrAction).setPackage(getPackageName()), flags));
+            dlrPIs.add(PendingIntent.getBroadcast(this, (id + "d" + p).hashCode(), new Intent(dlrAction).setPackage(getPackageName()), PendingIntent.FLAG_ONE_SHOT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0))); // mutable: Android attaches the delivery-report PDU
         }
         if (n > 1) sm.sendMultipartTextMessage(to, null, parts, sentPIs, dlrPIs);
         else sm.sendTextMessage(to, null, text, sentPIs.get(0), dlrPIs.get(0));

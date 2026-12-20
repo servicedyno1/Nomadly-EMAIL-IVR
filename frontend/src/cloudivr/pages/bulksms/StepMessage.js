@@ -3,8 +3,9 @@ import { ArrowLeft, ArrowRight, Link2, Loader2, ShieldCheck } from 'lucide-react
 import { api, money } from '../../api';
 
 const OPT = ' Reply STOP to opt out';
-// Same split as phones: plain text 160 / 153 per part, accents or emoji 70 / 67.
-const segments = (s) => { const uni = /[^\x00-\x7F£¥èéùìòÇØøÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ¡ÄÖÑÜ§¿äöñüà€]/.test(s), one = uni ? 70 : 160, many = uni ? 67 : 153; return s.length <= one ? 1 : Math.ceil(s.length / many); };
+// Same split as phones: plain text 160 / 153 septets per part (^{}[]~\|€ count 2), anything else 70 / 67 (emoji 2).
+const GSM = /[\x20-\x5F\x61-\x7E\n\r£¥èéùìòÇØøÅåΔΦΓΛΩΠΨΣΘΞÆæßÉ¡ÄÖÑÜ§¿äöñüà€]/, EXT = /[\^{}\\[~\]|€]/;
+const segments = (s) => { const ch = [...s], gsm = ch.every((c) => GSM.test(c)), cost = (c) => (gsm ? (EXT.test(c) ? 2 : 1) : c.length), total = ch.reduce((n, c) => n + cost(c), 0); if (total <= (gsm ? 160 : 70)) return 1; let parts = 1, used = 0; for (const c of ch) { const k = cost(c); if (used + k > (gsm ? 153 : 67)) { parts++; used = 0; } used += k; } return parts; };
 const hasLink = (s) => /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|io|co|us|ca|info|biz|link|ly|me|app|site|online|shop)\b|\+?\d[\d\s().-]{8,}\d)/i.test(s);
 
 // Step 2 — the text: live parts + price, opt-out line, consent; checked by the same scam / link screen as the bot.

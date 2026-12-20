@@ -40,6 +40,9 @@ const APP_JSON = require('path').join(__dirname, '..', '..', 'static', 'nomadly-
 let appCache = { at: 0, v: null }
 const appInfo = () => { if (Date.now() - appCache.at > 60000) { try { appCache = { at: Date.now(), v: JSON.parse(require('fs').readFileSync(APP_JSON, 'utf8')) } } catch (_) { appCache = { at: Date.now(), v: null } } } return appCache.v }
 const apkUrl = () => `${String(process.env.SELF_URL || '').replace(/\/+$/, '')}/sms-app/gateway.apk`
+// "Pixel-1 (GW-…) · 📞 +1901…, +1615…" — every phone alert names the phone, its ID and its line numbers.
+const nums = (d) => (d?.lines || []).map(l => l.number).filter(Boolean)
+const tag = (d) => `<b>${d.name || d._id}</b>${d.name && d.name !== d._id ? ` (${d._id})` : ''}${nums(d).length ? ` · 📞 ${nums(d).join(', ')}` : ''}`
 // One-tap [Approve] / [Remove] buttons under a new-phone alert (handled in bot.js onPhoneAction).
 const approveKb = (ids) => ({ inline_keyboard: ids.map(id => [{ text: `✅ Approve ${id}`, callback_data: `gwd:a:${id}` }, { text: '🗑 Remove', callback_data: `gwd:r:${id}` }]) })
 const online = (d) => !!d && !!d.approved && !d.paused && !d.removed && !!d.lastSeen && Date.now() - new Date(d.lastSeen).getTime() < OFFLINE_MS
@@ -120,7 +123,7 @@ async function auth(req) {
   return t ? C('bsGwDevices').findOne({ tokenHash: hash(t), removed: { $ne: true } }) : null
 }
 const deny = { status: 401, body: { error: 'unknown device' } }
-const KIND = { 1: 'temporary', 2: 'temporary', 4: 'temporary', 5: 'rate' } // Android SmsManager result codes
+const KIND = { 1: 'temporary', 2: 'temporary', 4: 'temporary', 5: 'rate', 100: 'temporary' } // Android SmsManager result codes; 100 = SIM gone or number changed (app refused to send)
 const http = {
   // No login: the phone announces itself, then waits until an admin approves it (/bulkphones approve GW-…).
   async register(req) {
@@ -131,7 +134,7 @@ const http = {
     if (!old && await C('bsGwDevices').countDocuments({ approved: { $ne: true }, removed: { $ne: true } }) >= 20) return { status: 429, body: { error: 'Too many phones waiting for approval' } }
     // A new install (or a removed phone coming back) must be approved again — its old token stops working.
     await C('bsGwDevices').updateOne({ _id: id }, { $set: { tokenHash: hash(token), hwHash: hash(hwId), model, approved: false, removed: false, registeredAt: new Date() }, $setOnInsert: { name: id, lines: [], createdAt: new Date() } }, { upsert: true })
-    require('./core').adminAlert(`📱 Phone <b>${old?.name && old.name !== id ? old.name + ' — ' : ''}${id}</b> (${model || 'Android'}) ${old ? 're-installed the gateway app' : 'wants to join as a BulkSMS gateway'}.\nTap Approve to let it send, or Remove if you don't know this phone. Name it later: /bulkphones name ${id} Pixel-1`, approveKb([id]))
+    require('./core').adminAlert(`📱 Phone <b>${old?.name && old.name !== id ? old.name + ' — ' : ''}${id}</b> (${model || 'Android'}) ${old ? 're-installed the gateway app' : 'wants to join as a BulkSMS gateway'}${nums(old).length ? ` · 📞 was ${nums(old).join(', ')}` : ''}.\nTap Approve to let it send, or Remove if you don't know this phone. Name it later: /bulkphones name ${id} Pixel-1`, approveKb([id]))
     return { status: 200, body: { deviceId: id, token, name: old?.name || id, approved: false } }
   },
   async heartbeat(req) {
@@ -155,7 +158,7 @@ const http = {
       while (out.length < 5) {
         const r = await C('bsGwJobs').findOneAndUpdate({ deviceId: d._id, status: 'queued' }, { $set: { status: 'claimed', claimedAt: new Date() } }, { sort: { at: 1 }, returnDocument: 'after' }), j = r?.value !== undefined ? r.value : r
         if (!j) break
-        out.push({ id: j._id, subId: j.subId, to: j.to, text: j.text })
+        out.push({ id: j._id, subId: j.subId, from: j.from, to: j.to, text: j.text })
       }
       if (out.length || Date.now() - start >= wait) return { status: 200, body: { jobs: out } }
       await sleep(POLL_MS())
@@ -202,12 +205,12 @@ async function watch(alert, once) {
   const approved = all.filter(d => d.approved), up = approved.filter(online)
   for (const d of approved) {
     const now = online(d) ? 'online' : d.paused ? 'paused' : 'offline'
-    if (d.link && d.link !== now && now !== 'paused') alert(now === 'online' ? `🟢 Phone <b>${d.name}</b> (${d._id}) is connected again — its ${(d.lines || []).length} line(s) send again.` : `🔴 Phone <b>${d.name}</b> (${d._id}) lost connection (last contact ${d.lastSeen ? Math.round((Date.now() - new Date(d.lastSeen).getTime()) / 60000) + ' min ago' : 'never'}). Its lines sit out; queued texts move to other phones. Check power, Wi-Fi and that the Gateway app is ON.`)
+    if (d.link && d.link !== now && now !== 'paused') alert(now === 'online' ? `🟢 Phone ${tag(d)} is connected again — its ${(d.lines || []).length} line(s) send again.` : `🔴 Phone ${tag(d)} lost connection (last contact ${d.lastSeen ? Math.round((Date.now() - new Date(d.lastSeen).getTime()) / 60000) + ' min ago' : 'never'}). Its lines sit out; queued texts move to other phones. Check power, Wi-Fi and that the Gateway app is ON.`)
     if (d.link !== now) await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { link: now } })
     if (!online(d)) continue
-    for (const l of d.lines || []) if (!l.number && await once(`gw-nonum:${d._id}:${l.subId}:${day}`)) alert(`⚠️ Phone <b>${d.name}</b>: SIM ${l.slot + 1} (${l.carrier || '?'}) has no number — type it in the Gateway app, or that SIM can't send.`)
-    if (!(d.lines || []).length && await once(`gw-nosim:${d._id}:${day}`)) alert(`⚠️ Phone <b>${d.name}</b> is connected but reports no active SIM.`)
-    if (d.battery >= 0 && d.battery < 20 && !d.charging && await once(`gw-batt:${d._id}:${hour}`)) alert(`🔋 Phone <b>${d.name}</b> battery ${d.battery}% and not charging — plug it in.`)
+    for (const l of d.lines || []) if (!l.number && await once(`gw-nonum:${d._id}:${l.subId}:${day}`)) alert(`⚠️ Phone ${tag(d)}: SIM ${l.slot + 1} (${l.carrier || '?'}) has no number — type it in the Gateway app, or that SIM can't send.`)
+    if (!(d.lines || []).length && await once(`gw-nosim:${d._id}:${day}`)) alert(`⚠️ Phone ${tag(d)} is connected but reports no active SIM — ${whyNoLines(d)}.`)
+    if (d.battery >= 0 && d.battery < 20 && !d.charging && await once(`gw-batt:${d._id}:${hour}`)) alert(`🔋 Phone ${tag(d)} battery ${d.battery}% and not charging — plug it in.`)
   }
   const block = `${day}-${Math.floor(new Date().getUTCHours() / 6)}` // reminder every 6 h while nothing is connected
   if (!up.length && await once(`gw-none:${block}`)) alert(approved.length ? `🚨 <b>Phone gateway: no phone connected</b> (${approved.length} approved, 0 online). BulkSMS can't send — texts wait in the queue. Check the phones' power, internet and the Gateway app.` : '🚨 <b>Phone gateway: no phone approved yet.</b> BulkSMS can\'t send. Install the app (/bulkphones app) and approve the phone.')
@@ -216,4 +219,4 @@ async function watch(alert, once) {
   return { approved: approved.length, online: up.length }
 }
 
-module.exports = { appInfo, apkUrl, whyNoLines, watch, ID, isGw, bind, online, onlineLineCount, lineId, deviceOf, deviceIdOf, setDevice, status, http, name: 'phones', MAX_ACCOUNTS: 1, dry, configured: () => true, sharedMain: () => false, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription: ok, credit, plan, provision, replaceNumber, setSms: ok, assign: ok, registerWebhook, norm }
+module.exports = { tag, appInfo, apkUrl, whyNoLines, watch, ID, isGw, bind, online, onlineLineCount, lineId, deviceOf, deviceIdOf, setDevice, status, http, name: 'phones', MAX_ACCOUNTS: 1, dry, configured: () => true, sharedMain: () => false, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription: ok, credit, plan, provision, replaceNumber, setSms: ok, assign: ok, registerWebhook, norm }
