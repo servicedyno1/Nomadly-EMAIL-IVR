@@ -17,6 +17,7 @@ export function SingleText({ data, onSent, hasReview }) {
     try {
       const r = await api('/bulksms/send-one', { method: 'POST', body: { to, text, optOut } });
       toast.success(r.charged ? `Sent — ${money(r.charged)} charged, ${money(r.balance)} left` : 'Sent');
+      if (r.nextPaid) toast.info(`That was your last free text — from the next one, single texts are ${money(r.nextPaid.price)} each (keep at least ${money(r.nextPaid.minBalance)} in your wallet).`);
       setText(''); setTo(''); onSent();
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };

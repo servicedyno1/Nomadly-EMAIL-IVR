@@ -60,7 +60,9 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
     const scam = scamOf([String(text || '')]); if (scam) { if (bill.paid) await (free ? B.winbackGive(cid) : credit(chatId, bill.price)).catch(() => {}); return scam }
     const r = await B.sendOne(cid, to, text, sessionId, { optOut: optOut !== false })
     if (r.error) { if (bill.paid) await (free ? B.winbackGive(cid) : credit(chatId, bill.price)).catch(() => {}); return { error: r.error, message: msgOf(r) } }
-    return { ok: true, segments: r.segments, charged: bill.paid && !free ? bill.price : 0, freeLeft: free ? free.left : bill.paid ? null : r.left ?? null, balance: r2(await w.balance(chatId).catch(() => 0)) }
+    // Free single text that just used up the intro → tell the UI the next one is paid, so the first charge is no surprise.
+    const next = (!api && !sessionId && !bill.paid) ? await B.singleTextMode(cid).catch(() => ({ paid: false })) : null
+    return { ok: true, segments: r.segments, charged: bill.paid && !free ? bill.price : 0, freeLeft: free ? free.left : bill.paid ? null : r.left ?? null, balance: r2(await w.balance(chatId).catch(() => 0)), nextPaid: next?.paid ? { price: next.price, minBalance: next.minBalance } : null }
   }
 
   function routes(r) {

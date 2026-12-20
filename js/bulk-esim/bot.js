@@ -407,8 +407,11 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
     if (action === 'bse-one-text') await go('bse-home')
     // Paid sends get a receipt line; once the balance drops below the minimum, a one-tap top-up button follows.
     const left = bill.paid ? r2(await w.balance(chatId).catch(() => 0)) : null
+    // Free single text that just used up the intro → warn once that the next one is paid, so the first charge is no surprise.
+    let nudge = ''
+    if (action === 'bse-one-text' && !bill.paid && !bill.free) { const next = await B.singleTextMode(cid).catch(() => ({ paid: false })); if (next.paid) nudge = `\n${say('one_next_paid', { price: next.price, min: next.minBalance })}` }
     const receipt = bill.free ? `\n${say('wb_receipt', { left: bill.free.left, bal: left })}` : bill.paid ? `\n${say('one_receipt', { charged: bill.price, bal: left })}` : (r.left != null ? `\n${say('one_left', r.left)}` : '')
-    await send(chatId, say('queued', r.segments, action === 'bse-reply') + receipt, action === 'bse-reply' ? kb([[L.back]]) : homeKb(L, { ...RD, oneLeft: bill.paid ? null : r.left }))
+    await send(chatId, say('queued', r.segments, action === 'bse-reply') + receipt + nudge, action === 'bse-reply' ? kb([[L.back]]) : homeKb(L, { ...RD, oneLeft: bill.paid ? null : r.left }))
     if (bill.paid && left < bill.minBalance) await bot?.sendMessage(chatId, say('one_topup_q', { bal: left, min: bill.minBalance }), topupKb).catch(() => {})
     return
   }
