@@ -30,6 +30,11 @@ const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     x = (await hb({ versionCode: app.versionCode, managed: true })).body; ok('reboot sent only once', !x.reboot)
     await hb({ versionCode: app.versionCode, managed: false })
     await admin(`/bulkphones reboot ${r.deviceId}`); ok('unmanaged phone → reboot refused', /isn't a managed phone/.test(out.pop()))
+    x = (await hb({ versionCode: app.versionCode, smsLimit: 30, limitControl: false })).body
+    ok('heartbeat sends the admin texting limit (default 10000)', x.smsLimit === ((await B.cfg()).phoneSmsLimit || 10000), x.smsLimit)
+    await admin('/bulkphones'); const st1 = out.pop(); ok('status: low limit → tap Lift in the app', /Android limit 30 — tap Lift in the app/.test(st1))
+    await hb({ versionCode: app.versionCode, smsLimit: 10000, limitControl: true })
+    await admin('/bulkphones'); ok('status: unlocked phone → set from bot', /Android limit 10000 \(set from bot\)/.test(out[out.length - 1]))
     await admin('/bulkphones'); ok('/bulkphones lists version and the setup command', /\/bulkphones setup/.test(out.pop()))
   } catch (e) { fail++; console.log('❌ crashed', e.stack) } finally {
     for (const id of ids) await db.collection('bsGwDevices').updateOne({ _id: id }, { $set: { removed: true, approved: false, note: 'test' } })
