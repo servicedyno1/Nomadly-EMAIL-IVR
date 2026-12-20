@@ -35,6 +35,7 @@ const en = {
   wallet_low: (p) => `⚠️ Your wallet needs ${money(p)}. Top up, or pay with crypto / bank.`,
   one_min_balance: (p) => `💳 Sending a text needs at least ${money(p.min)} in your wallet. You have ${money(p.bal)}. Add funds to send.`,
   one_receipt: (p) => `💳 ${money(p.charged)} charged · balance ${money(p.bal)}`,
+  one_next_paid: (p) => `🎁 That was your last free text. From your next one, each single text costs ${money(p.price)} (keep at least ${money(p.min)} in your wallet).`,
   one_topup_q: (p) => `Your balance is ${money(p.bal)}. Keep at least ${money(p.min)} to send your next text.`,
   topup_btn: '➕ Add funds',
   one_pending_note: '📝 Your text is saved — it goes out automatically as soon as your top-up lands (we keep it for 24 hours).',
@@ -130,6 +131,7 @@ const fr = {
   wallet_low: (p) => `⚠️ Il faut ${money(p)} dans votre portefeuille. Rechargez, ou payez en crypto / virement.`,
   one_min_balance: (p) => `💳 Pour envoyer un texto, votre portefeuille doit contenir au moins ${money(p.min)}. Vous avez ${money(p.bal)}. Rechargez pour envoyer.`,
   one_receipt: (p) => `💳 ${money(p.charged)} débité · solde ${money(p.bal)}`,
+  one_next_paid: (p) => `🎁 C’était votre dernier texto gratuit. À partir du prochain, chaque texto individuel coûte ${money(p.price)} (gardez au moins ${money(p.min)} dans votre portefeuille).`,
   one_topup_q: (p) => `Votre solde est de ${money(p.bal)}. Gardez au moins ${money(p.min)} pour envoyer votre prochain texto.`,
   topup_btn: '➕ Recharger',
   one_pending_note: '📝 Votre texto est gardé — il part automatiquement dès que votre recharge arrive (gardé 24 heures).',
@@ -225,6 +227,7 @@ const zh = {
   wallet_low: (p) => `⚠️ 您的钱包需要 ${money(p)}。请充值，或使用加密货币 / 银行支付。`,
   one_min_balance: (p) => `💳 发送短信需要钱包至少有 ${money(p.min)}。您当前有 ${money(p.bal)}。请充值后发送。`,
   one_receipt: (p) => `💳 已扣 ${money(p.charged)} · 余额 ${money(p.bal)}`,
+  one_next_paid: (p) => `🎁 这是您最后一条免费短信。从下一条起，每条单条短信收费 ${money(p.price)}（钱包请至少保留 ${money(p.min)}）。`,
   one_topup_q: (p) => `您的余额为 ${money(p.bal)}。发送下一条短信需保持至少 ${money(p.min)}。`,
   topup_btn: '➕ 充值',
   one_pending_note: '📝 您的短信已保存 — 充值到账后会自动发送（保留 24 小时）。',
@@ -320,6 +323,7 @@ const hi = {
   wallet_low: (p) => `⚠️ आपके वॉलेट में ${money(p)} चाहिए। टॉप-अप करें या क्रिप्टो / बैंक से भुगतान करें।`,
   one_min_balance: (p) => `💳 टेक्स्ट भेजने के लिए वॉलेट में कम से कम ${money(p.min)} होना चाहिए। आपके पास ${money(p.bal)} है। भेजने के लिए फंड जोड़ें।`,
   one_receipt: (p) => `💳 ${money(p.charged)} काटे गए · बैलेंस ${money(p.bal)}`,
+  one_next_paid: (p) => `🎁 यह आपका आख़िरी मुफ़्त संदेश था। अगले से हर एकल SMS की कीमत ${money(p.price)} होगी (वॉलेट में कम से कम ${money(p.min)} रखें)।`,
   one_topup_q: (p) => `आपका बैलेंस ${money(p.bal)} है। अगला टेक्स्ट भेजने के लिए कम से कम ${money(p.min)} रखें।`,
   topup_btn: '➕ फंड जोड़ें',
   one_pending_note: '📝 आपका टेक्स्ट सेव है — टॉप-अप आते ही यह अपने आप चला जाएगा (24 घंटे तक रखा जाता है)।',
@@ -415,6 +419,7 @@ const fa = {
   wallet_low: (p) => `⚠️ کیف پول شما به ${money(p)} نیاز دارد. شارژ کنید یا با رمزارز / بانک بپردازید.`,
   one_min_balance: (p) => `💳 برای ارسال پیامک، کیف پول شما باید حداقل ${money(p.min)} داشته باشد. موجودی شما ${money(p.bal)} است. برای ارسال شارژ کنید.`,
   one_receipt: (p) => `💳 ${money(p.charged)} کسر شد · موجودی ${money(p.bal)}`,
+  one_next_paid: (p) => `🎁 این آخرین پیامک رایگان شما بود. از پیامک بعدی، هر پیامک تکی ${money(p.price)} هزینه دارد (حداقل ${money(p.min)} در کیف پول نگه دارید).`,
   one_topup_q: (p) => `موجودی شما ${money(p.bal)} است. برای ارسال پیامک بعدی حداقل ${money(p.min)} نگه دارید.`,
   topup_btn: '➕ شارژ کیف پول',
   one_pending_note: '📝 پیامک شما ذخیره شد — به‌محض رسیدن شارژ خودکار ارسال می‌شود (تا ۲۴ ساعت نگه داشته می‌شود).',
@@ -640,11 +645,11 @@ const LANGS = { en, fr, zh, hi, fa }
 for (const [l, d] of Object.entries(FLOW)) { const { btn: b, ...rest } = d; Object.assign(LANGS[l], rest); Object.assign(LANGS[l].btn, b) }
 // Shown instead of a button that is hidden because no line can deliver right now.
 const OFF = {
-  en: { off_one: '✉️ Single texts are paused for a moment — no line can deliver right now. Please try again shortly.', off_test: '🧪 Test texts are paused for a moment — you can still book your campaign.', off_now: '⏸ Sending is paused for a moment, so “Send now” is off — you can still schedule your campaign.', off_reply: '💬 Replies in this chat are paused for a moment while its line is checked. Please try again shortly.' },
-  fr: { off_one: '✉️ Les SMS individuels sont en pause un instant — aucune ligne ne peut livrer pour le moment. Réessayez bientôt.', off_test: '🧪 Les SMS de test sont en pause un instant — vous pouvez quand même réserver votre campagne.', off_now: '⏸ L\'envoi est en pause un instant, donc « Envoyer maintenant » est désactivé — vous pouvez quand même programmer votre campagne.', off_reply: '💬 Les réponses dans cette conversation sont en pause un instant, le temps de vérifier sa ligne. Réessayez bientôt.' },
-  zh: { off_one: '✉️ 单条短信暂时停用 — 目前没有线路可以送达，请稍后再试。', off_test: '🧪 测试短信暂时停用 — 您仍可预订活动。', off_now: '⏸ 发送暂时暂停，“立即发送”不可用 — 您仍可预约活动。', off_reply: '💬 此对话的线路正在检查，回复暂时停用，请稍后再试。' },
-  hi: { off_one: '✉️ एकल SMS कुछ देर के लिए रुके हैं — अभी कोई लाइन डिलीवर नहीं कर सकती। थोड़ी देर में फिर कोशिश करें।', off_test: '🧪 टेस्ट SMS कुछ देर के लिए रुके हैं — आप फिर भी अपना कैंपेन बुक कर सकते हैं।', off_now: '⏸ भेजना कुछ देर के लिए रुका है, इसलिए “अभी भेजें” बंद है — आप फिर भी कैंपेन शेड्यूल कर सकते हैं।', off_reply: '💬 इस बातचीत की लाइन जाँची जा रही है, जवाब कुछ देर के लिए रुके हैं। थोड़ी देर में फिर कोशिश करें।' },
-  fa: { off_one: '✉️ ارسال تکی پیامک چند لحظه متوقف است — فعلاً هیچ خطی نمی‌تواند تحویل دهد. کمی بعد دوباره امتحان کنید.', off_test: '🧪 پیامک‌های تست چند لحظه متوقف است — همچنان می‌توانید کمپین را رزرو کنید.', off_now: '⏸ ارسال چند لحظه متوقف است، پس «همین حالا» غیرفعال است — همچنان می‌توانید کمپین را زمان‌بندی کنید.', off_reply: '💬 خط این گفتگو در حال بررسی است و پاسخ‌ها چند لحظه متوقف است. کمی بعد دوباره امتحان کنید.' },
+  en: { off_one: '✉️ Single texts are paused for a moment — no line can deliver right now. Please try again shortly.', coming_soon: '📴 Texting is briefly offline while our sending line reconnects — please try again in a few minutes. It comes back by itself, no need to do anything.', off_test: '🧪 Test texts are paused for a moment — you can still book your campaign.', off_now: '⏸ Sending is paused for a moment, so “Send now” is off — you can still schedule your campaign.', off_reply: '💬 Replies in this chat are paused for a moment while its line is checked. Please try again shortly.' },
+  fr: { off_one: '✉️ Les SMS individuels sont en pause un instant — aucune ligne ne peut livrer pour le moment. Réessayez bientôt.', coming_soon: '📴 La messagerie est brièvement hors ligne, le temps que notre ligne d\'envoi se reconnecte — réessayez dans quelques minutes. Elle revient toute seule.', off_test: '🧪 Les SMS de test sont en pause un instant — vous pouvez quand même réserver votre campagne.', off_now: '⏸ L\'envoi est en pause un instant, donc « Envoyer maintenant » est désactivé — vous pouvez quand même programmer votre campagne.', off_reply: '💬 Les réponses dans cette conversation sont en pause un instant, le temps de vérifier sa ligne. Réessayez bientôt.' },
+  zh: { off_one: '✉️ 单条短信暂时停用 — 目前没有线路可以送达，请稍后再试。', coming_soon: '📴 短信服务短暂离线，发送线路正在重新连接 — 请几分钟后再试。它会自动恢复，无需任何操作。', off_test: '🧪 测试短信暂时停用 — 您仍可预订活动。', off_now: '⏸ 发送暂时暂停，“立即发送”不可用 — 您仍可预约活动。', off_reply: '💬 此对话的线路正在检查，回复暂时停用，请稍后再试。' },
+  hi: { off_one: '✉️ एकल SMS कुछ देर के लिए रुके हैं — अभी कोई लाइन डिलीवर नहीं कर सकती। थोड़ी देर में फिर कोशिश करें।', coming_soon: '📴 हमारी सेंडिंग लाइन फिर से जुड़ रही है, इसलिए टेक्स्टिंग कुछ देर के लिए ऑफ़लाइन है — कुछ मिनट बाद फिर कोशिश करें। यह अपने आप वापस आ जाएगी।', off_test: '🧪 टेस्ट SMS कुछ देर के लिए रुके हैं — आप फिर भी अपना कैंपेन बुक कर सकते हैं।', off_now: '⏸ भेजना कुछ देर के लिए रुका है, इसलिए “अभी भेजें” बंद है — आप फिर भी कैंपेन शेड्यूल कर सकते हैं।', off_reply: '💬 इस बातचीत की लाइन जाँची जा रही है, जवाब कुछ देर के लिए रुके हैं। थोड़ी देर में फिर कोशिश करें।' },
+  fa: { off_one: '✉️ ارسال تکی پیامک چند لحظه متوقف است — فعلاً هیچ خطی نمی‌تواند تحویل دهد. کمی بعد دوباره امتحان کنید.', coming_soon: '📴 پیام‌رسانی برای لحظاتی آفلاین است تا خط ارسال ما دوباره وصل شود — چند دقیقه دیگر دوباره امتحان کنید. خودش برمی‌گردد.', off_test: '🧪 پیامک‌های تست چند لحظه متوقف است — همچنان می‌توانید کمپین را رزرو کنید.', off_now: '⏸ ارسال چند لحظه متوقف است، پس «همین حالا» غیرفعال است — همچنان می‌توانید کمپین را زمان‌بندی کنید.', off_reply: '💬 خط این گفتگو در حال بررسی است و پاسخ‌ها چند لحظه متوقف است. کمی بعد دوباره امتحان کنید.' },
 }
 for (const [l, d] of Object.entries(OFF)) Object.assign(LANGS[l], d)
 // Short journey copy (2026-11): one idea per line, no repeats; the full rules live under Help. Overrides the longer texts above.

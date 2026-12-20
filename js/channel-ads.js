@@ -57,6 +57,14 @@ function nomadlyFacts() {
   ].join(' ')
 }
 
+const smsOpen = () => !require('./bulk-esim/core').closedCached()
+const SMS_FACT = 'BulkSMS (in the web app): text US and Canada mobiles from the browser — upload a list, write once, send in minutes; free test SMS; replies come back to you; $50 per 500 SMS, 10% off when booked a day ahead.'
+// BulkSMS is the featured product: while its promo is on, these channel slots carry a BulkSMS ad ('all' = every slot,
+// otherwise the listed HH:MM slots). It stops by itself when BulkSMS is closed (/bulkoff) or BULK_ESIM_PROMO=false.
+const SMS_SLOTS = { '@hostbay': 'all', '@cloudivrnet': ['16:00'] }
+const smsSlot = (chat, hm) => { const s = SMS_SLOTS[String(chat).toLowerCase()]; return !!s && require('./promo-copy').themeEnabled('bulksms_esim') && (s === 'all' || s.includes(hm)) }
+const SMS_USES = ['online shop announcing a flash sale', 'real estate agent texting new listings', 'clinic sending appointment reminders', 'restaurant texting tonight\'s special', 'agency running SMS campaigns for clients', 'sales team following up US leads', 'event organiser texting ticket holders', 'dropshipper re-engaging past buyers']
+
 // Headline (also printed on the visual) + 1–2 short lines + an artwork scene, from the owner's OpenAI keys.
 // brand 'nomadly' = a Nomadlybot ad (bot products only); 'cloudivr' = a CloudIVR ad.
 async function caption(pillar, topic, extra, brand) {
@@ -69,7 +77,7 @@ async function caption(pillar, topic, extra, brand) {
   const keys = [...new Set([process.env.APP_OPEN_API_KEY, process.env.OPEN_API_KEY].filter(Boolean))]
   const systemPrompt = hb
     ? `You write short premium ad posts for the Nomadly Telegram bot @Nomadlybot (an all-in-one bot for online businesses — X-Red Offshore Hosting, bulletproof domains, VPS/RDP, phone leads, ${require('./bulk-esim/core').closedCached() ? '' : 'BulkSMS, '}digital products, USA eSIM, URL shortener). Every post is about one of these services.${require('./bulk-esim/core').closedCached() ? ' Never mention SMS, texting or BulkSMS — it is unavailable.' : ''} Never make the wallet, balance or deposits the subject — paying in crypto may be mentioned in passing at most. Do not mention CloudIVR. English. Return JSON {"headline","line","scene"}. headline: punchy hook, max 7 words, no emoji, no trailing period. line: 1–2 short sentences, max 150 characters total, concrete benefit, may end with a tiny call to action, at most 1 emoji. scene: one sentence describing an illustration for this post (people/objects/mood, no text, no screens). Never invent prices, numbers, customers or features beyond: ${nomadlyFacts()} ${productCtx} No hashtags, no links. Always call the hosting product "X-Red Offshore Hosting"; never write "anti-red", "anti red" or "antired".`
-    : `You write short ad posts for the CloudIVR Telegram channel (cloud phone system for businesses: virtual numbers, keypad menus, AI receptionist, AI conversation campaigns, softphones, texting, fax). English. Return JSON {"headline","line","scene"}. headline: punchy hook, max 7 words, no emoji, no trailing period. line: 1–2 short sentences, max 150 characters total, concrete benefit, may end with a tiny call to action, at most 1 emoji. scene: one sentence describing an illustration for this post (people/objects/mood, no text, no screens). Never invent prices, numbers, customers or features beyond: ${facts()} Mention Emily (the in-app setup assistant) only when it fits. No hashtags, no links.`
+    : `You write short ad posts for the CloudIVR Telegram channel (cloud phone system for businesses: virtual numbers, keypad menus, AI receptionist, AI conversation campaigns, softphones, texting, fax${smsOpen() ? ', BulkSMS to US & Canada mobiles' : ''}). English. Return JSON {"headline","line","scene"}. headline: punchy hook, max 7 words, no emoji, no trailing period. line: 1–2 short sentences, max 150 characters total, concrete benefit, may end with a tiny call to action, at most 1 emoji. scene: one sentence describing an illustration for this post (people/objects/mood, no text, no screens). Never invent prices, numbers, customers or features beyond: ${facts()}${smsOpen() ? ` ${SMS_FACT}` : ''} Mention Emily (the in-app setup assistant) only when it fits. No hashtags, no links.`
   for (const key of keys) {
     try {
       const r = await axios.post('https://api.openai.com/v1/chat/completions', {
@@ -93,7 +101,7 @@ const SUPPORT = (brand) => (brand === 'nomadly' ? String(process.env.CHANNEL_ADS
 const HUB = { hosting: 'hosting', reseller: 'hosting', domains: 'domains', vps: 'vps', leads: 'leads', sms: 'bulksms', esim: 'esim', digital: 'digital', shortener: 'shortener' }
 const ctaUrl = (chat, topic, brand) => brand === 'nomadly'
   ? `${BOT_LINK()}${HUB[topic?.product] ? `?start=open_${HUB[topic.product]}` : ''}`
-  : `${SITE()}/?utm_source=telegram&utm_medium=channel&utm_campaign=${encodeURIComponent(chat.replace('@', ''))}&utm_content=${topic?.id || ''}`
+  : `${SITE()}${topic?.cta || '/'}?utm_source=telegram&utm_medium=channel&utm_campaign=${encodeURIComponent(chat.replace('@', ''))}&utm_content=${topic?.id || ''}`
 // Every post ends with the CTA link and the support handle.
 const htmlText = (c, url, brand) => {
   const hb = brand === 'nomadly'
@@ -103,7 +111,7 @@ const htmlText = (c, url, brand) => {
 
 // Next post: rotate the 5 kinds, least-recently-used topic, random visual.
 // Nomadlybot ads draw only from bot products (animated bot-chat videos + AI art); CloudIVR ads from CloudIVR screens/demos/clips.
-async function plan(chat, brand = homeBrand(chat)) {
+async function plan(chat, brand = homeBrand(chat), { sms = false } = {}) {
   const hb = brand === 'nomadly'
   const done = { chat, ...(brand === homeBrand(chat) ? { brand: { $ne: hb ? 'cloudivr' : 'nomadly' } } : { brand }), status: { $in: ['posted', 'simulated'] } }
   const n = await col.countDocuments(done)
@@ -119,6 +127,13 @@ async function plan(chat, brand = homeBrand(chat)) {
   const allScreens = (hb ? studio.NOMADLY_SCREENS : studio.SCREENS).filter(noSms)
   const whatsNew = (hb ? NOMADLY_WHATS_NEW : WHATS_NEW).filter(noSms)
   const useCases = (hb ? NOMADLY_USE_CASES : USE_CASES).filter(u => !smsOff || !/sms/i.test(u))
+  // Featured BulkSMS slot: always the BulkSMS creative; pillar, visual style and AI copy still rotate so posts stay fresh.
+  const smsScreen = sms && !smsOff && allScreens.find(s => s.id === (hb ? 'nm-sms' : 'bulk-sms'))
+  if (smsScreen) {
+    const extra = pillar === 'usecase' ? SMS_USES[(n + ti) % SMS_USES.length] : pillar === 'new' ? (hb ? 'BulkSMS campaigns to US and Canada numbers' : 'BulkSMS: text US and Canada mobiles right from your browser') : null
+    const kind = hb ? (r < 65 ? 'botclip' : 'art') : (r < 60 ? 'screen' : 'art')
+    return { pillar, kind, screen: smsScreen, clip: null, demo: null, extra, topic: smsScreen, recentSigs: new Set(recent.map(x => x.sig).filter(Boolean)) }
+  }
 
  // Nomadlybot: mostly animated bot-chat videos, some AI artwork.
   const kind = hb
@@ -210,20 +225,20 @@ const sigOf = (topicId, v) => `${topicId}|${v.layout}|${v.theme}|${v.font}`
 
 // Posts one (slotKey makes it once-only across the app slots and restarts).
 // prepare=true builds the visual ahead of the slot and keeps it on disk; publish() sends it on time.
-async function postNow(chat = TARGETS()[0]?.chat, slotKey = `manual:${chat}:${Date.now()}`, { prepare = false, brand = homeBrand(chat), book: bookId = null } = {}) {
+async function postNow(chat = TARGETS()[0]?.chat, slotKey = `manual:${chat}:${Date.now()}`, { prepare = false, brand = homeBrand(chat), book: bookId = null, sms = false, reclaimed = false } = {}) {
   const forceBook = bookId ? BOOK_ADS.find(x => x.id === bookId) : null
   if (bookId && !forceBook) return { error: `unknown poster ${bookId}` }
-  try { await col.insertOne({ _id: slotKey, chat, brand, at: new Date(), status: 'claimed' }) } catch (e) { if (e.code === 11000) return { skipped: 'already posted' }; throw e }
+  if (!reclaimed) try { await col.insertOne({ _id: slotKey, chat, brand, sms, at: new Date(), status: 'claimed' }) } catch (e) { if (e.code === 11000) return { skipped: 'already posted' }; throw e }
   let media = null, keep = false
   try {
-    const book = forceBook || await pickBook(chat)
+    const book = forceBook || (sms ? null : await pickBook(chat))
     if (book) {
       media = bookMedia(book)
       const r = await postBook(chat, slotKey, book, brand, media, prepare)
       keep = !!r.prepared
       return r
     }
-    const p = await plan(chat, brand)
+    const p = await plan(chat, brand, { sms })
     const cap = await caption(p.pillar, p.topic, p.extra, brand)
     for (let i = 0; i < 4; i++) {
       media = await makeRetry({ kind: p.kind, screen: p.screen, clip: p.clip, demo: p.demo, headline: cap.headline, sub: cap.line, scene: cap.scene, brand })
@@ -283,7 +298,7 @@ async function makeRetry(o) {
 // Sends a prepared post; if its files are gone (e.g. server moved), it is rebuilt and sent now.
 async function publish(doc) {
   const m = doc.media || {}, files = [m.file, ...(m.files || [])].filter(Boolean)
-  if (!files.length || !files.every(f => fs.existsSync(f))) { await col.deleteOne({ _id: doc._id }); return postNow(doc.chat, doc._id, { brand: doc.brand || homeBrand(doc.chat) }) }
+  if (!files.length || !files.every(f => fs.existsSync(f))) { await col.deleteOne({ _id: doc._id }); return postNow(doc.chat, doc._id, { brand: doc.brand || homeBrand(doc.chat), sms: !!doc.sms }) }
   try {
     if (dryRun()) { await col.updateOne({ _id: doc._id }, { $set: { status: 'simulated' }, $unset: { media: '' } }); log(`[ChannelAds] (preview) would post prepared ${doc.topicId} to ${doc.chat}`); return { simulated: true } }
     const brand = doc.brand || homeBrand(doc.chat)
@@ -300,21 +315,29 @@ async function publish(doc) {
   } finally { for (const f of files) fs.rmSync(f, { force: true }) }
 }
 
+const STALE_CLAIM_MS = 20 * 60e3
 async function tick() {
   if (busy) return
   busy = true
   try {
     const now = new Date(), day = now.toISOString().slice(0, 10)
+    await require('./bulk-esim/core').closed().catch(() => {})
     for (const { chat, slots } of TARGETS()) {
       for (const { hm, brand } of slots) {
         const [h, m] = hm.split(':').map(Number)
         const at = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), h, m || 0)
         const key = chat === '@CloudIVRNet' ? `${day}T${hm}` : `${chat}:${day}T${hm}`
-        const doc = await col.findOne({ _id: key })
+        const sms = smsSlot(chat, hm)
+        let doc = await col.findOne({ _id: key }), reclaimed = false
+        // A claim left behind by a restart/deploy mid-post (never prepared or posted) is taken over so the slot still goes out.
+        if (doc?.status === 'claimed' && now - new Date(doc.at) > STALE_CLAIM_MS && (await col.updateOne({ _id: key, status: 'claimed', at: doc.at }, { $set: { at: now, reclaimedFrom: doc.at } })).modifiedCount) {
+          log(`[ChannelAds] ${chat} ${hm}: stale claim from ${new Date(doc.at).toISOString()} taken over — retrying the slot`)
+          doc = null; reclaimed = true
+        }
         // Built up to 25 min early so it goes out on the minute; due and not more than 3 h late (a long outage skips the slot).
-        if (!doc && now < at && at - now <= 25 * 60e3) await postNow(chat, key, { prepare: true, brand })
+        if (!doc && now < at && at - now <= 25 * 60e3) await postNow(chat, key, { prepare: true, brand, sms, reclaimed })
         else if (now >= at && now - at < 3 * 3600e3) {
-          if (!doc) await postNow(chat, key, { brand })
+          if (!doc) await postNow(chat, key, { brand, sms, reclaimed })
           else if (doc.status === 'prepared') await publish(doc)
         }
       }
@@ -342,4 +365,4 @@ async function init({ db, bot, logger } = {}) {
 const recentPosts = (limit = 20) => (col ? col.find({ _id: { $not: /^file:/ } }).sort({ at: -1 }).limit(limit).toArray() : [])
 const targets = () => TARGETS()
 
-module.exports = { BOOK_ADS, pickBook, init, postNow, tick, plan, caption, recentPosts, targets }
+module.exports = { BOOK_ADS, pickBook, init, postNow, tick, plan, caption, recentPosts, targets, smsSlot, ctaUrl }

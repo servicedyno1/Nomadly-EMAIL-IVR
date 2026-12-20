@@ -81,6 +81,7 @@ async function lineOf(match) {
 const byIccid = (iccid) => lineOf((d) => (l) => lineId(d._id, l.subId) === iccid)
 const byNumber = (num) => lineOf(() => (l) => l.number === norm(num))
 const onlineLineCount = async () => (await devices()).filter(online).reduce((s, d) => s + (d.lines || []).filter(l => l.number).length, 0)
+const approvedCount = () => C('bsGwDevices').countDocuments({ approved: true, removed: { $ne: true } })
 
 // ---------- provider interface (same shape as provider-spenza) ----------
 const accounts = () => [{ id: ID, n: 0, key: ID, secret: null, imei: '', email: '' }]
@@ -253,4 +254,4 @@ async function watch(alert, once) {
   return { approved: approved.length, online: up.length }
 }
 
-module.exports = { selfTestText, cleanSelfTest, tag, appInfo, apkUrl, whyNoLines, watch, ID, isGw, bind, online, onlineLineCount, lineId, deviceOf, deviceIdOf, setDevice, status, http, name: 'phones', MAX_ACCOUNTS: 1, dry, configured: () => true, sharedMain: () => false, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription: ok, credit, plan, provision, replaceNumber, setSms: ok, assign: ok, registerWebhook, norm }
+module.exports = { selfTestText, cleanSelfTest, tag, appInfo, apkUrl, whyNoLines, watch, ID, isGw, bind, online, onlineLineCount, approvedCount, lineId, deviceOf, deviceIdOf, setDevice, status, http, name: 'phones', MAX_ACCOUNTS: 1, dry, configured: () => true, sharedMain: () => false, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription: ok, credit, plan, provision, replaceNumber, setSms: ok, assign: ok, registerWebhook, norm }
