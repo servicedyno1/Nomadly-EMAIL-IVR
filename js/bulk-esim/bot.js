@@ -555,7 +555,7 @@ async function admin(chatId, message, say) {
     case '/bulkbookings': { const bs = await B.db().collection('bsBookings').find({}).sort({ createdAt: -1 }).limit(15).toArray(); return say(bs.map(b => `${b._id.slice(-6)} ${b.cid} ${b.date} ${b.hour}:00 ${b.volume} SMS $${b.price} ${b.status}`).join('\n') || 'No bookings.') }
     case '/bulkcancel': { const b = await B.db().collection('bsBookings').findOne({ _id: new RegExp(`${String(a1 || '').replace(/\W/g, '')}$`) }); return ok(b ? await B.cancelBooking(b._id, { by: 'admin' }) : { error: 'Booking not found.' }) }
     case '/bulkphones': {
-      const G = B.gateway, sub = String(a1 || '').toLowerCase(), dev = String(rest[0] || '').toUpperCase(), link = `${String(process.env.SELF_URL || '').replace(/\/api\/?$/, '')}/sms-app/gateway.apk`
+      const G = B.gateway, sub = String(a1 || '').toLowerCase(), dev = String(rest[0] || '').toUpperCase(), link = `${String(process.env.SELF_URL || '').replace(/\/+$/, '')}/sms-app/gateway.apk`
       if (sub === 'on' || sub === 'off') { await B.setRoute(sub === 'on' ? 'phones' : 'spenza', by); const closed = (await B.state()).reasons?.includes('closed'); return say(sub === 'on' ? `📱 BulkSMS now sends from the phones.${closed ? ' BulkSMS is still OFF for customers — /bulkon when the phone lines have passed their checks.' : ''}` : '🛰 BulkSMS is back on Spenza.') }
       if (sub === 'app') return say(`📲 Nomadly Gateway app: ${link}\nInstall it on the phone and open it — it shows up here for approval.`)
       if (['approve', 'pause', 'resume', 'remove', 'name'].includes(sub)) {
