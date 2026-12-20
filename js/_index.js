@@ -6884,7 +6884,7 @@ bot?.on('callback_query', async (query) => {
       await bot.sendMessage(chatId, esimBot.tx(_lang).askBody(from), { parse_mode: 'HTML', reply_markup: { keyboard: [['↩️ Back']], resize_keyboard: true } }).catch(() => {})
       return
     }
-    if (data.startsWith('bse-reply:') || data.startsWith('bse-rv:') || data.startsWith('bg:')) { bot.answerCallbackQuery(query.id).catch(() => {}); await bulkEsimBot.onCallback(query, { set, state, saveInfo: (k, v) => set(state, chatId, k, v), send: (id, t, o) => bot.sendMessage(id, t, o), lang: (await get(state, chatId))?.userLanguage || 'en' }); return }
+    if (data.startsWith('bse-reply:') || data.startsWith('bse-rv:') || data.startsWith('bg:') || data.startsWith('gwd:')) { bot.answerCallbackQuery(query.id).catch(() => {}); await bulkEsimBot.onCallback(query, { set, state, saveInfo: (k, v) => set(state, chatId, k, v), send: (id, t, o) => bot.sendMessage(id, t, o), lang: (await get(state, chatId))?.userLanguage || 'en' }); return }
     try { setChatLang(chatId, (await get(state, chatId))?.userLanguage || 'en') } catch { /* non-fatal */ }
 
     // ── 💼 Reseller application: service toggles, Continue, admin Approve/Reject ──
@@ -11569,7 +11569,7 @@ bot?.on('message', msg => {
       const price = p?.price || esimBot.PRICE
       const waiting = mine.some(l => l.status === 'awaiting_imei')
       const tx = esimBot.tx(lang)
-      return send(chatId, (waiting ? es.waitingNote + '\n\n' : '') + es.home(price, esimBot.includes(p, lang)), k.of([...(waiting ? [[es.sendImeiPaid]] : []), [es.buy(price)], ...(tOffer.available ? [[tx.buy(tOffer.price)]] : []), ...(mine.length ? [[es.mine]] : []), ...(tMine.length ? [[tx.mine]] : []), ['↩️ Back', '🏠 Main Menu']]))
+      return send(chatId, (waiting ? es.waitingNote + '\n\n' : '') + await esimBot.homeText(es, price, esimBot.includes(p, lang)), k.of([...(waiting ? [[es.sendImeiPaid]] : []), [es.buy(price)], ...(tOffer.available ? [[tx.buy(tOffer.price)]] : []), ...(mine.length ? [[es.mine]] : []), ...(tMine.length ? [[tx.mine]] : []), ['↩️ Back', '🏠 Main Menu']]))
     },
     // ━━━ USA Texting Number: list → one number's menu (send / recent / auto-renew) ━━━
     'esim-bot-tlist': async () => {

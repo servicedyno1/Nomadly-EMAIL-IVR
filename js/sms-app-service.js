@@ -501,7 +501,8 @@ async function maybeNudgeImsUser(strChatId, simCarrier, appVersion) {
 // ─── Register Express Routes ───
 
 // /bulkoff (admin) also pauses the Android app: maintenance screen, no campaigns handed out or created.
-const bulkClosed = () => require('./bulk-esim/core').closed().catch(() => false)
+// The Android app only runs campaigns: closed when BulkSMS is off or in single-texts-only mode.
+const bulkClosed = async () => { const B = require('./bulk-esim/core'); return (await B.closed().catch(() => false)) || (await B.campaignsClosed().catch(() => false)) }
 const CLOSED_MSG = 'BulkSMS is temporarily unavailable. Campaigns are paused — we will let you know when it is back.'
 
 function registerRoutes(app, get, set, increment, clicksOfSms, today, week, month, year) {

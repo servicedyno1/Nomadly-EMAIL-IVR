@@ -34,7 +34,7 @@ async function homeArgs(cid) {
   const c = await B.cfg(), u = await B.usage(cid)
   return { min: c.minVolume, max: c.maxVolume, plain: per500(c.pricePlain), link: per500(c.priceLink), pct: c.scheduleDiscountPct, minHours: c.scheduleMinHours, fee: c.replyFee, perDay: c.testsPerDay, used: u.used, limit: u.limit, from: c.quietStart, to: c.quietEnd }
 }
-const home = async (send, chatId, lang) => { B.warmUp({ roles: 'tester' }).catch(() => {}); const r = { ...(await B.ready()), oneLeft: await oneLeftFor(chatId) }, win = await B.sendWindow(); return send(chatId, t(lang, 'home', await homeArgs(B.cidOf(brand(), chatId))) + (r.one ? '' : `\n\n${t(lang, 'off_one')}`) + (win.open ? '' : `\n\n${(QN[lang] || QN.en)(win)}`), homeKb(btn(lang), r)) }
+const home = async (send, chatId, lang) => { B.warmUp({ roles: 'tester' }).catch(() => {}); const r = { ...(await B.ready()), oneLeft: await oneLeftFor(chatId) }, win = await B.sendWindow(); return send(chatId, (await B.campaignsClosed() ? `${t(lang, 'campaigns_closed')}\n\n` : '') + t(lang, 'home', await homeArgs(B.cidOf(brand(), chatId))) + (r.one ? '' : `\n\n${t(lang, 'off_one')}`) + (win.open ? '' : `\n\n${(QN[lang] || QN.en)(win)}`), homeKb(btn(lang), r)) }
 const valRate = () => B.VAL_RATE()
 const days = () => [...new Set(Array.from({ length: 8 }, (_, i) => B.etParts(Date.now() + i * 86400000).date))].slice(0, 7)
 
@@ -95,7 +95,7 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
   // Hands the list to the paid validator; when it's done the customer lands back here with the valid numbers (offerSend).
   if (message === L.back || /^(↩️ |🔙 |⬅️ )?(Back|Retour|返回|वापस|بازگشت)$/.test(String(message || '').trim())) { if (action === 'bse-home') { await go('none'); return goto.submenu7 ? (await goto.submenu7(), true) : false } await go('bse-home'); await home(send, chatId, lang); return true }
   if (action === 'bse-home') {
-    if (message === L.newc) { await go('bse-contacts'); return askContacts() }
+    if (message === L.newc) { if (await B.campaignsClosed()) return send(chatId, say('campaigns_closed'), HK); await go('bse-contacts'); return askContacts() }
     if (message === L.one) { if (!RD.one) return send(chatId, say('off_one'), HK); if (!RD.oneLeft) return send(chatId, `⚠️ ${say('err_one_used', (await B.cfg()).freeOneSends ?? 2)}`, HK); await go('bse-one-to'); return send(chatId, say('one_to_q'), kb([[L.back]])) }
     if (message === L.usage) { const u = await B.usage(cid); return send(chatId, say('usage', { ...u, reset: u.resetAt.toISOString().slice(0, 16).replace('T', ' ') }), HK) }
     if (message === L.help) return send(chatId, say('help', await homeArgs(cid)), HK)
@@ -497,7 +497,7 @@ const ADMIN_COMMANDS = [
   ['bulkpause', 'Pause sending (orders stay open)'],
   ['bulkresume', 'Resume sending'],
   ['bulkoff', 'Switch BulkSMS OFF for customers everywhere'],
-  ['bulkon', 'Switch BulkSMS back ON'],
+  ['bulkon', 'BulkSMS ON (campaigns + single texts) · /bulkon singles = single texts only'],
   ['bulkwebhook', 'Re-register the Spenza webhook'],
   ['bulkphones', 'Phone gateway — status, on/off, app link, approve/name/pause/remove a phone'],
   ['bulkbackfill', 'Fill in missing customer names/usernames on BulkSMS records'],
@@ -525,10 +525,11 @@ async function admin(chatId, message, say) {
     case '/bulk': {
       const o = await B.overview(), e = o.esims, f = o.forecast, c = o.config, cp = o.capacity
       const credit = o.credit == null ? '?' : `$${o.credit}${f ? ` · promised $${f.committed} · free $${f.available}${f.runway != null ? ` · ~${f.runway} days left` : ''}` : ''}`
-      return say(`🛰 <b>eSIM BulkSMS</b>\n${o.paused.length ? `⏸ PAUSED: ${o.paused.join(', ')}` : '▶️ Sending'}\nSpenza credit: ${credit}\nBulkSMS accounts: ${o.accounts.map(a => `#${a.n} ${a.lines}/${a.maxLines} lines · ${a.perMin}/min · $${a.credit ?? '?'}${a.suspended ? ' 🚫 SUSPENDED by Spenza' : a.low ? ' ⛔ low' : ''}`).join(' | ')}\neSIMs: ${e.total} total · ${e.active} usable · ${e.testing} testing · ${e.pending} pending · ${e.suspended} suspended · ${e.expired} expired · ${e.failed} failed · ${e.replaced} replaced\nCapacity: ${cp.perHour} SMS/hour · ${cp.perDay} SMS today · ${cp.tomorrow} tomorrow (${cp.lines} line(s), ${c.esimDailyLimit}/line/day${c.warmupDays ? ` after a ${c.warmupDays}-day warm-up` : ', no warm-up'}; line ceiling ${o.capacity.maxLines})${cp.unmet ? `\nRefused for capacity in the last 24 h: ${cp.unmet} SMS` : ''}\nAuto-buy: ${c.autoProvision && !c.manualApproval ? `ON (ceiling ${o.capacity.maxLines} lines${c.maxEsims ? '' : ' from the Spenza rate'}, budget: ${c.provisionBudget ? `$${c.provisionBudget}/month` : 'Spenza credit forecast'})` : 'OFF — /bulkset autoProvision true + /bulkset manualApproval false'} · auto-replace: ${c.autoReplace ? 'ON' : 'OFF'}\nToday: ${Object.entries(o.today).map(([k, v]) => `${k} ${v}`).join(' · ') || 'nothing yet'}\n\n${e.list.map(x => `${x._id}${x.role === 'monitor' ? ' 🩺' : x.role === 'tester' ? ' 🧪' : ''} ${x.msisdn || '—'} ${x.status}/${x.health} score ${x.healthScore} · today ${x.today}/${x.cap} · ${x.stats?.sent || 0} sent${x.verify && x.status === 'testing' ? ' · delivery test' : ''}${x.expirationDate ? ` · plan to ${new Date(x.expirationDate).toISOString().slice(0, 10)}` : ''}`).join('\n') || 'No eSIMs yet — /bulkprovision'}`)
+      return say(`🛰 <b>eSIM BulkSMS</b>\n${o.paused.length ? `⏸ PAUSED: ${o.paused.join(', ')}` : '▶️ Sending'}${await B.campaignsClosed() ? ' · ✉️ single texts only (campaigns closed)' : ''}\nSpenza credit: ${credit}\nBulkSMS accounts: ${o.accounts.map(a => `#${a.n} ${a.lines}/${a.maxLines} lines · ${a.perMin}/min · $${a.credit ?? '?'}${a.suspended ? ' 🚫 SUSPENDED by Spenza' : a.low ? ' ⛔ low' : ''}`).join(' | ')}\neSIMs: ${e.total} total · ${e.active} usable · ${e.testing} testing · ${e.pending} pending · ${e.suspended} suspended · ${e.expired} expired · ${e.failed} failed · ${e.replaced} replaced\nCapacity: ${cp.perHour} SMS/hour · ${cp.perDay} SMS today · ${cp.tomorrow} tomorrow (${cp.lines} line(s), ${c.esimDailyLimit}/line/day${c.warmupDays ? ` after a ${c.warmupDays}-day warm-up` : ', no warm-up'}; line ceiling ${o.capacity.maxLines})${cp.unmet ? `\nRefused for capacity in the last 24 h: ${cp.unmet} SMS` : ''}\nAuto-buy: ${c.autoProvision && !c.manualApproval ? `ON (ceiling ${o.capacity.maxLines} lines${c.maxEsims ? '' : ' from the Spenza rate'}, budget: ${c.provisionBudget ? `$${c.provisionBudget}/month` : 'Spenza credit forecast'})` : 'OFF — /bulkset autoProvision true + /bulkset manualApproval false'} · auto-replace: ${c.autoReplace ? 'ON' : 'OFF'}\nToday: ${Object.entries(o.today).map(([k, v]) => `${k} ${v}`).join(' · ') || 'nothing yet'}\n\n${e.list.map(x => `${x._id}${x.role === 'monitor' ? ' 🩺' : x.role === 'tester' ? ' 🧪' : ''} ${x.msisdn || '—'} ${x.status}/${x.health} score ${x.healthScore} · today ${x.today}/${x.cap} · ${x.stats?.sent || 0} sent${x.verify && x.status === 'testing' ? ' · delivery test' : ''}${x.expirationDate ? ` · plan to ${new Date(x.expirationDate).toISOString().slice(0, 10)}` : ''}`).join('\n') || 'No eSIMs yet — /bulkprovision'}`)
     }
     case '/bulkoff': await B.pause('closed', rest.join(' ') || a1 || 'unavailable'); return say('⏸ BulkSMS is now OFF everywhere (all bots + CloudIVR web + the Android app): no new orders, sending paused. /bulkon to switch it back on.')
-    case '/bulkon': await B.resume('closed'); return say(`▶️ BulkSMS is back on for customers.${(await B.state()).reasons?.length ? ` Sending still paused: ${(await B.state()).reasons.join(', ')}` : ''}`)
+    case '/bulkon': if (/^singles?$/i.test(a1 || '')) { await B.resume('closed'); await B.setCampaignsClosed(true, by); return say(`✉️ Single texts only: single texts ($${B.SINGLE_TEXT_PRICE} each), replies and test sends are ON; new campaigns and bookings stay closed (bots + web + API). /bulkon to open campaigns too · /bulkoff to close everything.${(await B.state()).reasons?.length ? ` Sending still paused: ${(await B.state()).reasons.join(', ')}` : ''}`) }
+      await B.resume('closed'); await B.setCampaignsClosed(false, by); return say(`▶️ BulkSMS is back on for customers (campaigns + single texts).${(await B.state()).reasons?.length ? ` Sending still paused: ${(await B.state()).reasons.join(', ')}` : ''}`)
     case '/bulkpause': await B.pause('admin', rest.join(' ') || a1 || 'manual'); return say('⏸ Paused.')
     case '/bulkresume': await B.resume('admin'); await B.creditWatch(); return say(`▶️ ${(await B.state()).reasons?.length ? `Still paused: ${(await B.state()).reasons.join(', ')}` : 'Sending.'}`)
     case '/bulkset': return a1 ? ok(await B.setConfig({ [a1]: rest[0] }, by)) : say(`Settings:\n${Object.entries(await B.cfg()).filter(([k]) => k !== 'accounts').map(([k, v]) => `${k} = ${v}`).join('\n')}`)
@@ -565,8 +566,8 @@ async function admin(chatId, message, say) {
         return say(sub === 'approve' ? `✅ ${dev} approved — its numbers join the pool after their delivery check.` : '✅ Done')
       }
       const c = await B.cfg(), list = await G.status(), ago = (d) => (d ? `${Math.round((Date.now() - new Date(d).getTime()) / 60000)} min ago` : 'never')
-      return say([`📱 <b>Phone gateway</b> — BulkSMS sends from: <b>${c.route === 'phones' ? 'PHONES' : 'Spenza'}</b> (/bulkphones ${c.route === 'phones' ? 'off' : 'on'})`, `Per line: ${c.phoneDailyLimit} texts/day, ${c.phonePerMin}/min (/bulkset phoneDailyLimit 500 · /bulkset phonePerMin 6)`,
-        ...(list.length ? list.map(d => `\n${!d.approved ? '⏳' : d.online ? '🟢' : d.paused ? '⏸' : '🔴'} <b>${hEsc(d.name)}</b>${d.name !== d.id ? ` · ${d.id}` : ''}${d.model ? ` · ${hEsc(d.model)}` : ''}${!d.approved ? ` · waiting — /bulkphones approve ${d.id}` : ''} · seen ${ago(d.lastSeen)}${d.battery >= 0 ? ` · 🔋${d.battery}%${d.charging ? '⚡' : ''}` : ''}${d.smsLimit != null ? ` · Android limit ${d.smsLimit}` : ''}\n${d.lines.map(l => `   SIM ${l.slot >= 0 ? l.slot + 1 : '?'} ${l.number || '⚠️ number not set in the app'} ${hEsc(l.carrier)} · today ${l.today}/${c.phoneDailyLimit}`).join('\n') || '   no SIM reported'}`) : ['\nNo phones yet.']),
+      return say([`📱 <b>Phone gateway</b> — BulkSMS sends from: <b>${c.route === 'phones' ? 'PHONES' : 'Spenza'}</b> (/bulkphones ${c.route === 'phones' ? 'off' : 'on'})`, `Per line: ${c.phoneDailyLimit} texts/day, ${c.phonePerMin}/min · per phone: ${c.phoneDeviceDailyLimit}/day, one text at a time (/bulkset phoneDailyLimit 500 · phonePerMin 6 · phoneDeviceDailyLimit 1000)`,
+        ...(list.length ? list.map(d => `\n${!d.approved ? '⏳' : d.online ? '🟢' : d.paused ? '⏸' : '🔴'} <b>${hEsc(d.name)}</b>${d.name !== d.id ? ` · ${d.id}` : ''}${d.model ? ` · ${hEsc(d.model)}` : ''}${!d.approved ? ` · waiting — /bulkphones approve ${d.id}` : ''} · seen ${ago(d.lastSeen)}${d.battery >= 0 ? ` · 🔋${d.battery}%${d.charging ? '⚡' : ''}` : ''}${d.smsLimit != null ? ` · Android limit ${d.smsLimit}` : ''} · today ${d.lines.reduce((n, l) => n + l.today, 0)}/${c.phoneDeviceDailyLimit}\n${d.lines.map(l => `   SIM ${l.slot >= 0 ? l.slot + 1 : '?'} ${l.number || '⚠️ number not set in the app'} ${hEsc(l.carrier)} · today ${l.today}/${c.phoneDailyLimit}`).join('\n') || '   no SIM reported'}`) : ['\nNo phones yet.']),
         `\n📲 App: ${link}`, '/bulkphones approve|name|pause|resume|remove GW-XXXX · /bulkphones app'].join('\n'))
     }
     case '/bulkwebhook': { const r = await B.registerWebhook(process.env.SELF_URL); return say(`Webhook → ${r.url} for ${r.accounts.length} account(s)${r.simulated ? ' (simulated)' : ''}`) }
@@ -738,8 +739,28 @@ async function onGuardAction(q) {
   await BOT?.answerCallbackQuery(q.id, { text: r.error || `Done — ${what}` }).catch(() => {})
   return true
 }
+// Admin taps [Approve] / [Remove] under a new-phone alert → the phone joins (or is removed) and the alert shows the result.
+async function onPhoneAction(q, bot = BOT) {
+  const chatId = q.message?.chat?.id, mid = q.message?.message_id, adminId = process.env.TELEGRAM_ADMIN_CHAT_ID
+  if (!adminId || String(chatId) !== String(adminId)) { await bot?.answerCallbackQuery(q.id, { text: 'Admin only.' }).catch(() => {}); return true }
+  const [, act, dev] = String(q.data).split(':'), G = B.gateway, d = dev && await B.db().collection('bsGwDevices').findOne({ _id: dev })
+  let text, kbd = null
+  if (!d || !['a', 'r'].includes(act)) text = `⚠️ Phone ${hEsc(dev || '?')} not found.`
+  else if (d.removed) text = `🗑 <b>${hEsc(d.name)}</b> (${d._id}) was removed. To bring it back, open the Gateway app on it — it asks to join again.`
+  else if (act === 'r') { await G.setDevice(dev, { removed: true, approved: false }); text = `🗑 <b>${hEsc(d.name)}</b> (${d._id}) removed — it can't send. Opening the app again asks to join again.` }
+  else if (d.approved) { text = `✅ <b>${hEsc(d.name)}</b> (${d._id}) is already approved.`; kbd = { inline_keyboard: [[{ text: '🗑 Remove', callback_data: `gwd:r:${dev}` }]] } }
+  else {
+    await G.setDevice(dev, { approved: true, approvedBy: `admin:${chatId}`, approvedAt: new Date() }); await B.syncInventory(G.ID).catch(() => {})
+    text = `✅ <b>${hEsc(d.name)}</b> (${d._id}) approved — its numbers join the pool after their delivery check.\nName it: /bulkphones name ${d._id} Pixel-1 · status: /bulkphones`
+    kbd = { inline_keyboard: [[{ text: '🗑 Remove', callback_data: `gwd:r:${dev}` }]] }
+  }
+  await bot?.editMessageText(`🛰 <b>eSIM BulkSMS</b>\n${text}`, { chat_id: chatId, message_id: mid, parse_mode: 'HTML', ...(kbd ? { reply_markup: kbd } : {}) }).catch(() => {})
+  await bot?.answerCallbackQuery(q.id, { text: act === 'a' ? 'Approved' : 'Removed' }).catch(() => {})
+  return true
+}
 // Inline "Reply" under an incoming text → reply mode.
 async function onCallback(q, { set, state, saveInfo, send, lang = 'en' }) {
+  if (String(q.data || '').startsWith('gwd:')) return onPhoneAction(q)
   if (String(q.data || '').startsWith('bse-rv:')) return onReview(q, { saveInfo, send, lang })
   if (String(q.data || '').startsWith('bg:')) return onGuardAction(q)
   const sid = String(q.data || '').split(':')[1], chatId = q.message?.chat?.id
@@ -798,4 +819,4 @@ async function offerSend({ chatId, numbers, lang = 'en', fromBulk = false, send 
   return true
 }
 
-module.exports = { offerSend, askReviews, sendWinbacks, sendPendingTexts, PRODUCT_KEY, BTN, homeBtn, ADMIN_COMMANDS, handle, paid, paidFromWallet, showHome: (send, chatId, lang) => home(send, chatId, lang), admin, startNotices, onCallback, brand, init: (o) => { T = o; return B.init(o) } }
+module.exports = { onPhoneAction, offerSend, askReviews, sendWinbacks, sendPendingTexts, PRODUCT_KEY, BTN, homeBtn, ADMIN_COMMANDS, handle, paid, paidFromWallet, showHome: (send, chatId, lang) => home(send, chatId, lang), admin, startNotices, onCallback, brand, init: (o) => { T = o; return B.init(o) } }

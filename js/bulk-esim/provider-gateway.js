@@ -16,7 +16,10 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms))
 const hash = (t) => crypto.createHash('sha256').update(String(t)).digest('hex')
 const norm = (n) => { const x = String(n || '').replace(/[^\d+]/g, ''); return x.startsWith('+') ? x : x.length === 10 ? '+1' + x : x ? '+' + x : '' }
 const lineId = (dev, sub) => `gw-${dev}-${sub}`
+const deviceOf = (iccid) => { const x = String(iccid || ''); return x.startsWith('gw-') ? x.slice(3, x.lastIndexOf('-')) : null }
 const isGw = (id) => String(id || '') === ID
+// One-tap [Approve] / [Remove] buttons under a new-phone alert (handled in bot.js onPhoneAction).
+const approveKb = (ids) => ({ inline_keyboard: ids.map(id => [{ text: `✅ Approve ${id}`, callback_data: `gwd:a:${id}` }, { text: '🗑 Remove', callback_data: `gwd:r:${id}` }]) })
 const online = (d) => !!d && !!d.approved && !d.paused && !d.removed && !!d.lastSeen && Date.now() - new Date(d.lastSeen).getTime() < OFFLINE_MS
 const devices = () => C('bsGwDevices').find({ removed: { $ne: true } }).toArray()
 const err = (message, kind, status) => Object.assign(new Error(message), { kind, status: status || null })
@@ -106,7 +109,7 @@ const http = {
     if (!old && await C('bsGwDevices').countDocuments({ approved: { $ne: true }, removed: { $ne: true } }) >= 20) return { status: 429, body: { error: 'Too many phones waiting for approval' } }
     // A new install (or a removed phone coming back) must be approved again — its old token stops working.
     await C('bsGwDevices').updateOne({ _id: id }, { $set: { tokenHash: hash(token), hwHash: hash(hwId), model, approved: false, removed: false, registeredAt: new Date() }, $setOnInsert: { name: id, lines: [], createdAt: new Date() } }, { upsert: true })
-    require('./core').adminAlert(`📱 Phone <b>${old?.name && old.name !== id ? old.name + ' — ' : ''}${id}</b> (${model || 'Android'}) ${old ? 're-installed the gateway app' : 'wants to join as a BulkSMS gateway'}.\n/bulkphones approve ${id} · /bulkphones name ${id} Pixel-1 · /bulkphones remove ${id}`)
+    require('./core').adminAlert(`📱 Phone <b>${old?.name && old.name !== id ? old.name + ' — ' : ''}${id}</b> (${model || 'Android'}) ${old ? 're-installed the gateway app' : 'wants to join as a BulkSMS gateway'}.\nTap Approve to let it send, or Remove if you don't know this phone. Name it later: /bulkphones name ${id} Pixel-1`, approveKb([id]))
     return { status: 200, body: { deviceId: id, token, name: old?.name || id, approved: false } }
   },
   async heartbeat(req) {
@@ -184,8 +187,8 @@ async function watch(alert, once) {
   const block = `${day}-${Math.floor(new Date().getUTCHours() / 6)}` // reminder every 6 h while nothing is connected
   if (!up.length && await once(`gw-none:${block}`)) alert(approved.length ? `🚨 <b>Phone gateway: no phone connected</b> (${approved.length} approved, 0 online). BulkSMS can't send — texts wait in the queue. Check the phones' power, internet and the Gateway app.` : '🚨 <b>Phone gateway: no phone approved yet.</b> BulkSMS can\'t send. Install the app (/bulkphones app) and approve the phone.')
   const pending = all.filter(d => !d.approved)
-  if (pending.length && await once(`gw-pending:${day}`)) alert(`⏳ ${pending.length} phone(s) waiting for approval: ${pending.map(d => `/bulkphones approve ${d._id}`).join(' · ')}`)
+  if (pending.length && await once(`gw-pending:${day}`)) alert(`⏳ ${pending.length} phone(s) waiting for approval: ${pending.map(d => d._id).join(' · ')}`, approveKb(pending.slice(0, 8).map(d => d._id)))
   return { approved: approved.length, online: up.length }
 }
 
-module.exports = { watch, ID, isGw, bind, online, onlineLineCount, lineId, deviceIdOf, setDevice, status, http, name: 'phones', MAX_ACCOUNTS: 1, dry, configured: () => true, sharedMain: () => false, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription: ok, credit, plan, provision, replaceNumber, setSms: ok, assign: ok, registerWebhook, norm }
+module.exports = { watch, ID, isGw, bind, online, onlineLineCount, lineId, deviceOf, deviceIdOf, setDevice, status, http, name: 'phones', MAX_ACCOUNTS: 1, dry, configured: () => true, sharedMain: () => false, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription: ok, credit, plan, provision, replaceNumber, setSms: ok, assign: ok, registerWebhook, norm }
