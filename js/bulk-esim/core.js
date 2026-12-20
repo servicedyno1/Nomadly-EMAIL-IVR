@@ -437,7 +437,10 @@ async function syncAccount(sims, account, c0) {
     if (/SUSPEND|DEACTIV|BLOCK/.test(st) && e.status !== 'suspended') { await setEsim(e._id, 'suspended', { ...set, note: `provider ${st}` }); alert(`⚠️ ${e._id} ${e.msisdn || ''} suspended by provider (${st}).`); await autoReplace({ ...e, ...set }, `suspended by provider (${st})`, await cfg()); continue }
     await C('bsEsims').updateOne({ _id: e._id }, { $set: set })
     if (e.status === 'provisioning' && msisdn) await setEsim(e._id, 'testing')
-    if (e.status === 'retired' && msisdn) { await setEsim(e._id, 'testing', { note: 'account re-connected', recvMiss: 0, sendMiss: 0, apiFails: 0 }); alert(`♻️ ${e._id} ${msisdn} is back (${P.isGw(account) ? 'its SIM is in the phone again' : `Spenza ${acctLabel(account)} re-connected`}) — re-checking it before use.`) }
+    if (e.status === 'retired' && msisdn) {
+      // A returning line proves itself again: earlier passes don't count, old health is cleared so the instant check picks it up.
+      await C('bsTests').updateMany({ esimId: e._id, type: 'check', kind: 'pre_use', result: { $in: ['passed', 'no_delivery', 'no_return'] } }, { $set: { result: 'superseded' } })
+      await setEsim(e._id, 'testing', { note: 'account re-connected', recvMiss: 0, sendMiss: 0, apiFails: 0, health: 'unknown' }); alert(`♻️ ${e._id} ${msisdn} is back (${P.isGw(account) ? 'its SIM is in the phone again' : `Spenza ${acctLabel(account)} re-connected`}) — re-checking it before use.`) }
   }
   if (P.isGw(account)) await retireMissing(sims, account)
 }

@@ -28,11 +28,12 @@ const R = String(1000 + Math.floor(Math.random() * 8999)), A = `+1202555${R}`, B
 
     // SIM 1 swapped for a new eSIM
     n = alerts.length
-    await hb(reg.body.token, [L3, L2])
+    const r1 = await hb(reg.body.token, [L3, L2])
     const a = since(n)
+    t(r1.body.selfTest === true && /two-way SIM test/.test(a), 'SIM added → phone told to run the two-way SIM test now', JSON.stringify(r1.body))
     t(/SIM change/.test(a) && a.includes(`➕ Added: SIM 1 ${Cn} — US Mobile Wi-Fi Calling`) && a.includes(`➖ Removed: SIM 1 ${A} — vodafone NL`), 'alert names added + removed SIM with slot, number and carrier', a)
-    n = alerts.length; await hb(reg.body.token, [L3, L2])
-    t(!/SIM change/.test(since(n)), 'same SIMs again: no repeat alert')
+    n = alerts.length; const r2 = await hb(reg.body.token, [L3, L2])
+    t(!/SIM change/.test(since(n)) && !r2.body.selfTest, 'same SIMs again: no repeat alert, no new SIM test')
     n = alerts.length; await hb(reg.body.token, []); await hb(reg.body.token, [L3, L2])
     t(!/SIM change/.test(since(n)), 'empty report (reboot) then same SIMs: no alert', since(n))
 
@@ -63,8 +64,13 @@ const R = String(1000 + Math.floor(Math.random() * 8999)), A = `+1202555${R}`, B
     await E.updateOne({ _id: tl._id }, { $set: { status: 'testing' } })
 
     // SIM put back → line returns for a new check
+    const la0 = await line(A)
+    await C('bsTests').insertOne({ esimId: la0._id, type: 'check', kind: 'pre_use', result: 'passed', at: new Date(Date.now() - 3600e3) })
+    await E.updateOne({ _id: la0._id }, { $set: { health: 'technically_failed' } })
+    await E.updateMany({ msisdn: Bn, iccid: new RegExp(`^gw-${dev}-`) }, { $set: { status: 'available', health: 'healthy' } })
     n = alerts.length; await hb(reg.body.token, [L1, L2]); await B.checkNewLines()
     t((await line(A)).status === 'testing' && /SIM is in the phone again/.test(since(n)), 'SIM put back → line re-checked before use', since(n))
+    t(!!(await C('bsTests').findOne({ esimId: la0._id, kind: 'pre_use', result: 'pending' })) && !(await C('bsTests').findOne({ esimId: la0._id, kind: 'pre_use', result: 'passed' })), 'returned line gets a fresh check at once — old pass and old "technically failed" are not reused', JSON.stringify(await C('bsTests').find({ esimId: la0._id }).toArray()))
     // Line replaced because its SIM was missing → SIM back: new check at once (no 2-day rest)
     const la = await line(A); await E.updateOne({ _id: la._id }, { $set: { status: 'replaced', note: 'auto: technically failed', updatedAt: new Date() } })
     n = alerts.length; await hb(reg.body.token, [L3, L2]); await hb(reg.body.token, [L1, L2]); await B.checkNewLines()

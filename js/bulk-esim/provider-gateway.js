@@ -26,7 +26,7 @@ function simChange(d, lines) {
   const added = lines.filter(l => !old.has(key(l))), gone = was.filter(l => !now.has(key(l)))
   if (!added.length && !gone.length) return false
   const row = (l) => `SIM ${l.slot >= 0 ? l.slot + 1 : '?'} ${l.number || '(no number yet)'} — ${esc(l.carrier || 'unknown carrier')}`
-  require('./core').adminAlert(`📶 Phone ${tag({ ...d, lines })}: SIM change\n${added.map(l => `➕ Added: ${row(l)}`).concat(gone.map(l => `➖ Removed: ${row(l)}`)).join('\n')}${added.length ? '\nNew lines join the pool only after a delivery check — starting it now.' : ''}${gone.length ? '\nRemoved lines are retired in about 10 min if the SIM stays out.' : ''}`)
+  require('./core').adminAlert(`📶 Phone ${tag({ ...d, lines })}: SIM change\n${added.map(l => `➕ Added: ${row(l)}`).concat(gone.map(l => `➖ Removed: ${row(l)}`)).join('\n')}${added.length ? `\nNew lines join the pool only after a delivery check — starting it now${lines.filter(l => l.number).length >= 2 ? ', plus a two-way SIM test between the numbers (result in ~2–4 min)' : ''}.` : ''}${gone.length ? '\nRemoved lines are retired in about 10 min if the SIM stays out.' : ''}`)
   return added.some(l => l.number)
 }
 // Phone's own report of why lines may be missing (permissions, SIM slots, eSIM profiles) — small, typed fields only.
@@ -174,10 +174,12 @@ const http = {
     await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { lines, ...(lines.length ? { lastLines: lines } : {}), lastSeen: new Date(), battery: Number(b.battery ?? -1), charging: !!b.charging, signal: lines.reduce((m, l) => (l.signal != null && (m == null || l.signal > m) ? l.signal : m), null), diag: cleanDiag(b.diag), ...(b.selfTest ? { selfTest: cleanSelfTest(b.selfTest) } : {}), appVersion: String(b.appVersion || '').slice(0, 20), versionCode: Number(b.versionCode) || null, managed: !!b.managed, limitControl: !!b.limitControl, smsLimit: b.smsLimit ?? null }, ...(d.rebootReq || d.selfTestReq ? { $unset: { ...(d.rebootReq ? { rebootReq: 1 } : {}), ...(d.selfTestReq ? { selfTestReq: 1 } : {}) } } : {}) })
     if (b.selfTest) require('./core').adminAlert(selfTestText({ ...d, lines }, cleanSelfTest(b.selfTest)))
     if (gotSim && d.approved) require('./core').checkNewLines()
+    // New / returned SIM with another numbered SIM in the phone: the phone texts each way between them right now.
+    const pairTest = gotSim && lines.filter(l => l.number).length >= 2
     // Managed (QR-provisioned) phones update themselves silently and can be rebooted from the bot.
     const app = appInfo(), update = d.approved && app && Number(b.versionCode) < app.versionCode ? { versionCode: app.versionCode, url: apkUrl() } : null
     const smsLimit = Number((await require('./core').cfg()).phoneSmsLimit) || 0
-    return { status: 200, body: { ok: true, id: d._id, name: d.name, approved: !!d.approved, paused: !!d.paused, ...(smsLimit > 0 ? { smsLimit } : {}), ...(update ? { update } : {}), ...(d.rebootReq && d.approved ? { reboot: true } : {}), ...(d.selfTestReq && d.approved ? { selfTest: true } : {}) } }
+    return { status: 200, body: { ok: true, id: d._id, name: d.name, approved: !!d.approved, paused: !!d.paused, ...(smsLimit > 0 ? { smsLimit } : {}), ...(update ? { update } : {}), ...(d.rebootReq && d.approved ? { reboot: true } : {}), ...((d.selfTestReq || pairTest) && d.approved ? { selfTest: true } : {}) } }
   },
   async jobs(req) {
     const d = await auth(req); if (!d) return deny
