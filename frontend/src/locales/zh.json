@@ -310,8 +310,8 @@
       "qaOpenD": "在新标签页中查看在线网站。",
       "qaEmail": "创建邮箱",
       "qaEmailD": "在您的域名上设置邮箱。",
-      "qaRenew": "续费或升级",
-      "qaRenewD": "在 Telegram 机器人中管理账单和升级。",
+      "qaRenew": "续费套餐",
+      "qaRenewD": "在 Telegram 机器人中续费。",
       "qaBuy": "购买其他套餐",
       "qaBuyD": "在商店中托管另一个网站。",
       "daysLeft_one": "剩余 {{count}} 天",
@@ -323,7 +323,11 @@
       "expAutoOn": "自动续费已开启。我们将从您的钱包续费，请确保余额充足。",
       "expAutoOff": "自动续费已关闭。请立即续费，保持网站在线。",
       "expExpiredBody": "请立即续费，保持网站在线并确保文件安全。",
-      "expRenewNow": "立即续费"
+      "expRenewNow": "立即续费",
+      "upgrade": "升级",
+      "qaUpgrade": "升级套餐",
+      "qaUpgradeWeekly": "升级为月付套餐 — 更多域名和蜜罐陷阱。付款前在机器人中查看价格。",
+      "qaUpgradePremium": "升级到 Golden — 无限域名和访客验证码。付款前在机器人中查看价格。"
     },
     "more": "更多"
   },

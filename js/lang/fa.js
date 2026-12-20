@@ -2070,6 +2070,12 @@ renewTerminated: hostingBtn => `❌ این حساب هاستینگ به دلیل
 renewalPriceChangedNotice: (domain, plan, oldPrice, newPrice, nextDate, autoRenew) => `ℹ️ <b>قیمت تمدید به‌روز شد</b>\n\nهاستینگ <b>${domain}</b> شما روی <b>${plan}</b> است. قیمت تمدید آن اکنون <b>$${newPrice}</b> (قبلاً $${oldPrice}) است تا با پلن فعلی شما مطابقت داشته باشد.${nextDate ? `\n\n📅 تمدید بعدی: <b>${new Date(nextDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}</b>${autoRenew ? ' — تمدید خودکار فعال است، لطفاً موجودی کافی در کیف پول داشته باشید.' : ''}` : ''}\n\nهیچ مبلغی اکنون کسر نشده و تمدیدهای قبلی تغییری نکرده‌اند.`,
 // دکمه‌های صورت‌حساب هر دامنه
 billingRenewBtn: domain => `🔄 تمدید الان — ${domain}`,
+billingUpgradeBtn: domain => `⬆️ ارتقا — ${domain}`,
+billingUpgradeHint: to => `   ⬆️ ارتقا ممکن است: ${to}`,
+planViewUpgradeHint: '⬆️ <b>دامنه یا امکانات بیشتری می‌خواهید؟</b> دکمه <b>⬆️ ارتقای هاستینگ</b> را در پایین بزنید — قیمت دقیق قبل از پرداخت نمایش داده می‌شود.',
+upgradeTargetPremium: 'Premium Anti-Red HostPanel (۳۰ روز)',
+upgradeTargetGolden: 'Golden Anti-Red HostPanel (۳۰ روز)',
+upgradeTargetOr: ' یا ',
 billingToggleAutoRenewBtn: domain => `🔁 تغییر وضعیت تمدید خودکار — ${domain}`,
 // وضعیت تغییر تمدید خودکار
 autoRenewTurnedOn: domain => `✅ تمدید خودکار برای <b>${domain}</b> اکنون <b>فعال</b> است. پلن شما به صورت خودکار پس از انقضا تمدید خواهد شد.`,

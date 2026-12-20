@@ -310,8 +310,8 @@
       "qaOpenD": "See your live site in a new tab.",
       "qaEmail": "Create an email",
       "qaEmailD": "Set up a mailbox on your domain.",
-      "qaRenew": "Renew or upgrade",
-      "qaRenewD": "Manage billing and upgrades in the Telegram bot.",
+      "qaRenew": "Renew plan",
+      "qaRenewD": "Renew in the Telegram bot.",
       "qaBuy": "Buy another plan",
       "qaBuyD": "Host another site from the store.",
       "daysLeft_one": "{{count}} day left",
@@ -323,7 +323,11 @@
       "expAutoOn": "Auto-renew is on. We'll renew from your wallet, so make sure it has enough balance.",
       "expAutoOff": "Auto-renew is off. Renew now so your site stays online.",
       "expExpiredBody": "Renew now to keep your site online and your files safe.",
-      "expRenewNow": "Renew now"
+      "expRenewNow": "Renew now",
+      "upgrade": "Upgrade",
+      "qaUpgrade": "Upgrade plan",
+      "qaUpgradeWeekly": "Move to a monthly plan — more domains and Honeypot traps. See the price in the bot before paying.",
+      "qaUpgradePremium": "Go Golden — unlimited domains and Visitor Captcha. See the price in the bot before paying."
     },
     "more": "More"
   },

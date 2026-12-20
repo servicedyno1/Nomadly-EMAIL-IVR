@@ -310,8 +310,8 @@
       "qaOpenD": "Voyez votre site en ligne dans un nouvel onglet.",
       "qaEmail": "Créer un e-mail",
       "qaEmailD": "Créez une boîte mail sur votre domaine.",
-      "qaRenew": "Renouveler ou améliorer",
-      "qaRenewD": "Gérez la facturation et les améliorations dans le bot Telegram.",
+      "qaRenew": "Renouveler le plan",
+      "qaRenewD": "Renouvelez dans le bot Telegram.",
       "qaBuy": "Acheter une autre offre",
       "qaBuyD": "Hébergez un autre site depuis la boutique.",
       "daysLeft_one": "{{count}} jour restant",
@@ -323,7 +323,11 @@
       "expAutoOn": "Le renouvellement auto est activé. Nous renouvellerons depuis votre portefeuille : vérifiez que le solde suffit.",
       "expAutoOff": "Le renouvellement auto est désactivé. Renouvelez maintenant pour garder votre site en ligne.",
       "expExpiredBody": "Renouvelez maintenant pour garder votre site en ligne et vos fichiers en sécurité.",
-      "expRenewNow": "Renouveler"
+      "expRenewNow": "Renouveler",
+      "upgrade": "Améliorer",
+      "qaUpgrade": "Améliorer le plan",
+      "qaUpgradeWeekly": "Passez à un plan mensuel — plus de domaines et pièges Honeypot. Prix affiché dans le bot avant paiement.",
+      "qaUpgradePremium": "Passez au Golden — domaines illimités et Visitor Captcha. Prix affiché dans le bot avant paiement."
     },
     "more": "Plus"
   },

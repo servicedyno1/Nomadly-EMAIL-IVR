@@ -13446,7 +13446,7 @@ Enter new value:`), bc)
       send(chatId, text, k.of(buttons))
     },
 
-    // 💳 My Plan / Billing — central place to renew & toggle auto-renew
+    // 💳 My Plan / Billing — central place to renew, upgrade & toggle auto-renew
     billingMenu: async () => {
       await set(state, chatId, 'action', a.billingMenu)
       const plans = await cpanelAccounts.find({ chatId: String(chatId), terminatedOnWhm: { $ne: true }, deleted: { $ne: true } }).toArray()
@@ -13460,9 +13460,11 @@ Enter new value:`), bc)
         const isExpired = p.expiryDate && new Date(p.expiryDate) < new Date()
         const autoRenewLabel = p.autoRenew !== false ? trans('t.autoRenewOn') : trans('t.autoRenewOff')
         const status = p.suspended ? trans('t.statusSuspended') : isExpired ? trans('t.statusExpired') : trans('t.statusActive')
-        text += `<b>${p.domain}</b> (${p.plan})\n   ${status} · ${trans('t.expiresLabel')} ${expiry}\n   ${trans('t.autoRenewFieldLabel')} ${autoRenewLabel}\n\n`
+        const ups = hostingUpgradeTargets(p.plan)
+        text += `<b>${p.domain}</b> (${p.plan})\n   ${status} · ${trans('t.expiresLabel')} ${expiry}\n   ${trans('t.autoRenewFieldLabel')} ${autoRenewLabel}\n${ups.length ? trans('t.billingUpgradeHint', ups.map(k => trans(`t.${k}`)).join(trans('t.upgradeTargetOr'))) + '\n' : ''}\n`
         // Per-domain billing actions
         billingButtons.push([trans('t.billingRenewBtn', p.domain)])
+        if (ups.length) billingButtons.push([trans('t.billingUpgradeBtn', p.domain)])
         billingButtons.push([trans('t.billingToggleAutoRenewBtn', p.domain)])
       }
       billingButtons.push(['↩️ Back'])
@@ -13514,15 +13516,15 @@ Enter new value:`), bc)
       if (weeklyPlan && atLimit) {
         text += `\n\n` + trans('t.planViewMultiHostUpsell')
       }
+      const hasUpgradePath = hostingUpgradeTargets(plan.plan).length > 0
+      if (hasUpgradePath) text += `\n\n` + trans('t.planViewUpgradeHint')
       if (plan.primaryCfBlocked) text = `${_RF.t(lang, 'banner', plan.domain)}\n\n${text}`
 
       // Renew is offered from 14 days before expiry until the plan is deleted (grace period included).
       const renewOpen = !!plan.expiryDate && new Date(plan.expiryDate).getTime() - Date.now() <= 14 * 86400000
-      const buttons = renewOpen ? [[user.renewHostingPlan], [user.revealCredentials]] : [[user.revealCredentials]]
+      // Upgrade sits right under Renew so it's easy to find.
+      const buttons = [...(renewOpen ? [[user.renewHostingPlan]] : []), ...(hasUpgradePath ? [[user.upgradeHostingPlan]] : []), [user.revealCredentials]]
       if (plan.primaryCfBlocked) buttons.unshift([_RF.btn(lang)])
-      const planLowercase = (plan.plan || '').toLowerCase()
-      const hasUpgradePath = planLowercase.includes('week') || (planLowercase.includes('premium') && !planLowercase.includes('week'))
-      if (hasUpgradePath) buttons.push([user.upgradeHostingPlan])
       // Visitor Captcha (Gold-only feature) — show locked button for non-Gold users
       const isGoldPlan = /Golden Anti-Red HostPanel/i.test(plan.plan || '')
       buttons.push([isGoldPlan ? user.manageVisitorCaptcha : user.manageVisitorCaptchaLocked])
@@ -17486,6 +17488,17 @@ All verified numbers generated during sourcing.`))
 
     // Detect localized per-domain billing buttons (🔄 Renew Now — <domain> / 🔁 Toggle Auto-Renew — <domain>)
     // The labels are translated, so we match against the user's actual generated labels.
+    // ⬆️ Upgrade — <domain>: open the standard upgrade menu for that plan (handled under viewHostingPlan below).
+    if (typeof message === 'string' && message.startsWith('⬆️ ') && message.includes(' — ')) {
+      const upDomain = message.split(' — ').pop().trim()
+      if (message === trans('t.billingUpgradeBtn', upDomain) && await cpanelAccounts.findOne({ chatId: String(chatId), domain: upDomain, deleted: { $ne: true } })) {
+        await saveInfo('selectedHostingDomain', upDomain)
+        info = { ...info, selectedHostingDomain: upDomain }
+        await set(state, chatId, 'action', a.viewHostingPlan)
+        action = a.viewHostingPlan
+        message = user.upgradeHostingPlan
+      }
+    }
     const isRenewBtn = typeof message === 'string' && message.startsWith('🔄 ') && message.includes(' — ')
     const isToggleBtn = typeof message === 'string' && message.startsWith('🔁 ') && message.includes(' — ')
     if (isRenewBtn || isToggleBtn) {
@@ -41265,6 +41278,13 @@ if (process.env.SKIP_WEBHOOK_SYNC === 'true') {
 // ── Honeypot Routes (receive reports from CF Workers + analytics) ──
 honeypotService.createHoneypotRoutes(app)
 
+// Hosting upgrade paths (same rules as the ⬆️ Upgrade Hosting flow): weekly → Premium/Golden monthly, Premium monthly → Golden.
+function hostingUpgradeTargets(planName) {
+  const p = String(planName || '').toLowerCase()
+  if (p.includes('week')) return ['upgradeTargetPremium', 'upgradeTargetGolden']
+  if (p.includes('premium')) return ['upgradeTargetGolden']
+  return []
+}
 const addFundsTo = async (walletOf, chatId, coin, valueIn, lang) => {
   // Ensure chatId is always string for database consistency
   chatId = String(chatId)
