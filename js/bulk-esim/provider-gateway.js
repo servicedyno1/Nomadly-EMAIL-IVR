@@ -16,6 +16,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms))
 const hash = (t) => crypto.createHash('sha256').update(String(t)).digest('hex')
 const norm = (n) => { const x = String(n || '').replace(/[^\d+]/g, ''); return x.startsWith('+') ? x : x.length === 10 ? '+1' + x : x ? '+' + x : '' }
 const lineId = (dev, sub) => `gw-${dev}-${sub}`
+const deviceOf = (iccid) => { const x = String(iccid || ''); return x.startsWith('gw-') ? x.slice(3, x.lastIndexOf('-')) : null }
 const isGw = (id) => String(id || '') === ID
 const online = (d) => !!d && !!d.approved && !d.paused && !d.removed && !!d.lastSeen && Date.now() - new Date(d.lastSeen).getTime() < OFFLINE_MS
 const devices = () => C('bsGwDevices').find({ removed: { $ne: true } }).toArray()
@@ -188,4 +189,4 @@ async function watch(alert, once) {
   return { approved: approved.length, online: up.length }
 }
 
-module.exports = { watch, ID, isGw, bind, online, onlineLineCount, lineId, deviceIdOf, setDevice, status, http, name: 'phones', MAX_ACCOUNTS: 1, dry, configured: () => true, sharedMain: () => false, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription: ok, credit, plan, provision, replaceNumber, setSms: ok, assign: ok, registerWebhook, norm }
+module.exports = { watch, ID, isGw, bind, online, onlineLineCount, lineId, deviceOf, deviceIdOf, setDevice, status, http, name: 'phones', MAX_ACCOUNTS: 1, dry, configured: () => true, sharedMain: () => false, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription: ok, credit, plan, provision, replaceNumber, setSms: ok, assign: ok, registerWebhook, norm }
