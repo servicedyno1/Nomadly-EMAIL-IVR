@@ -32,8 +32,9 @@ public class GatewaySmsReceiver extends BroadcastReceiver {
         }
         // SIM self-test text: note which SIM got it, don't forward it as a reply.
         for (java.util.Iterator<Map.Entry<String, StringBuilder>> it = byFrom.entrySet().iterator(); it.hasNext(); ) {
-            java.util.regex.Matcher mt = GatewayService.SELF.matcher(it.next().getValue().toString().trim());
-            if (mt.matches()) { GatewayService.selfGot.put(mt.group(1), subId); it.remove(); }
+            Map.Entry<String, StringBuilder> en = it.next();
+            java.util.regex.Matcher mt = GatewayService.SELF.matcher(en.getValue().toString().trim());
+            if (mt.matches()) { GatewayService.selfFrom.put(mt.group(1), en.getKey()); GatewayService.selfGot.put(mt.group(1), subId); it.remove(); }
         }
         if (byFrom.isEmpty()) return;
         try {

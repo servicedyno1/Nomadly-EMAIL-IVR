@@ -228,6 +228,7 @@ public class GatewayService extends Service {
     // ---------- SIM self-test: each SIM texts the other; shows exactly which SIM sent, Android's result and whether it arrived ----------
     static volatile boolean selfTestWanted = false;
     static final java.util.concurrent.ConcurrentHashMap<String, Integer> selfGot = new java.util.concurrent.ConcurrentHashMap<>();
+    static final java.util.concurrent.ConcurrentHashMap<String, String> selfFrom = new java.util.concurrent.ConcurrentHashMap<>();
     static final java.util.regex.Pattern SELF = java.util.regex.Pattern.compile("^Nomadly line test ([0-9a-f]{4})$");
 
     private void runSelfTest() {
@@ -251,7 +252,7 @@ public class GatewayService extends Service {
                 Integer got = null;
                 for (int i = 0; i < 120 && got == null && running; i++) { got = selfGot.remove(code); if (got == null) Thread.sleep(1000); }
                 r.put("received", got != null);
-                if (got != null) r.put("receivedOnSub", got).put("secs", (System.currentTimeMillis() - t0) / 1000);
+                if (got != null) r.put("receivedOnSub", got).put("receivedFrom", String.valueOf(selfFrom.remove(code))).put("secs", (System.currentTimeMillis() - t0) / 1000);
                 res.put(r);
             }
             out.put("results", res);

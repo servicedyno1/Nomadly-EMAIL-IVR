@@ -28,13 +28,13 @@ function cleanDiag(x) {
 function cleanSelfTest(x) {
   if (!x || typeof x !== 'object') return null
   const s = (v, n = 80) => (v == null ? null : String(v).slice(0, n)), n = (v) => (Number.isFinite(v) ? v : null)
-  return { at: n(x.at) ? new Date(x.at) : new Date(), error: s(x.error, 160), results: (Array.isArray(x.results) ? x.results : []).slice(0, 4).map(r => ({ from: s(r.from, 20), to: s(r.to, 20), fromSub: n(r.fromSub), fromSlot: n(r.fromSlot), toSub: n(r.toSub), send: s(r.send, 20), sendSecs: n(r.sendSecs), radioError: n(r.radioError), received: r.received === true, receivedOnSub: n(r.receivedOnSub), secs: n(r.secs), error: s(r.error, 160) })) }
+  return { at: n(x.at) ? new Date(x.at) : new Date(), error: s(x.error, 160), results: (Array.isArray(x.results) ? x.results : []).slice(0, 4).map(r => ({ from: s(r.from, 20), to: s(r.to, 20), fromSub: n(r.fromSub), fromSlot: n(r.fromSlot), toSub: n(r.toSub), send: s(r.send, 20), sendSecs: n(r.sendSecs), radioError: n(r.radioError), received: r.received === true, receivedOnSub: n(r.receivedOnSub), receivedFrom: s(r.receivedFrom, 20), secs: n(r.secs), error: s(r.error, 160) })) }
 }
 const ANDROID_SEND = { ok: 'sent', unconfirmed: 'Android never confirmed', 'error 1': 'generic failure (carrier refused)', 'error 2': 'radio off', 'error 3': 'bad message', 'error 4': 'no service', 'error 5': 'Android sending limit', 'error 6': 'fixed-dialling block', 'error 7': 'short codes blocked' }
 function selfTestText(d, t) {
   if (!t) return `🧪 Phone ${tag(d)}: SIM test result unreadable.`
   if (t.error) return `🧪 Phone ${tag(d)} SIM test: ${esc(t.error)}`
-  const lines = t.results.map(r => `${r.received ? '✅' : '❌'} SIM ${r.fromSlot != null ? r.fromSlot + 1 : '?'} ${r.from || '?'} → ${r.to || '?'}: ${r.error ? esc(r.error) : r.received ? `arrived in ${r.secs}s${r.receivedOnSub != null && r.receivedOnSub !== r.toSub ? ` (⚠️ but on SIM sub ${r.receivedOnSub})` : ''}` : `NOT received — Android: ${ANDROID_SEND[r.send] || r.send}${r.radioError ? `, radio error ${r.radioError}` : ''}`}`)
+  const lines = t.results.map(r => `${r.received ? '✅' : '❌'} SIM ${r.fromSlot != null ? r.fromSlot + 1 : '?'} ${r.from || '?'} → ${r.to || '?'}: ${r.error ? esc(r.error) : r.received ? `arrived in ${r.secs}s${r.receivedFrom ? ` from ${esc(r.receivedFrom)}${String(r.receivedFrom).replace(/\D/g, '').slice(-10) === String(r.from || '').replace(/\D/g, '').slice(-10) ? '' : ' (⚠️ not the sending SIM’s number)'}` : ''}${r.receivedOnSub != null && r.receivedOnSub !== r.toSub ? ` (⚠️ but on SIM sub ${r.receivedOnSub})` : ''}` : `NOT received — Android: ${ANDROID_SEND[r.send] || r.send}${r.radioError ? `, radio error ${r.radioError}` : ''}`}`)
   const ok = t.results.length === 2 && t.results.every(r => r.received)
   return `🧪 Phone ${tag(d)} SIM test ${ok ? 'passed — both SIMs send and receive.' : 'found a problem:'}\n${lines.join('\n')}${ok ? '' : '\nSent but not received usually means the carrier or roaming partner drops the text (weak signal, SMS roaming off, plan without SMS).'}`
 }
