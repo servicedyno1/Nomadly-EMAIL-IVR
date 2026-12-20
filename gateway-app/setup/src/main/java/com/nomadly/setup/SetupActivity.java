@@ -59,7 +59,7 @@ public class SetupActivity extends Activity {
     private void tick() { render(); ui.postDelayed(this::tick, 1500); }
 
     private void loadLatest() {
-        try { latest = new JSONObject(get(BuildConfig.SERVER_URL + "/api/sms-app/gateway.json")).optInt("versionCode"); } catch (Exception e) { busy = "Can't reach the server — check the internet connection"; }
+        try { latest = new JSONObject(get(BuildConfig.SERVER_URL + "/api/sms-app/gateway.json")).optInt("versionCode"); } catch (Exception e) { latest = 0; }
         ui.post(this::render);
     }
 
