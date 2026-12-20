@@ -35,6 +35,15 @@ const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     await admin('/bulkphones'); const st1 = out.pop(); ok('status: low limit → tap Lift in the app', /Android limit 30 — tap Lift in the app/.test(st1))
     await hb({ versionCode: app.versionCode, smsLimit: 10000, limitControl: true })
     await admin('/bulkphones'); ok('status: unlocked phone → set from bot', /Android limit 10000 \(set from bot\)/.test(out[out.length - 1]))
+    await hb({ versionCode: app.versionCode, lines: [], diag: { permSms: true, permPhone: true, modems: 2, simStates: ['absent', 'absent'], activeSubs: 0, esimProfiles: 2, airplane: false, junk: 'x'.repeat(999) } })
+    await admin('/bulkphones'); ok('no lines → plain reason from the phone (eSIMs switched off)', /no SIM lines — 2 eSIM\(s\) downloaded but switched off/.test(out.pop()))
+    const dg = (await db.collection('bsGwDevices').findOne({ _id: r.deviceId })).diag
+    ok('diag stored without unknown fields', dg.esimProfiles === 2 && !('junk' in dg))
+    await hb({ versionCode: app.versionCode, lines: [], diag: { permPhone: false } }); await admin('/bulkphones'); ok('no lines + phone permission off → says so', /Phone permission is off/.test(out.pop()))
+    await hb({ versionCode: app.versionCode, lines: [{ subId: 5, slot: 0, number: '+12025550111', carrier: 'T-Mobile', signal: 3 }], diag: { permPhone: true, activeSubs: 1 } })
+    await admin('/bulkphones'); const st2 = out.pop(); ok('line shows signal bars', /📶▮▮▮▯/.test(st2) && !/no SIM lines/.test(st2))
+    ok('device signal = best line', (await db.collection('bsGwDevices').findOne({ _id: r.deviceId })).signal === 3)
+    await db.collection('bsEsims').updateMany({ iccid: new RegExp(`^gw-${r.deviceId}`) }, { $set: { status: 'replaced', note: 'test' } })
     await admin('/bulkphones'); ok('/bulkphones lists version and the setup command', /\/bulkphones setup/.test(out.pop()))
   } catch (e) { fail++; console.log('❌ crashed', e.stack) } finally {
     for (const id of ids) await db.collection('bsGwDevices').updateOne({ _id: id }, { $set: { removed: true, approved: false, note: 'test' } })
