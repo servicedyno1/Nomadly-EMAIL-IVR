@@ -1497,7 +1497,8 @@ const singleReviews = (ids) => C('bsReviews').find({ cid: { $in: ids }, stars: {
 const userIdList = async (cid) => (await C('bsCustomers').find({ _id: sameUser(cid) }).project({ _id: 1 }).toArray()).map(x => x._id)
 // Decide whether this customer's single texts are now paid. Persists the decision so it is cheap and permanent.
 async function singleTextMode(cid) {
-  const cu = await C('bsCustomers').findOne({ _id: cid }, { projection: { smsPaid: 1 } })
+  const cu = await C('bsCustomers').findOne({ _id: cid }, { projection: { smsPaid: 1, smsExempt: 1 } })
+  if (cu?.smsExempt) return { paid: false, price: 0, freeLeft: Infinity }
   if (cu?.smsPaid) return { paid: true, price: SINGLE_TEXT_PRICE, minBalance: SINGLE_TEXT_MIN_BALANCE }
   const ids = await userIdList(cid)
   const reviews = ids.length ? await singleReviews(ids) : []

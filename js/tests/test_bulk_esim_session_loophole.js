@@ -31,7 +31,13 @@ let pass = 0, fail = 0; const ok = (c, m, x = '') => { c ? pass++ : fail++; cons
   await put(cid, 3, 's_conv3')
   ok((await B.singleTextMode(cid)).paid === true, '3 conversation replies alone → paid')
 
-  for (const s of [1, 2, 3]) { await C('bsCustomers').deleteOne({ _id: `${base}${s}` }); await C('bsMessages').deleteMany({ cid: `${base}${s}` }); await C('bsReviews').deleteMany({ cid: `${base}${s}` }) }
+  // 4) An exempt account (e.g. admin) never pays no matter how much it sends.
+  cid = `${base}4`; await reset(cid); await C('bsCustomers').updateOne({ _id: cid }, { $set: { smsExempt: true } })
+  await put(cid, 5); await put(cid, 5, 's_conv4')
+  const m4 = await B.singleTextMode(cid)
+  ok(m4.paid === false && m4.freeLeft === Infinity, 'exempt account stays free after 10 texts', `paid=${m4.paid} freeLeft=${m4.freeLeft}`)
+
+  for (const s of [1, 2, 3, 4]) { await C('bsCustomers').deleteOne({ _id: `${base}${s}` }); await C('bsMessages').deleteMany({ cid: `${base}${s}` }); await C('bsReviews').deleteMany({ cid: `${base}${s}` }) }
   await cl.close()
   console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0)
 })().catch(e => { console.error(e); process.exit(1) })
