@@ -455,6 +455,7 @@ function checkNewLines() {
       await setEsim(e._id, 'available', { health: 'healthy', lastOkAt: new Date() })
       alert(`✅ ${e._id} ${e.msisdn}${AUX.includes(e.role) ? ` (${e.role} line)` : ''} passed checks and joined the pool.`)
     }
+    await reconcilePhoneTester(c)
   }).catch(err => S.log(`[BulkESIM] new-line check failed: ${err.message}`))
   return newLinesRun
 }
@@ -484,6 +485,21 @@ async function handTester(old, account) {
   await C('bsEsims').updateOne({ _id: nt._id }, { $set: { role: 'tester', promotedAt: new Date(), promotedFrom: old._id } })
   incident('tester_promoted', { from: old._id, to: nt._id, reason: 'sim_removed' })
   return nt
+}
+// Phones: the test role floats to whatever line is actually delivering. If no healthy test line is left but another phone line
+// is healthy, move the test role to it (so campaign testing / single texts keep working). When every line is down there is no
+// test line; the first line to pass its checks again becomes the tester automatically (here + on the new-line / health paths).
+async function reconcilePhoneTester(c) {
+  if (c.route !== 'phones') return null
+  const live = { status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }
+  if (await C('bsEsims').findOne({ account: GW.ID, role: 'tester', ...live })) return null // already have a healthy test line
+  const cand = await C('bsEsims').findOne({ account: GW.ID, role: { $ne: 'tester' }, ...live }, { sort: { activationDate: -1 } })
+  if (!cand) return null // no eligible line — testing stays off until a SIM returns and passes its check
+  await C('bsEsims').updateMany({ account: GW.ID, role: 'tester', _id: { $ne: cand._id }, status: { $nin: GONE } }, { $set: { role: 'service' } })
+  await C('bsEsims').updateOne({ _id: cand._id }, { $set: { role: 'tester', promotedAt: new Date(), promotedFrom: 'health_reconcile' } })
+  incident('tester_promoted', { to: cand._id, reason: 'health_reconcile' })
+  if (await once(`phone-tester:${cand._id}:${today()}`)) alert(`🧪 Test line moved to ${cand._id} ${cand.msisdn} — the previous test line stopped passing checks. ✅ Campaign testing is back ON for all customers.`)
+  return cand
 }
 // A line that loses its number can't receive replies any more: list the campaigns that paid for replies and texted from it
 // within the reply window (sessionHours) so the admin can reach out / refund.
@@ -624,6 +640,7 @@ async function healthCheck() {
     if ((['suspended', 'provider_restricted', 'sending_failure'].includes(health) || (health === 'technically_failed' && apiFails >= c.apiFailsToReplace)) && [...USABLE, 'suspended'].includes(e.status)) { if (e.status !== 'suspended') await setEsim(e._id, 'suspended', { note: health }); await autoReplace({ ...e, ...set }, health.replace(/_/g, ' '), c) }
     else if (e.status === 'suspended' && health === 'healthy' && !e.replacedBy) { await setEsim(e._id, 'available', { note: 'provider lifted the suspension' }); alert(`✅ ${e._id} ${e.msisdn || ''}: suspension lifted by the provider — back in the pool.`) }
   }
+  await reconcilePhoneTester(c)
 }
 // A requested number (or purchase) that never arrives: alert after 2 h, retire and rebuy the same role after 24 h.
 // A bought line's own Spenza order decides it: failed order → the line fails now (no 24 h wait, it can't grab another SIM);
@@ -904,7 +921,10 @@ async function ready() {
   const send = await has(SERVICE), tester = await has({ role: 'tester' }), testerBusy = !tester && !!(await C('bsEsims').countDocuments({ role: 'tester', status: { $in: TESTER_BUSY } }, { limit: 1 }))
   // Per-order eSIMs are bought for each order, so campaigns can always be sent; tests and single texts need a test line.
   if (c.perOrderSims) return { paused, send: !paused, one: tester, test: tester }
-  return { paused, send, one: send || tester, test: tester || (send && !testerBusy) }
+  // Phones: nothing is down for sale — when no line is delivering right now (phone offline/rebooting, SIM re-checking) but
+  // phones are set up, it's a brief outage. Tell customers it's coming back (it resumes by itself when a line returns).
+  const comingBack = c.route === 'phones' && !paused && !send && !tester && (await GW.approvedCount().catch(() => 0)) > 0
+  return { paused, send, one: send || tester, test: tester || (send && !testerBusy), comingBack }
 }
 // A customer reply must go out on the line that carried the campaign text; if that line is gone the route has changed.
 const DEAD = ['replaced', 'retired', 'failed', 'cancelled']
@@ -2343,4 +2363,4 @@ const db = () => S.db
 // Live (non-simulated) use needs the shared database so all bots use one pool and one Spenza rate limit.
 const configured = () => P.configured() && (P.dry() || !!process.env.BULK_ESIM_MONGO_URL)
 orders = require('./orders').createOrders({ C, P, DAY, HOUR, GONE, USABLE, lock, unlock, setEsim, setBooking, provisionOne, cancelBooking, notify, alert, audit, esc, userTag, planCost: () => planCost(), log: (m) => (S?.log || console.log)(m) })
-module.exports = { checkNewLines, segs, lineFailed, recheckPaused, campaignsClosed, setCampaignsClosed, joinWaitlist, onWaitlist, waitlistCount, notifyWaitlist, phoneToday, recordStatus, setRoute, gateway: GW, REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
+module.exports = { checkNewLines, reconcilePhoneTester, segs, lineFailed, recheckPaused, campaignsClosed, setCampaignsClosed, joinWaitlist, onWaitlist, waitlistCount, notifyWaitlist, phoneToday, recordStatus, setRoute, gateway: GW, REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }

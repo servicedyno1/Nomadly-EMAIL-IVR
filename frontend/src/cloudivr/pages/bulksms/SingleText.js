@@ -12,6 +12,7 @@ export function SingleText({ data, onSent, hasReview }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
   const s = data.single || {};
+  const comingBack = !!data.ready?.comingBack;
   const send = async () => {
     setBusy(true); setErr(null);
     try {
@@ -23,6 +24,7 @@ export function SingleText({ data, onSent, hasReview }) {
   };
   return (
     <div className="civr-card p-5 sm:p-6 space-y-4 max-w-2xl" data-testid="bulksms-single">
+      {comingBack && <p className="text-sm text-[#fbbf24]" data-testid="bulksms-single-coming-soon">📴 Texting is briefly offline while our sending line reconnects — please try again in a few minutes. It comes back by itself.</p>}
       <div className="flex items-start gap-2 text-sm" data-testid="bulksms-single-price">
         <Info className="w-4 h-4 mt-0.5 text-[#818cf8] shrink-0" />
         {s.paid ? <span>Single texts are {money(s.price)} each and need at least {money(s.minBalance)} in your wallet. {!data.campaignsClosed && <>Sending to many people? A <b>campaign</b> is {money(data.prices.plain)} a text.</>}</span>
@@ -33,7 +35,7 @@ export function SingleText({ data, onSent, hasReview }) {
       <textarea className="civr-input w-full min-h-[110px]" maxLength={612} placeholder="Your message" value={text} onChange={e => setText(e.target.value)} data-testid="bulksms-single-text" />
       <label className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" checked={optOut} onChange={e => setOptOut(e.target.checked)} data-testid="bulksms-single-optout" />Add “Reply STOP to opt out”</label>
       {err && <p className="text-sm text-[#fb7185]" role="alert" data-testid="bulksms-single-error">{err}</p>}
-      <button type="button" className="civr-btn civr-btn-primary" disabled={busy || !to.trim() || !text.trim()} onClick={send} data-testid="bulksms-single-send">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}Send text</button>
+      <button type="button" className="civr-btn civr-btn-primary" disabled={busy || comingBack || !to.trim() || !text.trim()} onClick={send} data-testid="bulksms-single-send">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}Send text</button>
     </div>
   );
 }

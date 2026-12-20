@@ -34,7 +34,7 @@ async function homeArgs(cid) {
   const c = await B.cfg(), u = await B.usage(cid)
   return { min: c.minVolume, max: c.maxVolume, plain: per500(c.pricePlain), link: per500(c.priceLink), pct: c.scheduleDiscountPct, minHours: c.scheduleMinHours, fee: c.replyFee, perDay: c.testsPerDay, used: u.used, limit: u.limit, from: c.quietStart, to: c.quietEnd }
 }
-const home = async (send, chatId, lang) => { B.warmUp({ roles: 'tester' }).catch(() => {}); const r = { ...(await B.ready()), oneLeft: await oneLeftFor(chatId) }, win = await B.sendWindow(); return send(chatId, (await B.campaignsClosed() ? `${t(lang, 'campaigns_closed')}\n\n` : '') + t(lang, 'home', await homeArgs(B.cidOf(brand(), chatId))) + (r.one ? '' : `\n\n${t(lang, 'off_one')}`) + (win.open ? '' : `\n\n${(QN[lang] || QN.en)(win)}`), homeKb(btn(lang), r)) }
+const home = async (send, chatId, lang) => { B.warmUp({ roles: 'tester' }).catch(() => {}); const r = { ...(await B.ready()), oneLeft: await oneLeftFor(chatId) }, win = await B.sendWindow(); return send(chatId, (await B.campaignsClosed() ? `${t(lang, 'campaigns_closed')}\n\n` : '') + t(lang, 'home', await homeArgs(B.cidOf(brand(), chatId))) + (r.one ? '' : `\n\n${t(lang, r.comingBack ? 'coming_soon' : 'off_one')}`) + (win.open ? '' : `\n\n${(QN[lang] || QN.en)(win)}`), homeKb(btn(lang), r)) }
 const valRate = () => B.VAL_RATE()
 const days = () => [...new Set(Array.from({ length: 8 }, (_, i) => B.etParts(Date.now() + i * 86400000).date))].slice(0, 7)
 
@@ -60,7 +60,7 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
   }
   if (unlimitedOne(chatId) && allLabels('one').includes(message) && !action.startsWith('bse-')) {
     if (!B.configured()) { await send(chatId, say('soon')); return true }
-    await B.customer(brand(), chatId, { username: msg?.from?.username, firstName: msg?.from?.first_name, lastName: msg?.from?.last_name }); if (!(await B.ready()).one) return send(chatId, say('off_one'))
+    await B.customer(brand(), chatId, { username: msg?.from?.username, firstName: msg?.from?.first_name, lastName: msg?.from?.last_name }); const rr = await B.ready(); if (!rr.one) return send(chatId, say(rr.comingBack ? 'coming_soon' : 'off_one'))
     await go('bse-one-to'); return send(chatId, say('one_to_q'), kb([[L.back]]))
   }
   // Hand-off buttons work from any screen while the offered list is waiting.
@@ -95,8 +95,8 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
   // Hands the list to the paid validator; when it's done the customer lands back here with the valid numbers (offerSend).
   if (message === L.back || /^(↩️ |🔙 |⬅️ )?(Back|Retour|返回|वापस|بازگشت)$/.test(String(message || '').trim())) { if (action === 'bse-home') { await go('none'); return goto.submenu7 ? (await goto.submenu7(), true) : false } await go('bse-home'); await home(send, chatId, lang); return true }
   if (action === 'bse-home') {
-    if (message === L.newc) { if (await B.campaignsClosed()) return send(chatId, say('campaigns_closed'), { reply_markup: { inline_keyboard: [[{ text: say('waitlist_btn'), callback_data: 'bse-wl' }]] } }); await go('bse-contacts'); return askContacts() }
-    if (message === L.one) { if (!RD.one) return send(chatId, say('off_one'), HK); if (!RD.oneLeft) return send(chatId, `⚠️ ${say('err_one_used', (await B.cfg()).freeOneSends ?? 2)}`, HK); await go('bse-one-to'); return send(chatId, say('one_to_q'), kb([[L.back]])) }
+    if (message === L.newc) { if (RD.comingBack) return send(chatId, say('coming_soon'), HK); if (await B.campaignsClosed()) return send(chatId, say('campaigns_closed'), { reply_markup: { inline_keyboard: [[{ text: say('waitlist_btn'), callback_data: 'bse-wl' }]] } }); await go('bse-contacts'); return askContacts() }
+    if (message === L.one) { if (!RD.one) return send(chatId, say(RD.comingBack ? 'coming_soon' : 'off_one'), HK); if (!RD.oneLeft) return send(chatId, `⚠️ ${say('err_one_used', (await B.cfg()).freeOneSends ?? 2)}`, HK); await go('bse-one-to'); return send(chatId, say('one_to_q'), kb([[L.back]])) }
     if (message === L.usage) { const u = await B.usage(cid); return send(chatId, say('usage', { ...u, reset: u.resetAt.toISOString().slice(0, 16).replace('T', ' ') }), HK) }
     if (message === L.help) return send(chatId, say('help', await homeArgs(cid)), HK)
     if (message === L.convs) {
