@@ -234,10 +234,13 @@ public class GatewayService extends Service {
 
     static void heartbeat(Context c) throws Exception {
         BatteryManager bm = c.getSystemService(BatteryManager.class);
-        JSONObject body = new JSONObject().put("lines", lines(c)).put("battery", bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)).put("charging", bm.isCharging()).put("smsLimit", smsLimit(c)).put("appVersion", BuildConfig.VERSION_NAME);
+        JSONObject body = new JSONObject().put("lines", lines(c)).put("battery", bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)).put("charging", bm.isCharging()).put("smsLimit", smsLimit(c)).put("appVersion", BuildConfig.VERSION_NAME).put("versionCode", BuildConfig.VERSION_CODE).put("managed", Managed.isOwner(c));
         JSONObject r = http(c, "POST", "/api/bulk-gateway/heartbeat", body, 20_000, true);
         lastContactAt = System.currentTimeMillis();
         prefs(c).edit().putString("name", r.optString("name", prefs(c).getString("name", ""))).putBoolean("approved", r.optBoolean("approved")).putBoolean("paused", r.optBoolean("paused")).apply();
+        JSONObject up = r.optJSONObject("update");
+        if (up != null && up.optInt("versionCode") > BuildConfig.VERSION_CODE) Managed.update(c, up.optString("url"));
+        if (r.optBoolean("reboot")) Managed.reboot(c);
     }
 
     // ---------- HTTP ----------

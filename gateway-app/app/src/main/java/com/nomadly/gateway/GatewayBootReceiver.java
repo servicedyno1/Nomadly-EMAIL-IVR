@@ -8,6 +8,7 @@ import android.content.Intent;
 public class GatewayBootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent intent) {
+        Managed.grant(c);
         if (!GatewayService.prefs(c).getBoolean("enabled", false)) return;
         try { GatewayService.start(c); } catch (Exception e) { android.util.Log.w("NomadlyGateway", "boot start blocked — open the app", e); }
     }
