@@ -142,6 +142,7 @@ public class MainActivity extends Activity {
         check(hasPerms(), "SMS and phone permissions", "Allow", v -> askPerms());
         check(pm.isIgnoringBatteryOptimizations(getPackageName()), "Battery: unrestricted", "Fix", v -> startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))));
         check(limit >= 1000, "Android texting limit: " + limit + (limit >= 1000 ? (SmsLimit.canWrite(this) ? " · set from the bot" : "") : " per 30 min — lift it once with Shizuku"), limit >= 1000 ? null : "Lift", v -> liftLimit());
+        check(Managed.canUpdate(this), "Automatic updates" + (Managed.canUpdate(this) ? "" : " — allow Gateway to install its own updates"), "Allow", v -> startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))));
         check(charging, "Plugged in", null, null);
         check(null, "Chat features (RCS) OFF in Google Messages, so replies arrive as SMS", "Open", v -> { Intent i = getPackageManager().getLaunchIntentForPackage("com.google.android.apps.messaging"); if (i != null) startActivity(i); });
     }

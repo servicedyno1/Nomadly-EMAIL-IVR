@@ -50,15 +50,27 @@ public class Managed {
         try { c.getSystemService(DevicePolicyManager.class).reboot(admin(c)); } catch (Exception e) { Log.w(TAG, "reboot", e); }
     }
 
-    /** Download the newer app and install it silently (device owner only); the app restarts itself after the update. */
-    static void update(Context c, String url) {
-        if (!isOwner(c) || updating) return;
+    /** Can this phone update Gateway by itself? Managed phones always; others once "Install unknown apps" is allowed for Gateway. */
+    static boolean canUpdate(Context c) { return isOwner(c) || c.getPackageManager().canRequestPackageInstalls(); }
+
+    /**
+     * Download the newer app and install it. Managed phones: silent. Other phones: Android 12+ lets an app update itself without a
+     * prompt once Gateway may install apps; if Android still wants a tap, one "Tap to update" notification is shown (never a pop-up loop).
+     * Tried at most once per version every 6 h.
+     */
+    static void update(Context c, String url, int version) {
+        if (!canUpdate(c) || updating) return;
+        android.content.SharedPreferences p = GatewayService.prefs(c);
+        if (p.getInt("updTried", 0) == version && System.currentTimeMillis() - p.getLong("updAt", 0) < 6 * 3600_000L) return;
+        p.edit().putInt("updTried", version).putLong("updAt", System.currentTimeMillis()).apply();
         updating = true;
         new Thread(() -> {
             try {
                 PackageInstaller pi = c.getPackageManager().getPackageInstaller();
                 PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
                 sp.setAppPackageName(c.getPackageName());
+                if (Build.VERSION.SDK_INT >= 31) sp.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+                if (Build.VERSION.SDK_INT >= 33) sp.setPackageSource(PackageInstaller.PACKAGE_SOURCE_STORE);
                 int id = pi.createSession(sp);
                 try (PackageInstaller.Session s = pi.openSession(id)) {
                     HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();

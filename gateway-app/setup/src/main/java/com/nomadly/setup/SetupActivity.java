@@ -96,6 +96,7 @@ public class SetupActivity extends Activity {
                 PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
                 sp.setAppPackageName(GW);
                 if (Build.VERSION.SDK_INT >= 33) sp.setPackageSource(PackageInstaller.PACKAGE_SOURCE_STORE);
+                if (Build.VERSION.SDK_INT >= 31) sp.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED); // updates of a Gateway we installed: no prompt
                 int id = pi.createSession(sp);
                 try (PackageInstaller.Session s = pi.openSession(id)) {
                     HttpURLConnection con = (HttpURLConnection) new URL(BuildConfig.SERVER_URL + "/api/sms-app/gateway.apk").openConnection();

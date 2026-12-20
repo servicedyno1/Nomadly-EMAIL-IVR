@@ -54,9 +54,19 @@ let S = null
 const C = (n) => S.db.collection(n)
 const id = (p) => `${p}_${crypto.randomBytes(6).toString('hex')}`
 const cidOf = (brand, chatId) => `${brand}:${chatId}`
-const GSM_CHAR = /[\x20-\x7E\n\r£¥èéùìòÇØøÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ¡ÄÖÑÜ§¿äöñüà€]/
+// GSM 03.38: basic set = 1 septet, extension set (^{}\[~]|€) = 2 septets (escape + char); anything else (incl. ` and emoji) → UCS-2.
+const GSM_CHAR = /[\x20-\x5F\x61-\x7E\n\r£¥èéùìòÇØøÅåΔΦΓΛΩΠΨΣΘΞÆæßÉ¡ÄÖÑÜ§¿äöñüà€]/
+const GSM_EXT = /[\^{}\\\[~\]|€]/
 const isGsm = (t) => [...String(t || '')].every(c => GSM_CHAR.test(c))
-const segs = (t) => { const s = String(t || ''); const gsm = isGsm(s); const one = gsm ? 160 : 70, many = gsm ? 153 : 67; return s.length <= one ? 1 : Math.ceil(s.length / many) }
+// Segments exactly as the phone splits them: 160/153 septets (an escape pair never splits) or 70/67 UTF-16 units (an emoji never splits).
+const segs = (t) => {
+  const s = String(t || ''), gsm = isGsm(s), cost = (ch) => (gsm ? (GSM_EXT.test(ch) ? 2 : 1) : ch.length), chars = [...s]
+  const total = chars.reduce((n, ch) => n + cost(ch), 0)
+  if (total <= (gsm ? 160 : 70)) return 1
+  const cap = gsm ? 153 : 67; let parts = 1, used = 0
+  for (const ch of chars) { const k = cost(ch); if (used + k > cap) { parts++; used = 0 } used += k }
+  return parts
+}
 // Non-GSM characters force UCS-2 (70-char SMS instead of 160). Homoglyphs like a Cyrillic "А" hide in pasted text, so
 // list the offenders (deduped, with their names) to tell the user exactly what to replace.
 const NAMES = { '\u0410': 'Cyrillic А', '\u0430': 'Cyrillic а', '\u0415': 'Cyrillic Е', '\u0435': 'Cyrillic е', '\u041E': 'Cyrillic О', '\u043E': 'Cyrillic о', '\u0421': 'Cyrillic С', '\u0441': 'Cyrillic с', '\u0420': 'Cyrillic Р', '\u0440': 'Cyrillic р', '\u2019': 'curly quote', '\u2018': 'curly quote', '\u201C': 'curly quote', '\u201D': 'curly quote', '\u2013': 'en-dash', '\u2014': 'em-dash', '\u2026': 'ellipsis', '\u00A0': 'non-breaking space' }
@@ -74,7 +84,7 @@ async function cfg() {
   const c = { ...DEFAULTS, perOrderSims: P.sharedMain(), ...stored, route: P.route() }, docs = await C('bsAccounts').find({}).toArray() // per-order eSIMs come with the shared main account unless set
   c.accounts = P.accounts().map(a => { const d = docs.find(x => x._id === a.id) || {}; return { id: a.id, n: a.n, perMin: Math.max(1, ((c.platformPerMinAuto && d.perMin) || c.platformPerMin) - (c.rateMargin || 0)), limitPerMin: (c.platformPerMinAuto && d.perMin) || c.platformPerMin, low: !!d.low, orderBlockedBal: d.orderBlockedBal ?? null, credit: d.credit ?? null, forecast: d.forecast || null, suspended: !!d.suspended, status: d.status || 'active' } }).filter(a => a.status !== 'disabled')
   // Shared with the eSIM sales account: BulkSMS keeps under its share of Spenza's per-account SMS limit.
-  if (P.sharedMain()) for (const a of c.accounts) { a.perMin = Math.min(a.perMin, c.sharedPerMin); a.limitPerMin = Math.min(a.limitPerMin, c.sharedPerMin) }
+  if (P.sharedMain() && c.route !== 'phones') for (const a of c.accounts) { a.perMin = Math.min(a.perMin, c.sharedPerMin); a.limitPerMin = Math.min(a.limitPerMin, c.sharedPerMin) }
   // Phones: a shared pool of the lines in the paired phones — nothing is bought, each line sends up to phoneDailyLimit a day.
   if (c.route === 'phones') { Object.assign(c, { perOrderSims: false, autoProvision: false, esimDailyLimit: c.phoneDailyLimit, esimPerMin: c.phonePerMin, warmupDays: 0 }); const n = await GW.onlineLineCount(); for (const a of c.accounts) a.perMin = a.limitPerMin = Math.max(1, n * c.phonePerMin) }
   if (c.perOrderSims) c.testerEsims = Math.max(c.testerEsims, 2) // two test lines take turns (dutyTester)
@@ -408,7 +418,7 @@ async function syncAccount(sims, account, c0) {
     if (!e && P.isGw(account) && await C('bsEsims').findOne({ iccid, status: 'replaced', updatedAt: { $gt: new Date(Date.now() - c0.restDays * DAY) } }, { projection: { _id: 1 } })) continue
     // Lines bought with a trackable order get their own SIM from provisionCheck; only untracked ones take the next new SIM.
     // Shared with eSIM sales: only SIMs this engine ordered (matched by ICCID / order transaction) are BulkSMS lines.
-    if (!e && P.sharedMain()) continue
+    if (!e && P.sharedMain() && !P.isGw(account)) continue // (phone lines are always ours)
     if (!e) e = await C('bsEsims').findOne({ status: 'provisioning', iccid: null, account, providerRef: { $not: /^v3_/ } })
     // A bought line is still waiting for its order's SIM: leave new SIMs to provisionCheck for now (no duplicate line).
     if (!e && await C('bsEsims').findOne({ status: 'provisioning', iccid: null, account, providerRef: /^v3_/, createdAt: { $gt: new Date(Date.now() - DAY) } })) continue
@@ -1725,8 +1735,9 @@ async function pauseLine(e, why, last, c) {
   const l = e, err = { message: last }
   const r = await C('bsEsims').updateOne({ _id: e._id, failPause: null }, { $set: { health: 'suspect', suspectAt: new Date(), suspectReason: 'failed_in_a_row', failPause: { at: new Date(), why, last: String(err.message || '').slice(0, 120), recheckAt: new Date(Date.now() + c.lineRecheckMin * MIN), rechecks: 0 } } })
   if (!r.modifiedCount) return
+  const dv = await C('bsGwDevices').findOne({ _id: GW.deviceOf(l.iccid) }, { projection: { name: 1 } })
   incident('line_paused', { esimId: e._id, why, error: err.message })
-  alert(`⏸ ${e._id} ${l.msisdn || ''} (${GW.deviceOf(l.iccid) || 'phone'}) paused: ${why} (last: ${esc(String(err.message || '?'))}). Its waiting texts go out on the other lines; a delivery re-check runs in ${c.lineRecheckMin} min.`)
+  alert(`⏸ Line ${e._id} 📞 ${l.msisdn || '?'} on phone <b>${esc(dv?.name || GW.deviceOf(l.iccid) || '?')}</b> paused: ${why} (last: ${esc(String(err.message || '?'))}). Its waiting texts go out on the other lines; a delivery re-check runs in ${c.lineRecheckMin} min.`)
 }
 async function recheckPaused(c) {
   for (const e of await C('bsEsims').find({ 'failPause.recheckAt': { $lte: new Date() }, status: { $in: USABLE } }).toArray()) {
@@ -2273,4 +2284,4 @@ const db = () => S.db
 // Live (non-simulated) use needs the shared database so all bots use one pool and one Spenza rate limit.
 const configured = () => P.configured() && (P.dry() || !!process.env.BULK_ESIM_MONGO_URL)
 orders = require('./orders').createOrders({ C, P, DAY, HOUR, GONE, USABLE, lock, unlock, setEsim, setBooking, provisionOne, cancelBooking, notify, alert, audit, esc, userTag, planCost: () => planCost(), log: (m) => (S?.log || console.log)(m) })
-module.exports = { lineFailed, recheckPaused, campaignsClosed, setCampaignsClosed, joinWaitlist, onWaitlist, waitlistCount, notifyWaitlist, phoneToday, recordStatus, setRoute, gateway: GW, REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
+module.exports = { segs, lineFailed, recheckPaused, campaignsClosed, setCampaignsClosed, joinWaitlist, onWaitlist, waitlistCount, notifyWaitlist, phoneToday, recordStatus, setRoute, gateway: GW, REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
