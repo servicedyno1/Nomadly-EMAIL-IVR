@@ -9,7 +9,8 @@ const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
   const cl = await MongoClient.connect(process.env.MONGO_URL), db = cl.db(process.env.DB_NAME)
   await B.init({ db, log: () => {} })
   const st = await B.state(), wasClosed = st.reasons?.includes('closed'), wasCamp = !!st.campaignsClosed
-  const out = [], send = async (_id, t) => { out.push(t) }, admin = (m) => BOT.admin('ADMIN', m, async (t) => out.push(t))
+  let lastOpts = null
+  const out = [], send = async (_id, t, o) => { out.push(t); lastOpts = o }, admin = (m) => BOT.admin('ADMIN', m, async (t) => out.push(t))
   let action = 'bse-home'
   const ctx = (message, a = action) => ({ chatId: 990000223, msg: { from: { id: 990000223 } }, message, info: { action: a, userLanguage: 'en' }, set: async (_s, _c, k, v) => { if (k === 'action') action = v }, state: null, send, saveInfo: async () => {}, goto: {} })
   const express = require('express'), h = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(e => res.status(500).json({ message: e.message }))
@@ -27,6 +28,12 @@ const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     ok('bot: BulkSMS home opens with the notice', await BOT.handle(ctx(L.home, 'none')) && /coming back soon/.test(out.pop() || ''))
     action = 'bse-home'
     ok('bot: New campaign → coming soon, stays home', await BOT.handle(ctx(L.newc)) && /coming back soon/.test(out.pop() || '') && action === 'bse-home')
+    ok('bot: the notice carries a 🔔 Notify me button', lastOpts?.reply_markup?.inline_keyboard?.[0]?.[0]?.callback_data === 'bse-wl')
+    await db.collection('bsWaitlist').deleteMany({ _id: { $in: [cid, 'CloudIVR:5000000000000997'] } })
+    const cb = () => BOT.onCallback({ id: 'q', data: 'bse-wl', message: { chat: { id: 990000223 }, message_id: 1 } }, { send, lang: 'en' })
+    await cb(); ok('bot: Notify me → on the waitlist', /message you here as soon as/.test(out.pop()) && await B.onWaitlist(cid))
+    await cb(); ok('bot: second tap → already on the list', /already on the list/.test(out.pop()))
+    action = 'bse-home'
     ok('bot: Send one SMS still opens', await BOT.handle(ctx(L.one)) && !/coming back soon|temporarily unavailable/.test(out.pop() || ''))
     const page = await axios.get(base + '/bulksms', V)
     ok('web: page opens with campaignsClosed flag', page.status === 200 && page.data.campaignsClosed === true, page.status)
@@ -34,11 +41,21 @@ const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     ok('web: campaign steps refused (503 campaigns_closed)', nc.status === 503 && nc.data.error === 'campaigns_closed' && ct.status === 503 && /Single text/.test(nc.data.message), `${nc.status} ${ct.status}`)
     const one = await axios.post(base + '/bulksms/send-one', { to: '+12125550100', text: 'hi' }, V)
     ok('web: single text not blocked by the mode', one.data?.error !== 'campaigns_closed' && one.data?.error !== 'closed', JSON.stringify(one.data).slice(0, 120))
+    const wl = await axios.post(base + '/bulksms/waitlist', {}, V), pg2 = await axios.get(base + '/bulksms', V)
+    ok('web: Notify me → on the waitlist (page says so)', wl.data.ok === true && pg2.data.waitlisted === true, JSON.stringify(wl.data))
+    await admin('/bulkon singles'); ok('admin sees the waitlist count', /waiting now/.test(out.pop()))
+    const t0 = new Date()
     const api = await mod.apiCampaign('5000000000000997', { consent: true, numbers: ['+12125550100'], text: 'hi' })
     ok('CRM API: campaign refused', api.status === 503 && api.body.error === 'campaigns_closed')
     ok('Android app: campaigns paused', (await axios.get('http://localhost:5000/sms-app/config')).data.maintenance === true)
     await admin('/bulkon')
-    ok('/bulkon → campaigns open again', !(await B.campaignsClosed()) && /campaigns \+ single texts/.test(out.pop()))
+    const said = out.pop()
+    ok('/bulkon → campaigns open again', !(await B.campaignsClosed()) && /campaigns \+ single texts/.test(said))
+    ok('/bulkon tells the waitlist (admin sees the count)', /waiting customer\(s\) told/.test(said), said)
+    const ns = await db.collection('bsNotify').find({ key: 'campaigns_open', at: { $gte: t0 } }).toArray()
+    ok('each waiting customer gets one "campaigns open" message (bot + web)', ns.some(n => n.chatId === '990000223') && ns.some(n => n.chatId === '5000000000000997'), ns.map(n => n.chatId).join(','))
+    ok('waitlist cleared after telling', !(await B.onWaitlist(cid)))
+    await db.collection('bsNotify').updateMany({ key: 'campaigns_open', chatId: { $in: ['990000223', '5000000000000997'] } }, { $set: { sent: true, note: 'test' } })
     ok('web: flag off', (await axios.get(base + '/bulksms', V)).data.campaignsClosed === false)
     ok('engine: campaigns no longer refused for the mode', (await B.createCampaign(cid, { name: 'x', content: ['hello there'], contacts: [], consent: true })).error !== 'campaigns_closed')
   } catch (e) { fail++; console.log('❌ crashed', e.stack) } finally {
