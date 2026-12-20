@@ -30,6 +30,12 @@ public class GatewaySmsReceiver extends BroadcastReceiver {
             byFrom.computeIfAbsent(String.valueOf(m.getOriginatingAddress()), k -> new StringBuilder()).append(m.getMessageBody());
             at = Math.max(at, m.getTimestampMillis());
         }
+        // SIM self-test text: note which SIM got it, don't forward it as a reply.
+        for (java.util.Iterator<Map.Entry<String, StringBuilder>> it = byFrom.entrySet().iterator(); it.hasNext(); ) {
+            java.util.regex.Matcher mt = GatewayService.SELF.matcher(it.next().getValue().toString().trim());
+            if (mt.matches()) { GatewayService.selfGot.put(mt.group(1), subId); it.remove(); }
+        }
+        if (byFrom.isEmpty()) return;
         try {
             for (Map.Entry<String, StringBuilder> e : byFrom.entrySet())
                 enqueue(c, new JSONObject().put("subId", subId).put("from", e.getKey()).put("text", e.getValue().toString()).put("at", at).put("id", subId + "-" + at + "-" + e.getKey().hashCode()));

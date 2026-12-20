@@ -24,6 +24,21 @@ function cleanDiag(x) {
   const bool = (v) => (typeof v === 'boolean' ? v : null), num = (v) => (Number.isFinite(v) ? v : null), str = (v) => (v == null ? null : String(v).slice(0, 120))
   return { permSms: bool(x.permSms), permPhone: bool(x.permPhone), permNumbers: bool(x.permNumbers), modems: num(x.modems), simStates: Array.isArray(x.simStates) ? x.simStates.slice(0, 4).map(v => String(v).slice(0, 12)) : null, activeSubs: num(x.activeSubs), maxSubs: num(x.maxSubs), esimProfiles: num(x.esimProfiles), airplane: bool(x.airplane), linesError: str(x.linesError), subsError: str(x.subsError), error: str(x.error) }
 }
+// SIM self-test from the phone: each SIM texts the other (Android result, radio error, arrived on which SIM, seconds).
+function cleanSelfTest(x) {
+  if (!x || typeof x !== 'object') return null
+  const s = (v, n = 80) => (v == null ? null : String(v).slice(0, n)), n = (v) => (Number.isFinite(v) ? v : null)
+  return { at: n(x.at) ? new Date(x.at) : new Date(), error: s(x.error, 160), results: (Array.isArray(x.results) ? x.results : []).slice(0, 4).map(r => ({ from: s(r.from, 20), to: s(r.to, 20), fromSub: n(r.fromSub), fromSlot: n(r.fromSlot), toSub: n(r.toSub), send: s(r.send, 20), sendSecs: n(r.sendSecs), radioError: n(r.radioError), received: r.received === true, receivedOnSub: n(r.receivedOnSub), secs: n(r.secs), error: s(r.error, 160) })) }
+}
+const ANDROID_SEND = { ok: 'sent', unconfirmed: 'Android never confirmed', 'error 1': 'generic failure (carrier refused)', 'error 2': 'radio off', 'error 3': 'bad message', 'error 4': 'no service', 'error 5': 'Android sending limit', 'error 6': 'fixed-dialling block', 'error 7': 'short codes blocked' }
+function selfTestText(d, t) {
+  if (!t) return `🧪 Phone ${tag(d)}: SIM test result unreadable.`
+  if (t.error) return `🧪 Phone ${tag(d)} SIM test: ${esc(t.error)}`
+  const lines = t.results.map(r => `${r.received ? '✅' : '❌'} SIM ${r.fromSlot != null ? r.fromSlot + 1 : '?'} ${r.from || '?'} → ${r.to || '?'}: ${r.error ? esc(r.error) : r.received ? `arrived in ${r.secs}s${r.receivedOnSub != null && r.receivedOnSub !== r.toSub ? ` (⚠️ but on SIM sub ${r.receivedOnSub})` : ''}` : `NOT received — Android: ${ANDROID_SEND[r.send] || r.send}${r.radioError ? `, radio error ${r.radioError}` : ''}`}`)
+  const ok = t.results.length === 2 && t.results.every(r => r.received)
+  return `🧪 Phone ${tag(d)} SIM test ${ok ? 'passed — both SIMs send and receive.' : 'found a problem:'}\n${lines.join('\n')}${ok ? '' : '\nSent but not received usually means the carrier or roaming partner drops the text (weak signal, SMS roaming off, plan without SMS).'}`
+}
+const esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 // Plain-words reason a phone reports no SIM lines.
 function whyNoLines(d) {
   const g = d?.diag; if (!g) return 'update the app (Nomadly Setup → Update) to see why'
@@ -114,7 +129,7 @@ async function setDevice(id, set) {
 async function status() {
   const since = new Date(new Date().toISOString().slice(0, 10))
   const sent = Object.fromEntries((await C('bsGwJobs').aggregate([{ $match: { status: 'sent', at: { $gte: since } } }, { $group: { _id: { d: '$deviceId', s: '$subId' }, n: { $sum: 1 } } }]).toArray()).map(r => [`${r._id.d}:${r._id.s}`, r.n]))
-  return (await devices()).map(d => ({ id: d._id, name: d.name, model: d.model || null, approved: !!d.approved, online: online(d), paused: !!d.paused, lastSeen: d.lastSeen || null, battery: d.battery ?? null, charging: !!d.charging, appVersion: d.appVersion || null, managed: !!d.managed, limitControl: !!d.limitControl, signal: d.signal ?? null, noLines: (d.lines || []).length ? null : whyNoLines(d), smsLimit: d.smsLimit ?? null, lines: (d.lines || []).map(l => ({ ...l, today: sent[`${d._id}:${l.subId}`] || 0 })) }))
+  return (await devices()).map(d => ({ id: d._id, name: d.name, model: d.model || null, approved: !!d.approved, online: online(d), paused: !!d.paused, lastSeen: d.lastSeen || null, battery: d.battery ?? null, charging: !!d.charging, appVersion: d.appVersion || null, managed: !!d.managed, limitControl: !!d.limitControl, selfTest: d.selfTest || null, signal: d.signal ?? null, noLines: (d.lines || []).length ? null : whyNoLines(d), smsLimit: d.smsLimit ?? null, lines: (d.lines || []).map(l => ({ ...l, today: sent[`${d._id}:${l.subId}`] || 0 })) }))
 }
 
 // ---------- phone API (Authorization: Bearer <device token>) ----------
@@ -144,11 +159,12 @@ const http = {
     const d = await auth(req); if (!d) return deny
     const b = req.body || {}
     const lines = (Array.isArray(b.lines) ? b.lines : []).slice(0, 4).map(l => ({ subId: Number(l.subId), slot: Number(l.slot ?? -1), number: norm(l.number), carrier: String(l.carrier || '').slice(0, 40), signal: Number.isInteger(l.signal) && l.signal >= 0 && l.signal <= 4 ? l.signal : null })).filter(l => Number.isInteger(l.subId))
-    await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { lines, lastSeen: new Date(), battery: Number(b.battery ?? -1), charging: !!b.charging, signal: lines.reduce((m, l) => (l.signal != null && (m == null || l.signal > m) ? l.signal : m), null), diag: cleanDiag(b.diag), appVersion: String(b.appVersion || '').slice(0, 20), versionCode: Number(b.versionCode) || null, managed: !!b.managed, limitControl: !!b.limitControl, smsLimit: b.smsLimit ?? null }, ...(d.rebootReq ? { $unset: { rebootReq: 1 } } : {}) })
+    await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { lines, lastSeen: new Date(), battery: Number(b.battery ?? -1), charging: !!b.charging, signal: lines.reduce((m, l) => (l.signal != null && (m == null || l.signal > m) ? l.signal : m), null), diag: cleanDiag(b.diag), ...(b.selfTest ? { selfTest: cleanSelfTest(b.selfTest) } : {}), appVersion: String(b.appVersion || '').slice(0, 20), versionCode: Number(b.versionCode) || null, managed: !!b.managed, limitControl: !!b.limitControl, smsLimit: b.smsLimit ?? null }, ...(d.rebootReq || d.selfTestReq ? { $unset: { ...(d.rebootReq ? { rebootReq: 1 } : {}), ...(d.selfTestReq ? { selfTestReq: 1 } : {}) } } : {}) })
+    if (b.selfTest) require('./core').adminAlert(selfTestText({ ...d, lines }, cleanSelfTest(b.selfTest)))
     // Managed (QR-provisioned) phones update themselves silently and can be rebooted from the bot.
     const app = appInfo(), update = d.approved && app && Number(b.versionCode) < app.versionCode ? { versionCode: app.versionCode, url: apkUrl() } : null
     const smsLimit = Number((await require('./core').cfg()).phoneSmsLimit) || 0
-    return { status: 200, body: { ok: true, id: d._id, name: d.name, approved: !!d.approved, paused: !!d.paused, ...(smsLimit > 0 ? { smsLimit } : {}), ...(update ? { update } : {}), ...(d.rebootReq && d.approved ? { reboot: true } : {}) } }
+    return { status: 200, body: { ok: true, id: d._id, name: d.name, approved: !!d.approved, paused: !!d.paused, ...(smsLimit > 0 ? { smsLimit } : {}), ...(update ? { update } : {}), ...(d.rebootReq && d.approved ? { reboot: true } : {}), ...(d.selfTestReq && d.approved ? { selfTest: true } : {}) } }
   },
   async jobs(req) {
     const d = await auth(req); if (!d) return deny
@@ -171,7 +187,7 @@ const http = {
     const d = await auth(req); if (!d) return deny
     const b = req.body || {}, sent = b.status === 'sent'
     const set = sent ? { status: 'sent', sentAt: new Date() } : { status: 'failed', error: String(b.error || `Android error ${b.code ?? '?'}`).slice(0, 200), code: b.code ?? null, kind: KIND[b.code] || 'permanent' }
-    const r = await C('bsGwJobs').updateOne({ _id: String(b.id), deviceId: d._id, status: { $in: ['claimed', 'queued'] } }, { $set: { ...set, resultAt: new Date() } })
+    const r = await C('bsGwJobs').updateOne({ _id: String(b.id), deviceId: d._id, status: { $in: ['claimed', 'queued'] } }, { $set: { ...set, resultAt: new Date(), ...(b.unconfirmed ? { unconfirmed: true } : {}), ...(Number.isFinite(b.radioError) ? { radioError: b.radioError } : {}) } })
     // A result after the engine stopped waiting (unconfirmed): pass a failure on as a delivery report.
     if (!r.modifiedCount && !sent) await require('./core').recordStatus(JSON.stringify(b), { messageId: String(b.id), status: 'failed', error: set.error })
     return { status: 200, body: { ok: true } }
@@ -222,4 +238,4 @@ async function watch(alert, once) {
   return { approved: approved.length, online: up.length }
 }
 
-module.exports = { tag, appInfo, apkUrl, whyNoLines, watch, ID, isGw, bind, online, onlineLineCount, lineId, deviceOf, deviceIdOf, setDevice, status, http, name: 'phones', MAX_ACCOUNTS: 1, dry, configured: () => true, sharedMain: () => false, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription: ok, credit, plan, provision, replaceNumber, setSms: ok, assign: ok, registerWebhook, norm }
+module.exports = { selfTestText, cleanSelfTest, tag, appInfo, apkUrl, whyNoLines, watch, ID, isGw, bind, online, onlineLineCount, lineId, deviceOf, deviceIdOf, setDevice, status, http, name: 'phones', MAX_ACCOUNTS: 1, dry, configured: () => true, sharedMain: () => false, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription: ok, credit, plan, provision, replaceNumber, setSms: ok, assign: ok, registerWebhook, norm }

@@ -6,7 +6,8 @@ let pass = 0, fail = 0
 const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '❌'} ${n}${x ? ` — ${x}` : ''}`) }
 ;(async () => {
   const cl = await MongoClient.connect(process.env.MONGO_URL), db = cl.db(process.env.DB_NAME)
-  await B.init({ db, log: () => {} })
+  const alerts = []
+  await B.init({ db, log: () => {}, notifyAdmin: (m) => alerts.push(m) })
   const G = B.gateway, H = G.http, out = [], admin = (m) => BOT.admin(process.env.TELEGRAM_ADMIN_CHAT_ID, m, async (t) => out.push(t)), ids = []
   try {
     const app = G.appInfo()
@@ -43,6 +44,15 @@ const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     await hb({ versionCode: app.versionCode, lines: [{ subId: 5, slot: 0, number: '+12025550111', carrier: 'T-Mobile', signal: 3 }], diag: { permPhone: true, activeSubs: 1 } })
     await admin('/bulkphones'); const st2 = out.pop(); ok('line shows signal bars', /📶▮▮▮▯/.test(st2) && !/no SIM lines/.test(st2))
     ok('device signal = best line', (await db.collection('bsGwDevices').findOne({ _id: r.deviceId })).signal === 3)
+    await db.collection('bsEsims').updateMany({ iccid: new RegExp(`^gw-${r.deviceId}`) }, { $set: { status: 'replaced', note: 'test' } })
+    await admin(`/bulkphones test ${r.deviceId}`); ok('/bulkphones test queued', /SIM test starts/.test(out.pop()))
+    x = (await hb({ versionCode: app.versionCode })).body; ok('next heartbeat asks for the SIM test', x.selfTest === true)
+    x = (await hb({ versionCode: app.versionCode })).body; ok('SIM test asked only once', !x.selfTest)
+    const t1 = Date.now(); await hb({ versionCode: app.versionCode, lines: [{ subId: 3, slot: 0, number: '+12025550131', carrier: 'V' }, { subId: 2, slot: 1, number: '+12025550132', carrier: 'V' }], selfTest: { at: t1, results: [{ from: '+12025550132', fromSlot: 1, fromSub: 2, to: '+12025550131', toSub: 3, send: 'ok', received: false }, { from: '+12025550131', fromSlot: 0, fromSub: 3, to: '+12025550132', toSub: 2, send: 'error 1', radioError: 38, received: false }] } })
+    await new Promise(r => setTimeout(r, 300)); const n = (await db.collection('bsNotify').findOne({ type: 'admin', text: /SIM test found a problem/, at: { $gte: new Date(t1 - 2000) } })) || { text: alerts.find(a => /SIM test found a problem/.test(a)) }
+    ok('SIM test result alert: phone, numbers, Android result, radio error', n?.text && /📞 \+12025550131, \+12025550132/.test(n.text) && /NOT received — Android: sent/.test(n.text) && /generic failure \(carrier refused\), radio error 38/.test(n.text), n?.text?.slice(0, 300))
+    if (n?._id) await db.collection('bsNotify').updateOne({ _id: n._id }, { $set: { sent: true, note: 'test' } })
+    ok('SIM test stored on the phone record', (await db.collection('bsGwDevices').findOne({ _id: r.deviceId })).selfTest?.results?.length === 2)
     await db.collection('bsEsims').updateMany({ iccid: new RegExp(`^gw-${r.deviceId}`) }, { $set: { status: 'replaced', note: 'test' } })
     await admin('/bulkphones'); ok('/bulkphones lists version and the setup command', /\/bulkphones setup/.test(out.pop()))
   } catch (e) { fail++; console.log('❌ crashed', e.stack) } finally {

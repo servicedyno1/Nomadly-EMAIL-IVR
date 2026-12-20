@@ -144,6 +144,7 @@ public class MainActivity extends Activity {
         check(limit >= 1000, "Android texting limit: " + limit + (limit >= 1000 ? (SmsLimit.canWrite(this) ? " · set from the bot" : "") : " per 30 min — lift it once with Shizuku"), limit >= 1000 ? null : "Lift", v -> liftLimit());
         check(Managed.canUpdate(this), "Automatic updates" + (Managed.canUpdate(this) ? "" : " — allow Gateway to install its own updates"), "Allow", v -> startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))));
         check(charging, "Plugged in", null, null);
+        check(null, selfTestSummary(), "Test", v -> { GatewayService.selfTestWanted = true; toast("Testing both SIMs — about 2 minutes"); });
         check(null, "Chat features (RCS) OFF in Google Messages, so replies arrive as SMS", "Open", v -> { Intent i = getPackageManager().getLaunchIntentForPackage("com.google.android.apps.messaging"); if (i != null) startActivity(i); });
     }
 
@@ -171,6 +172,19 @@ public class MainActivity extends Activity {
     private void unlockLimit() {
         toast("Lifting the limit…");
         new Thread(() -> { String e = SmsLimit.unlock(this, SmsLimit.TARGET); runOnUiThread(() -> { toast(e == null ? "Limit lifted — the bot can now change it remotely" : e); simKey = ""; announce(); render(); }); }).start();
+    }
+
+    private String selfTestSummary() {
+        try {
+            JSONObject t = new JSONObject(GatewayService.prefs(this).getString("selfTest", "{}"));
+            if (!t.has("at")) return "SIM test: not run yet";
+            if (t.has("error")) return "SIM test: " + t.getString("error");
+            StringBuilder b = new StringBuilder("SIM test");
+            JSONArray r = t.getJSONArray("results");
+            for (int i = 0; i < r.length(); i++) { JSONObject x = r.getJSONObject(i); b.append("\n").append(x.optString("from", "?")).append(" → ").append(x.optString("to", "?")).append(": ")
+                .append(x.has("error") ? x.optString("error") : x.optBoolean("received") ? "✓ arrived in " + x.optInt("secs") + " s" : "✗ not received (send " + x.optString("send") + (x.has("radioError") ? ", radio " + x.optInt("radioError") : "") + ")"); }
+            return b.toString();
+        } catch (Exception e) { return "SIM test: —"; }
     }
 
     private void check(Boolean ok, String label, String action, View.OnClickListener click) {

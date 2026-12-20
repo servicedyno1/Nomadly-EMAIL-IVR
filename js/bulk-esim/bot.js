@@ -499,7 +499,7 @@ const ADMIN_COMMANDS = [
   ['bulkoff', 'Switch BulkSMS OFF for customers everywhere'],
   ['bulkon', 'BulkSMS ON (campaigns + single texts) · /bulkon singles = single texts only'],
   ['bulkwebhook', 'Re-register the Spenza webhook'],
-  ['bulkphones', 'Phone gateway — status, on/off, app link, managed setup, approve/name/pause/remove/reboot a phone'],
+  ['bulkphones', 'Phone gateway — status, on/off, app link, managed setup, approve/name/pause/remove/reboot/SIM-test a phone'],
   ['bulkbackfill', 'Fill in missing customer names/usernames on BulkSMS records'],
   ['bulkhelp', 'List all BulkSMS admin commands'],
 ].map(([command, description]) => ({ command, description }))
@@ -567,6 +567,12 @@ async function admin(chatId, message, say) {
         `<code>adb shell settings put global sms_outgoing_check_max_count 10000</code>`,
         `4. "Success: Device owner set" → Gateway grants its own SMS/phone permissions and starts. Add the Google account back if you want.`,
         `5. The phone shows up here — tap ✅ Approve. Then: /bulkphones reboot GW-XXXX restarts it; new app versions install themselves.`].join('\n'))
+      if (sub === 'test') {
+        if (!dev) return say('Usage: /bulkphones test GW-XXXX — each SIM texts the other and reports back')
+        const d = await B.db().collection('bsGwDevices').findOne({ _id: dev }); if (!d || d.removed) return say(`⚠️ Phone ${hEsc(dev)} not found.`)
+        await B.db().collection('bsGwDevices').updateOne({ _id: dev }, { $set: { selfTestReq: new Date() } })
+        return say(`🧪 ${hEsc(d.name)}: SIM test starts on its next check-in (≤1 min) — each SIM texts the other. Result here in ~3 min. (Needs Gateway 1.7+; this phone runs ${hEsc(d.appVersion || '?')}.)`)
+      }
       if (sub === 'reboot') {
         if (!dev) return say('Usage: /bulkphones reboot GW-XXXX')
         const d = await B.db().collection('bsGwDevices').findOne({ _id: dev }); if (!d || d.removed) return say(`⚠️ Phone ${hEsc(dev)} not found.`)
@@ -584,7 +590,7 @@ async function admin(chatId, message, say) {
       const c = await B.cfg(), list = await G.status(), ago = (d) => (d ? `${Math.round((Date.now() - new Date(d).getTime()) / 60000)} min ago` : 'never')
       return say([`📱 <b>Phone gateway</b> — BulkSMS sends from: <b>${c.route === 'phones' ? 'PHONES' : 'Spenza'}</b> (/bulkphones ${c.route === 'phones' ? 'off' : 'on'})`, `Per line: ${c.phoneDailyLimit} texts/day, ${c.phonePerMin}/min · per phone: ${c.phoneDeviceDailyLimit}/day, one text at a time (/bulkset phoneDailyLimit 500 · phonePerMin 6 · phoneDeviceDailyLimit 1000)`,
         ...(list.length ? list.map(d => `\n${!d.approved ? '⏳' : d.online ? '🟢' : d.paused ? '⏸' : '🔴'} <b>${hEsc(d.name)}</b>${d.name !== d.id ? ` · ${d.id}` : ''}${d.model ? ` · ${hEsc(d.model)}` : ''}${d.managed ? ' · 🛡 managed' : ''}${d.appVersion ? ` · v${hEsc(d.appVersion)}` : ''}${!d.approved ? ` · waiting — /bulkphones approve ${d.id}` : ''} · seen ${ago(d.lastSeen)}${d.battery >= 0 ? ` · 🔋${d.battery}%${d.charging ? '⚡' : ''}` : ''}${d.smsLimit != null ? ` · Android limit ${d.smsLimit}${d.limitControl ? ' (set from bot)' : d.smsLimit < 1000 ? ' — tap Lift in the app' : ''}` : ''} · today ${d.lines.reduce((n, l) => n + l.today, 0)}/${c.phoneDeviceDailyLimit}\n${d.lines.map(l => `   SIM ${l.slot >= 0 ? l.slot + 1 : '?'} ${l.number || '⚠️ number not set in the app'} ${hEsc(l.carrier)}${l.signal != null ? ` · 📶${'▮'.repeat(l.signal)}${'▯'.repeat(4 - l.signal)}` : ''} · today ${l.today}/${c.phoneDailyLimit}`).join('\n') || `   ❌ no SIM lines — ${hEsc(d.noLines || 'unknown')}`}`) : ['\nNo phones yet.']),
-        `\n📲 App: ${link}`, '/bulkphones approve|name|pause|resume|remove|reboot GW-XXXX · /bulkphones app · /bulkphones setup (managed phone, no wipe)'].join('\n'))
+        `\n📲 App: ${link}`, '/bulkphones approve|name|pause|resume|remove|reboot|test GW-XXXX · /bulkphones app · /bulkphones setup (managed phone, no wipe)'].join('\n'))
     }
     case '/bulkwebhook': { const r = await B.registerWebhook(process.env.SELF_URL); return say(`Webhook → ${r.url} for ${r.accounts.length} account(s)${r.simulated ? ' (simulated)' : ''}`) }
     case '/bulkaccounts': { const o = await B.overview(), n = o.accounts.length; return say(`🔑 <b>Spenza accounts</b> (${n})\n${o.accounts.map(a => `#${a.n} · ${a.lines} of ${a.maxLines} lines · ${a.perMin} SMS/min · ceiling ${a.ceiling} SMS/day · credit $${a.credit ?? '?'}${a.available != null ? ` (free $${a.available})` : ''}${a.low ? ' · ⛔ LOW — lines sit out' : ''}`).join('\n')}\nPool ceiling: ${o.capacity.maxLines} lines · ${o.capacity.perDay} SMS today.\n${n < 9 ? `To add account #${n + 1}: set SPENZA_BULK_API_KEY_${n + 1} + SPENZA_BULK_API_SECRET_${n + 1} (and SPENZA_BULK_IMEI_${n + 1} if its handset differs) and redeploy — the engine connects it on start.` : 'Maximum accounts reached.'}`) }
