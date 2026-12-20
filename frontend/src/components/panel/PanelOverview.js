@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Upload, Globe, ExternalLink, RefreshCw, Mail, ShoppingCart, Power, CalendarClock, Layers, Crown, AlertTriangle } from 'lucide-react';
+import { Upload, Globe, ExternalLink, RefreshCw, Mail, ShoppingCart, Power, CalendarClock, Layers, Crown, AlertTriangle, ArrowUpCircle } from 'lucide-react';
 import { useAuth } from './AuthContext';
 import { useBrand } from '../../hooks/useBrand';
 
@@ -78,6 +78,10 @@ export default function PanelOverview({ onNavigate }) {
   const renewKey = user?.domain ? btoa(user.domain).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_') : '';
   const renewUrl = bot ? `https://t.me/${bot}?start=${renewKey ? `renew_${renewKey}` : 'renew'}` : '';
   const renewOpen = days !== null && days <= 14;
+  // Same upgrade paths as the bot: weekly → monthly Premium/Golden, Premium monthly → Golden.
+  const planName = String(status?.plan || user?.plan || '').toLowerCase();
+  const upgradeKind = planName.includes('week') ? 'weekly' : planName.includes('premium') ? 'premium' : null;
+  const upgradeUrl = bot && upgradeKind ? `https://t.me/${bot}?start=${renewKey ? `upgrade_${renewKey}` : 'upgrade'}` : '';
   const loading = status === null;
 
   return (
@@ -98,7 +102,8 @@ export default function PanelOverview({ onNavigate }) {
           action={<button type="button" className="pov-link" onClick={() => onNavigate('site')} data-testid="panel-ov-status-manage">{t('dashboard.ov.manage')}</button>} />
         <StatCard icon={Layers} testId="panel-ov-plan" label={t('dashboard.planLabel')}
           value={loading ? t('dashboard.ov.loading') : (status?.plan || user?.plan || '—')}
-          note={status && Object.keys(status).length ? (status.autoRenew ? t('dashboard.ov.autoRenewOn') : t('dashboard.ov.autoRenewOff')) : ''} />
+          note={status && Object.keys(status).length ? (status.autoRenew ? t('dashboard.ov.autoRenewOn') : t('dashboard.ov.autoRenewOff')) : ''}
+          action={upgradeUrl ? <a className="pov-link" href={upgradeUrl} target="_blank" rel="noopener noreferrer" data-testid="panel-ov-plan-upgrade" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}><ArrowUpCircle size={14} aria-hidden="true" />{t('dashboard.ov.upgrade')}</a> : null} />
         <StatCard icon={CalendarClock} testId="panel-ov-expiry" label={t('dashboard.expiresLabel')} tone={expTone}
           value={loading ? t('dashboard.ov.loading') : (status?.expiryDate ? fmtDate(status.expiryDate) : '—')} note={expNote} />
         <StatCard icon={Globe} testId="panel-ov-domains" label={t('dashboard.ov.domainsLabel')}
@@ -113,6 +118,7 @@ export default function PanelOverview({ onNavigate }) {
           <QuickAction icon={Globe} testId="panel-qa-domain" title={t('dashboard.ov.qaDomain')} desc={t('dashboard.ov.qaDomainD')} onClick={() => onNavigate('domains')} />
           <QuickAction icon={ExternalLink} testId="panel-qa-open" title={t('dashboard.ov.qaOpen')} desc={t('dashboard.ov.qaOpenD')} href={`https://${user?.domain}`} />
           <QuickAction icon={Mail} testId="panel-qa-email" title={t('dashboard.ov.qaEmail')} desc={t('dashboard.ov.qaEmailD')} onClick={() => onNavigate('email')} />
+          {upgradeUrl && <QuickAction icon={ArrowUpCircle} testId="panel-qa-upgrade" title={t('dashboard.ov.qaUpgrade')} desc={t(upgradeKind === 'weekly' ? 'dashboard.ov.qaUpgradeWeekly' : 'dashboard.ov.qaUpgradePremium')} href={upgradeUrl} />}
           {renewUrl && renewOpen && <QuickAction icon={RefreshCw} testId="panel-qa-renew" title={t('dashboard.ov.qaRenew')} desc={t('dashboard.ov.qaRenewD')} href={renewUrl} />}
           <QuickAction icon={ShoppingCart} testId="panel-qa-buy" title={t('dashboard.ov.qaBuy')} desc={t('dashboard.ov.qaBuyD')} href="/store" />
         </div>

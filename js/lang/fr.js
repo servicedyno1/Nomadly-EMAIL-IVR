@@ -1917,6 +1917,12 @@ renewTerminated: hostingBtn => `❌ Ce compte d'hébergement a été <b>résili�
 renewalPriceChangedNotice: (domain, plan, oldPrice, newPrice, nextDate, autoRenew) => `ℹ️ <b>Prix de renouvellement mis à jour</b>\n\nVotre hébergement <b>${domain}</b> est sur <b>${plan}</b>. Son prix de renouvellement est désormais de <b>$${newPrice}</b> (au lieu de $${oldPrice}) pour correspondre à votre plan actuel.${nextDate ? `\n\n📅 Prochain renouvellement : <b>${new Date(nextDate).toLocaleDateString('fr-FR', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}</b>${autoRenew ? ' — le renouvellement automatique est activé, gardez un solde suffisant.' : ''}` : ''}\n\nRien n'a été débité maintenant et les renouvellements passés restent inchangés.`,
 // Per-domain billing buttons
 billingRenewBtn: domain => `🔄 Renouveler — ${domain}`,
+billingUpgradeBtn: domain => `⬆️ Améliorer — ${domain}`,
+billingUpgradeHint: to => `   ⬆️ Amélioration possible : ${to}`,
+planViewUpgradeHint: '⬆️ <b>Besoin de plus de domaines ou de fonctions ?</b> Touchez <b>⬆️ Améliorer l\'hébergement</b> ci-dessous — le prix exact s\'affiche avant paiement.',
+upgradeTargetPremium: 'Premium Anti-Red HostPanel (30 jours)',
+upgradeTargetGolden: 'Golden Anti-Red HostPanel (30 jours)',
+upgradeTargetOr: ' ou ',
 billingToggleAutoRenewBtn: domain => `🔁 Activer/Désactiver Renouv. Auto — ${domain}`,
 // Auto-Renew toggle status
 autoRenewTurnedOn: domain => `✅ Le renouvellement auto est maintenant <b>ACTIVÉ</b> pour <b>${domain}</b>. Votre plan sera renouvelé automatiquement à l'expiration.`,

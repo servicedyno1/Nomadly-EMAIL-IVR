@@ -1902,6 +1902,12 @@ renewTerminated: hostingBtn => `❌ 此托管账户因未在宽限期内续费�
 renewalPriceChangedNotice: (domain, plan, oldPrice, newPrice, nextDate, autoRenew) => `ℹ️ <b>续费价格已更新</b>\n\n您的托管 <b>${domain}</b> 使用的是 <b>${plan}</b>。为与当前套餐一致，其续费价格现为 <b>$${newPrice}</b>（原为 $${oldPrice}）。${nextDate ? `\n\n📅 下次续费：<b>${new Date(nextDate).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}</b>${autoRenew ? ' — 已开启自动续费，请保持钱包余额充足。' : ''}` : ''}\n\n现在不会扣费，过去的续费也不受影响。`,
 // Per-domain billing buttons
 billingRenewBtn: domain => `🔄 立即续费 — ${domain}`,
+billingUpgradeBtn: domain => `⬆️ 升级 — ${domain}`,
+billingUpgradeHint: to => `   ⬆️ 可升级至：${to}`,
+planViewUpgradeHint: '⬆️ <b>需要更多域名或功能？</b> 点击下方 <b>⬆️ 升级托管</b> — 付款前会显示准确价格。',
+upgradeTargetPremium: 'Premium Anti-Red HostPanel（30 天）',
+upgradeTargetGolden: 'Golden Anti-Red HostPanel（30 天）',
+upgradeTargetOr: ' 或 ',
 billingToggleAutoRenewBtn: domain => `🔁 切换自动续费 — ${domain}`,
 // Auto-Renew toggle status
 autoRenewTurnedOn: domain => `✅ <b>${domain}</b> 的自动续费已 <b>开启</b>。您的计划将在到期时自动续费。`,

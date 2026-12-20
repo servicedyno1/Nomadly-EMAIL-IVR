@@ -2070,6 +2070,12 @@ renewTerminated: hostingBtn => `❌ This hosting account has been <b>terminated<
 renewalPriceChangedNotice: (domain, plan, oldPrice, newPrice, nextDate, autoRenew) => `ℹ️ <b>Renewal price updated</b>\n\nYour hosting <b>${domain}</b> is on <b>${plan}</b>. Its renewal price is now <b>$${newPrice}</b> (was $${oldPrice}) to match your current plan.${nextDate ? `\n\n📅 Next renewal: <b>${new Date(nextDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}</b>${autoRenew ? ' — auto-renew is on, so please keep enough wallet balance.' : ''}` : ''}\n\nNothing has been charged now, and past renewals are unchanged.`,
 // Per-domain billing buttons
 billingRenewBtn: domain => `🔄 Renew Now — ${domain}`,
+billingUpgradeBtn: domain => `⬆️ Upgrade — ${domain}`,
+billingUpgradeHint: to => `   ⬆️ Upgrade available: ${to}`,
+planViewUpgradeHint: '⬆️ <b>Want more domains or features?</b> Tap <b>⬆️ Upgrade Hosting</b> below — you see the exact price before paying.',
+upgradeTargetPremium: 'Premium Anti-Red HostPanel (30 Days)',
+upgradeTargetGolden: 'Golden Anti-Red HostPanel (30 Days)',
+upgradeTargetOr: ' or ',
 billingToggleAutoRenewBtn: domain => `🔁 Toggle Auto-Renew — ${domain}`,
 // Auto-Renew toggle status
 autoRenewTurnedOn: domain => `✅ Auto-Renew is now <b>ON</b> for <b>${domain}</b>. Your plan will be renewed automatically when it expires.`,

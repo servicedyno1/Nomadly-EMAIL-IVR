@@ -1901,6 +1901,12 @@ renewTerminated: hostingBtn => `❌ यह होस्टिंग अकाउ
 renewalPriceChangedNotice: (domain, plan, oldPrice, newPrice, nextDate, autoRenew) => `ℹ️ <b>रिन्यूअल मूल्य अपडेट हुआ</b>\n\nआपकी होस्टिंग <b>${domain}</b> <b>${plan}</b> पर है। आपके मौजूदा प्लान से मेल खाने के लिए इसका रिन्यूअल मूल्य अब <b>$${newPrice}</b> है (पहले $${oldPrice})।${nextDate ? `\n\n📅 अगला रिन्यूअल: <b>${new Date(nextDate).toLocaleDateString('hi-IN', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}</b>${autoRenew ? ' — ऑटो-रिन्यू चालू है, कृपया वॉलेट में पर्याप्त बैलेंस रखें।' : ''}` : ''}\n\nअभी कुछ भी चार्ज नहीं किया गया है, और पिछले रिन्यूअल में कोई बदलाव नहीं है।`,
 // Per-domain billing buttons
 billingRenewBtn: domain => `🔄 अभी नवीनीकरण — ${domain}`,
+billingUpgradeBtn: domain => `⬆️ अपग्रेड — ${domain}`,
+billingUpgradeHint: to => `   ⬆️ अपग्रेड उपलब्ध: ${to}`,
+planViewUpgradeHint: '⬆️ <b>और डोमेन या फ़ीचर चाहिए?</b> नीचे <b>⬆️ अपग्रेड होस्टिंग</b> दबाएँ — भुगतान से पहले सही कीमत दिखेगी।',
+upgradeTargetPremium: 'Premium Anti-Red HostPanel (30 दिन)',
+upgradeTargetGolden: 'Golden Anti-Red HostPanel (30 दिन)',
+upgradeTargetOr: ' या ',
 billingToggleAutoRenewBtn: domain => `🔁 ऑटो-रिन्यू टॉगल — ${domain}`,
 // Auto-Renew toggle status
 autoRenewTurnedOn: domain => `✅ <b>${domain}</b> के लिए ऑटो-रिन्यू अब <b>चालू</b> है। समाप्ति पर आपका प्लान स्वतः नवीनीकृत हो जाएगा।`,
