@@ -18,6 +18,23 @@ const norm = (n) => { const x = String(n || '').replace(/[^\d+]/g, ''); return x
 const lineId = (dev, sub) => `gw-${dev}-${sub}`
 const deviceOf = (iccid) => { const x = String(iccid || ''); return x.startsWith('gw-') ? x.slice(3, x.lastIndexOf('-')) : null }
 const isGw = (id) => String(id || '') === ID
+// Phone's own report of why lines may be missing (permissions, SIM slots, eSIM profiles) — small, typed fields only.
+function cleanDiag(x) {
+  if (!x || typeof x !== 'object') return null
+  const bool = (v) => (typeof v === 'boolean' ? v : null), num = (v) => (Number.isFinite(v) ? v : null), str = (v) => (v == null ? null : String(v).slice(0, 120))
+  return { permSms: bool(x.permSms), permPhone: bool(x.permPhone), permNumbers: bool(x.permNumbers), modems: num(x.modems), simStates: Array.isArray(x.simStates) ? x.simStates.slice(0, 4).map(v => String(v).slice(0, 12)) : null, activeSubs: num(x.activeSubs), maxSubs: num(x.maxSubs), esimProfiles: num(x.esimProfiles), airplane: bool(x.airplane), linesError: str(x.linesError), subsError: str(x.subsError), error: str(x.error) }
+}
+// Plain-words reason a phone reports no SIM lines.
+function whyNoLines(d) {
+  const g = d?.diag; if (!g) return 'update the app (Nomadly Setup → Update) to see why'
+  if (g.permPhone === false) return 'Phone permission is off in the app'
+  if (g.airplane) return 'airplane mode is on'
+  if (g.linesError || g.error || g.subsError) return `Android error: ${g.linesError || g.error || g.subsError}`
+  const st = (g.simStates || []).join(', ')
+  if (g.esimProfiles === 0) return `no SIM or eSIM on the phone (slots: ${st || '?'})`
+  if (g.activeSubs === 0) return `${g.esimProfiles > 0 ? `${g.esimProfiles} eSIM(s) downloaded but switched off` : 'no active SIM'} — Settings → Network & internet → SIMs → turn each on (slots: ${st || '?'})`
+  return `Android reports ${g.activeSubs} active SIM(s) but none reached the app (slots: ${st || '?'})`
+}
 // Latest Gateway app build (static/nomadly-gateway.json, written with each APK build).
 const APP_JSON = require('path').join(__dirname, '..', '..', 'static', 'nomadly-gateway.json')
 let appCache = { at: 0, v: null }
@@ -94,7 +111,7 @@ async function setDevice(id, set) {
 async function status() {
   const since = new Date(new Date().toISOString().slice(0, 10))
   const sent = Object.fromEntries((await C('bsGwJobs').aggregate([{ $match: { status: 'sent', at: { $gte: since } } }, { $group: { _id: { d: '$deviceId', s: '$subId' }, n: { $sum: 1 } } }]).toArray()).map(r => [`${r._id.d}:${r._id.s}`, r.n]))
-  return (await devices()).map(d => ({ id: d._id, name: d.name, model: d.model || null, approved: !!d.approved, online: online(d), paused: !!d.paused, lastSeen: d.lastSeen || null, battery: d.battery ?? null, charging: !!d.charging, appVersion: d.appVersion || null, managed: !!d.managed, limitControl: !!d.limitControl, smsLimit: d.smsLimit ?? null, lines: (d.lines || []).map(l => ({ ...l, today: sent[`${d._id}:${l.subId}`] || 0 })) }))
+  return (await devices()).map(d => ({ id: d._id, name: d.name, model: d.model || null, approved: !!d.approved, online: online(d), paused: !!d.paused, lastSeen: d.lastSeen || null, battery: d.battery ?? null, charging: !!d.charging, appVersion: d.appVersion || null, managed: !!d.managed, limitControl: !!d.limitControl, signal: d.signal ?? null, noLines: (d.lines || []).length ? null : whyNoLines(d), smsLimit: d.smsLimit ?? null, lines: (d.lines || []).map(l => ({ ...l, today: sent[`${d._id}:${l.subId}`] || 0 })) }))
 }
 
 // ---------- phone API (Authorization: Bearer <device token>) ----------
@@ -120,8 +137,8 @@ const http = {
   async heartbeat(req) {
     const d = await auth(req); if (!d) return deny
     const b = req.body || {}
-    const lines = (Array.isArray(b.lines) ? b.lines : []).slice(0, 4).map(l => ({ subId: Number(l.subId), slot: Number(l.slot ?? -1), number: norm(l.number), carrier: String(l.carrier || '').slice(0, 40) })).filter(l => Number.isInteger(l.subId))
-    await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { lines, lastSeen: new Date(), battery: Number(b.battery ?? -1), charging: !!b.charging, signal: b.signal ?? null, appVersion: String(b.appVersion || '').slice(0, 20), versionCode: Number(b.versionCode) || null, managed: !!b.managed, limitControl: !!b.limitControl, smsLimit: b.smsLimit ?? null }, ...(d.rebootReq ? { $unset: { rebootReq: 1 } } : {}) })
+    const lines = (Array.isArray(b.lines) ? b.lines : []).slice(0, 4).map(l => ({ subId: Number(l.subId), slot: Number(l.slot ?? -1), number: norm(l.number), carrier: String(l.carrier || '').slice(0, 40), signal: Number.isInteger(l.signal) && l.signal >= 0 && l.signal <= 4 ? l.signal : null })).filter(l => Number.isInteger(l.subId))
+    await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { lines, lastSeen: new Date(), battery: Number(b.battery ?? -1), charging: !!b.charging, signal: lines.reduce((m, l) => (l.signal != null && (m == null || l.signal > m) ? l.signal : m), null), diag: cleanDiag(b.diag), appVersion: String(b.appVersion || '').slice(0, 20), versionCode: Number(b.versionCode) || null, managed: !!b.managed, limitControl: !!b.limitControl, smsLimit: b.smsLimit ?? null }, ...(d.rebootReq ? { $unset: { rebootReq: 1 } } : {}) })
     // Managed (QR-provisioned) phones update themselves silently and can be rebooted from the bot.
     const app = appInfo(), update = d.approved && app && Number(b.versionCode) < app.versionCode ? { versionCode: app.versionCode, url: apkUrl() } : null
     const smsLimit = Number((await require('./core').cfg()).phoneSmsLimit) || 0
@@ -199,4 +216,4 @@ async function watch(alert, once) {
   return { approved: approved.length, online: up.length }
 }
 
-module.exports = { appInfo, apkUrl, watch, ID, isGw, bind, online, onlineLineCount, lineId, deviceOf, deviceIdOf, setDevice, status, http, name: 'phones', MAX_ACCOUNTS: 1, dry, configured: () => true, sharedMain: () => false, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription: ok, credit, plan, provision, replaceNumber, setSms: ok, assign: ok, registerWebhook, norm }
+module.exports = { appInfo, apkUrl, whyNoLines, watch, ID, isGw, bind, online, onlineLineCount, lineId, deviceOf, deviceIdOf, setDevice, status, http, name: 'phones', MAX_ACCOUNTS: 1, dry, configured: () => true, sharedMain: () => false, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription: ok, credit, plan, provision, replaceNumber, setSms: ok, assign: ok, registerWebhook, norm }

@@ -8,6 +8,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
@@ -224,17 +225,57 @@ public class GatewayService extends Service {
                 String num = numbers.optString(String.valueOf(id), "");
                 if (num.isEmpty()) { try { num = Build.VERSION.SDK_INT >= 33 ? sm.getPhoneNumber(id) : s.getNumber(); } catch (Exception ignore) {} }
                 CharSequence carrier = s.getCarrierName();
-                out.put(new JSONObject().put("subId", id).put("slot", s.getSimSlotIndex()).put("number", num == null ? "" : num).put("carrier", carrier == null ? "" : carrier.toString()));
+                out.put(new JSONObject().put("subId", id).put("slot", s.getSimSlotIndex()).put("number", num == null ? "" : num).put("carrier", carrier == null ? "" : carrier.toString()).put("signal", signal(c, id)));
             }
-        } catch (Exception e) { Log.w(TAG, "lines failed", e); }
+        } catch (Exception e) { Log.w(TAG, "lines failed", e); linesError = e.getClass().getSimpleName() + ": " + e.getMessage(); return out; }
+        linesError = null;
         return out;
+    }
+    static volatile String linesError = null;
+
+    /** Signal bars 0–4 for one line (-1 unknown). */
+    static int signal(Context c, int subId) {
+        try { android.telephony.SignalStrength ss = c.getSystemService(android.telephony.TelephonyManager.class).createForSubscriptionId(subId).getSignalStrength(); return ss == null ? -1 : ss.getLevel(); } catch (Exception e) { return -1; }
+    }
+
+    private static String simState(int st) {
+        switch (st) {
+            case android.telephony.TelephonyManager.SIM_STATE_ABSENT: return "absent";
+            case android.telephony.TelephonyManager.SIM_STATE_READY: return "ready";
+            case android.telephony.TelephonyManager.SIM_STATE_PIN_REQUIRED: return "pin";
+            case android.telephony.TelephonyManager.SIM_STATE_PUK_REQUIRED: return "puk";
+            case android.telephony.TelephonyManager.SIM_STATE_NOT_READY: return "not_ready";
+            case android.telephony.TelephonyManager.SIM_STATE_PERM_DISABLED: return "disabled";
+            case android.telephony.TelephonyManager.SIM_STATE_CARD_IO_ERROR: return "error";
+            case android.telephony.TelephonyManager.SIM_STATE_CARD_RESTRICTED: return "restricted";
+            default: return "unknown";
+        }
+    }
+
+    /** Why lines may be missing: permissions, SIM slots and their state, eSIM profiles Android knows about. */
+    static JSONObject diag(Context c) {
+        JSONObject d = new JSONObject();
+        try {
+            d.put("permSms", c.checkSelfPermission(android.Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED && c.checkSelfPermission(android.Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED);
+            d.put("permPhone", c.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED);
+            d.put("permNumbers", c.checkSelfPermission(android.Manifest.permission.READ_PHONE_NUMBERS) == PackageManager.PERMISSION_GRANTED);
+            android.telephony.TelephonyManager tm = c.getSystemService(android.telephony.TelephonyManager.class);
+            int slots = Build.VERSION.SDK_INT >= 30 ? tm.getActiveModemCount() : tm.getPhoneCount();
+            d.put("modems", slots);
+            JSONArray st = new JSONArray(); for (int i = 0; i < Math.min(slots, 4); i++) st.put(simState(tm.getSimState(i))); d.put("simStates", st);
+            try { SubscriptionManager sm = c.getSystemService(SubscriptionManager.class); d.put("activeSubs", sm.getActiveSubscriptionInfoCount()); d.put("maxSubs", sm.getActiveSubscriptionInfoCountMax());
+                if (Build.VERSION.SDK_INT >= 28) { List<SubscriptionInfo> all = sm.getAccessibleSubscriptionInfoList(); d.put("esimProfiles", all == null ? -1 : all.size()); } } catch (Exception e) { d.put("subsError", e.getClass().getSimpleName()); }
+            d.put("airplane", Settings.Global.getInt(c.getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) == 1);
+            if (linesError != null) d.put("linesError", linesError);
+        } catch (Exception e) { try { d.put("error", e.getClass().getSimpleName() + ": " + e.getMessage()); } catch (Exception ignore) { } }
+        return d;
     }
 
     static int smsLimit(Context c) { return SmsLimit.current(c); }
 
     static void heartbeat(Context c) throws Exception {
         BatteryManager bm = c.getSystemService(BatteryManager.class);
-        JSONObject body = new JSONObject().put("lines", lines(c)).put("battery", bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)).put("charging", bm.isCharging()).put("smsLimit", smsLimit(c)).put("appVersion", BuildConfig.VERSION_NAME).put("versionCode", BuildConfig.VERSION_CODE).put("managed", Managed.isOwner(c)).put("limitControl", SmsLimit.canWrite(c));
+        JSONObject body = new JSONObject().put("lines", lines(c)).put("battery", bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)).put("charging", bm.isCharging()).put("smsLimit", smsLimit(c)).put("appVersion", BuildConfig.VERSION_NAME).put("versionCode", BuildConfig.VERSION_CODE).put("managed", Managed.isOwner(c)).put("limitControl", SmsLimit.canWrite(c)).put("diag", diag(c));
         JSONObject r = http(c, "POST", "/api/bulk-gateway/heartbeat", body, 20_000, true);
         lastContactAt = System.currentTimeMillis();
         prefs(c).edit().putString("name", r.optString("name", prefs(c).getString("name", ""))).putBoolean("approved", r.optBoolean("approved")).putBoolean("paused", r.optBoolean("paused")).apply();
