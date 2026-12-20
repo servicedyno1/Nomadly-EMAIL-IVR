@@ -400,7 +400,11 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
         return bot ? bot.sendMessage(chatId, low, topupKb).catch(() => {}) : send(chatId, low, HK)
       }
     }
-    const r = await B.sendOne(cid, info.bseTo, message, action === 'bse-reply' ? info.bseSession : null, { optOut: info.bseOneOpt !== false, unlimited: action === 'bse-one-text' && unlimitedOne(chatId) })
+    const charge = action === 'bse-reply' ? { amount: bill.price, kind: 'reply' }
+      : (action === 'bse-one-text' && unlimitedOne(chatId)) ? { amount: 0, kind: 'admin' }
+      : bill.paid ? (bill.free ? { amount: 0, kind: 'winback' } : { amount: bill.price, kind: 'paid' })
+      : { amount: 0, kind: 'free_intro' }
+    const r = await B.sendOne(cid, info.bseTo, message, action === 'bse-reply' ? info.bseSession : null, { optOut: info.bseOneOpt !== false, unlimited: action === 'bse-one-text' && unlimitedOne(chatId), charge })
     if (bill.paid && r.error) await (bill.free ? B.winbackGive(cid) : w.credit(chatId, bill.price)).catch(() => {})
     if (['err_number_busy', 'err_one_used', 'err_one_slow', 'err_one_bulk', 'err_one_blocked', 'reply_route_changed', 'reply_campaign_only'].includes(r.error)) { await go('bse-home'); return send(chatId, `⚠️ ${errText(lang, r)}`, HK) }
     if (r.error) return send(chatId, `⚠️ ${errText(lang, r)}`)
