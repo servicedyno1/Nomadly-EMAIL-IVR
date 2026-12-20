@@ -18,6 +18,24 @@ const norm = (n) => { const x = String(n || '').replace(/[^\d+]/g, ''); return x
 const lineId = (dev, sub) => `gw-${dev}-${sub}`
 const deviceOf = (iccid) => { const x = String(iccid || ''); return x.startsWith('gw-') ? x.slice(3, x.lastIndexOf('-')) : null }
 const isGw = (id) => String(id || '') === ID
+// Latest Gateway app build (static/nomadly-gateway.json, written with each APK build).
+const APP_JSON = require('path').join(__dirname, '..', '..', 'static', 'nomadly-gateway.json')
+let appCache = { at: 0, v: null }
+const appInfo = () => { if (Date.now() - appCache.at > 60000) { try { appCache = { at: Date.now(), v: JSON.parse(require('fs').readFileSync(APP_JSON, 'utf8')) } } catch (_) { appCache = { at: Date.now(), v: null } } } return appCache.v }
+const apkUrl = () => `${String(process.env.SELF_URL || '').replace(/\/+$/, '')}/sms-app/gateway.apk`
+// QR code for Android's "fully managed" setup: a factory-reset phone scans it on the welcome screen, installs the Gateway
+// app as device owner, which then grants its own SMS/phone permissions, keeps itself updated and can be rebooted remotely.
+function provisioningPayload({ ssid, password } = {}) {
+  const app = appInfo(); if (!app?.certChecksum) return null
+  return JSON.stringify({
+    'android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME': 'com.nomadly.gateway/.GatewayAdmin',
+    'android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION': apkUrl(),
+    'android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM': app.certChecksum,
+    'android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED': true,
+    'android.app.extra.PROVISIONING_SKIP_ENCRYPTION': false,
+    ...(ssid ? { 'android.app.extra.PROVISIONING_WIFI_SSID': ssid, 'android.app.extra.PROVISIONING_WIFI_SECURITY_TYPE': password ? 'WPA' : 'NONE', ...(password ? { 'android.app.extra.PROVISIONING_WIFI_PASSWORD': password } : {}) } : {}),
+  })
+}
 // One-tap [Approve] / [Remove] buttons under a new-phone alert (handled in bot.js onPhoneAction).
 const approveKb = (ids) => ({ inline_keyboard: ids.map(id => [{ text: `✅ Approve ${id}`, callback_data: `gwd:a:${id}` }, { text: '🗑 Remove', callback_data: `gwd:r:${id}` }]) })
 const online = (d) => !!d && !!d.approved && !d.paused && !d.removed && !!d.lastSeen && Date.now() - new Date(d.lastSeen).getTime() < OFFLINE_MS
@@ -89,7 +107,7 @@ async function setDevice(id, set) {
 async function status() {
   const since = new Date(new Date().toISOString().slice(0, 10))
   const sent = Object.fromEntries((await C('bsGwJobs').aggregate([{ $match: { status: 'sent', at: { $gte: since } } }, { $group: { _id: { d: '$deviceId', s: '$subId' }, n: { $sum: 1 } } }]).toArray()).map(r => [`${r._id.d}:${r._id.s}`, r.n]))
-  return (await devices()).map(d => ({ id: d._id, name: d.name, model: d.model || null, approved: !!d.approved, online: online(d), paused: !!d.paused, lastSeen: d.lastSeen || null, battery: d.battery ?? null, charging: !!d.charging, appVersion: d.appVersion || null, smsLimit: d.smsLimit ?? null, lines: (d.lines || []).map(l => ({ ...l, today: sent[`${d._id}:${l.subId}`] || 0 })) }))
+  return (await devices()).map(d => ({ id: d._id, name: d.name, model: d.model || null, approved: !!d.approved, online: online(d), paused: !!d.paused, lastSeen: d.lastSeen || null, battery: d.battery ?? null, charging: !!d.charging, appVersion: d.appVersion || null, managed: !!d.managed, smsLimit: d.smsLimit ?? null, lines: (d.lines || []).map(l => ({ ...l, today: sent[`${d._id}:${l.subId}`] || 0 })) }))
 }
 
 // ---------- phone API (Authorization: Bearer <device token>) ----------
@@ -116,8 +134,10 @@ const http = {
     const d = await auth(req); if (!d) return deny
     const b = req.body || {}
     const lines = (Array.isArray(b.lines) ? b.lines : []).slice(0, 4).map(l => ({ subId: Number(l.subId), slot: Number(l.slot ?? -1), number: norm(l.number), carrier: String(l.carrier || '').slice(0, 40) })).filter(l => Number.isInteger(l.subId))
-    await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { lines, lastSeen: new Date(), battery: Number(b.battery ?? -1), charging: !!b.charging, signal: b.signal ?? null, appVersion: String(b.appVersion || '').slice(0, 20), smsLimit: b.smsLimit ?? null } })
-    return { status: 200, body: { ok: true, id: d._id, name: d.name, approved: !!d.approved, paused: !!d.paused } }
+    await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { lines, lastSeen: new Date(), battery: Number(b.battery ?? -1), charging: !!b.charging, signal: b.signal ?? null, appVersion: String(b.appVersion || '').slice(0, 20), versionCode: Number(b.versionCode) || null, managed: !!b.managed, smsLimit: b.smsLimit ?? null }, ...(d.rebootReq ? { $unset: { rebootReq: 1 } } : {}) })
+    // Managed (QR-provisioned) phones update themselves silently and can be rebooted from the bot.
+    const app = appInfo(), update = d.approved && app && Number(b.versionCode) < app.versionCode ? { versionCode: app.versionCode, url: apkUrl() } : null
+    return { status: 200, body: { ok: true, id: d._id, name: d.name, approved: !!d.approved, paused: !!d.paused, ...(update ? { update } : {}), ...(d.rebootReq && d.approved ? { reboot: true } : {}) } }
   },
   async jobs(req) {
     const d = await auth(req); if (!d) return deny
@@ -191,4 +211,4 @@ async function watch(alert, once) {
   return { approved: approved.length, online: up.length }
 }
 
-module.exports = { watch, ID, isGw, bind, online, onlineLineCount, lineId, deviceOf, deviceIdOf, setDevice, status, http, name: 'phones', MAX_ACCOUNTS: 1, dry, configured: () => true, sharedMain: () => false, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription: ok, credit, plan, provision, replaceNumber, setSms: ok, assign: ok, registerWebhook, norm }
+module.exports = { appInfo, apkUrl, provisioningPayload, watch, ID, isGw, bind, online, onlineLineCount, lineId, deviceOf, deviceIdOf, setDevice, status, http, name: 'phones', MAX_ACCOUNTS: 1, dry, configured: () => true, sharedMain: () => false, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription: ok, credit, plan, provision, replaceNumber, setSms: ok, assign: ok, registerWebhook, norm }

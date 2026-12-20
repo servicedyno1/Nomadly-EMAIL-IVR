@@ -172,3 +172,11 @@ Preview DB note: 1975 stale queued preview messages (Nomadly:990000112) were exp
 - App v1.1 (versionCode 2, same key): refusal without a dialog → help dialog with steps + "Open app settings" (App info → ⋮ → Allow restricted settings → Permissions SMS/Phone/Notifications). static/nomadly-gateway.apk rebuilt; live after deploy.
 - Build env reinstalled this fork: /opt/gradle-8.7, /opt/android/sdk (platform 34, build-tools 34.0.0), ARM aapt2 /opt/android/arm/build-tools/aapt2 (lzhiyong 34.0.3); build with --offline.
 - Not tested on a physical device.
+
+## 2026-12-20 — Managed phones (QR device-owner setup), app v1.2 (versionCode 3)
+- User chose "Fully managed phones (wipe + scan QR)".
+- App: GatewayAdmin (DeviceAdminReceiver), ProvisioningActivity (GET_PROVISIONING_MODE → fully managed; ADMIN_POLICY_COMPLIANCE), Managed.java: grant SMS/phone/notification perms via setPermissionGrantState, STAY_ON_WHILE_PLUGGED_IN, auto-enable + start; silent self-update via PackageInstaller session; reboot via dpm.reboot. Boot receiver re-grants.
+- Server: static/nomadly-gateway.json {versionCode, versionName, certChecksum}; heartbeat stores versionCode/managed, returns update {versionCode,url} (approved, older) and reboot once (rebootReq). provisioningPayload() for QR.
+- Bot: /bulkphones setup [WIFI PASS] → QR photo + steps (keep "Erase downloaded SIMs" unticked, 6 taps on welcome screen); /bulkphones reboot GW-…; status shows 🛡 managed + version.
+- Still manual: Android SMS warning limit (adb once) — device owner can't change it. Phone identity changes after the wipe → approve the new ID, remove the old one.
+- Tests: test_bulk_phone_managed.js 14/0, gateway 34/0, approve buttons 12/0. NOT tested on a real phone.

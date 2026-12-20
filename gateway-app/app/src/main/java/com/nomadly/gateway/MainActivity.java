@@ -71,6 +71,7 @@ public class MainActivity extends Activity {
         url = new EditText(this); url.setText(GatewayService.server(this)); url.setTextColor(TEXT); url.setTextSize(14); url.setSingleLine(); url.setInputType(InputType.TYPE_TEXT_VARIATION_URI); c3.addView(url, full());
         Button su = button("Save server", false); su.setOnClickListener(v -> { GatewayService.prefs(this).edit().putString("url", url.getText().toString().trim()).remove("token").apply(); toast("Saved — the phone registers again"); announce(); }); c3.addView(su, full());
 
+        Managed.grant(this);
         if (!hasPerms()) askPerms(); else announce();
     }
 
@@ -113,7 +114,7 @@ public class MainActivity extends Activity {
         boolean registered = !p.getString("token", "").isEmpty(), approved = p.getBoolean("approved", false), paused = p.getBoolean("paused", false), on = p.getBoolean("enabled", false);
         String devId = p.getString("deviceId", "");
         name.setText(p.getString("name", "").isEmpty() || p.getString("name", "").equals(devId) ? Build.MODEL : p.getString("name", ""));
-        id.setText(registered ? "ID " + devId + " · " + Build.MODEL : "Registering…");
+        id.setText((registered ? "ID " + devId + " · " + Build.MODEL : "Registering…") + (Managed.isOwner(this) ? " · managed" : "") + " · v" + BuildConfig.VERSION_NAME);
         long ago = GatewayService.lastContactAt == 0 ? -1 : (System.currentTimeMillis() - GatewayService.lastContactAt) / 1000;
         String st; int color;
         if (!registered) { st = "Connecting to the server…"; color = WARN; }
