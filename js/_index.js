@@ -5193,14 +5193,16 @@ const loadData = async () => {
     res.sendFile(apk.path)
   })
   // Nomadly Gateway app (phones that send BulkSMS for us) — static/nomadly-gateway.apk, link from /bulkphones app.
-  app.get('/sms-app/gateway.apk', (req, res) => {
-    const f = require('path').join(__dirname, '..', 'static', 'nomadly-gateway.apk')
-    if (!require('fs').existsSync(f)) return res.status(404).json({ error: 'Gateway app not available' })
-    res.setHeader('Content-Disposition', 'attachment; filename=nomadly-gateway.apk')
+  // Nomadly Setup installs Gateway through Android's installer service so Gateway's SMS permission isn't "restricted".
+  for (const [route, file] of [['/sms-app/gateway.apk', 'nomadly-gateway.apk'], ['/sms-app/setup.apk', 'nomadly-setup.apk']]) app.get(route, (req, res) => {
+    const f = require('path').join(__dirname, '..', 'static', file)
+    if (!require('fs').existsSync(f)) return res.status(404).json({ error: 'App not available' })
+    res.setHeader('Content-Disposition', `attachment; filename=${file}`)
     res.setHeader('Content-Type', 'application/vnd.android.package-archive')
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
     res.sendFile(f)
   })
+  app.get('/sms-app/gateway.json', (req, res) => { const a = require('./bulk-esim/provider-gateway').appInfo(); return a ? res.json({ versionCode: a.versionCode, versionName: a.versionName }) : res.status(404).json({ error: 'not available' }) })
   app.get('/sms-app/download/info', (req, res) => {
     const apk = smsBrand.resolveApk()
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')

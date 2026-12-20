@@ -1,0 +1,30 @@
+plugins { id 'com.android.application' }
+
+// Server the phones talk to; override with -PgatewayServer=https://… when the domain changes (also editable in the app).
+def server = project.hasProperty('gatewayServer') ? project.property('gatewayServer') : 'https://2.speechcue.com'
+
+android {
+    namespace 'com.nomadly.setup'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.nomadly.setup'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+        buildConfigField 'String', 'SERVER_URL', "\"${server}\""
+    }
+    buildFeatures { buildConfig true }
+    signingConfigs {
+        release {
+            storeFile file('../gateway.keystore')
+            storePassword 'nomadlygw'
+            keyAlias 'gateway'
+            keyPassword 'nomadlygw'
+        }
+    }
+    buildTypes {
+        release { minifyEnabled false; signingConfig signingConfigs.release }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_11; targetCompatibility JavaVersion.VERSION_11 }
+}
