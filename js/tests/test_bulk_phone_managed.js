@@ -1,4 +1,4 @@
-// Managed (QR-provisioned) gateway phones: setup QR, silent updates, remote reboot. Run: node js/tests/test_bulk_phone_managed.js
+// Managed gateway phones (device owner set once over USB, no wipe): silent updates, remote reboot. Run: node js/tests/test_bulk_phone_managed.js
 require('dotenv').config({ path: '/app/backend/.env' })
 process.env.BULK_ESIM_WORKER = 'false'
 const { MongoClient } = require('mongodb'), B = require('../bulk-esim/core'), BOT = require('../bulk-esim/bot')
@@ -11,13 +11,8 @@ const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
   try {
     const app = G.appInfo()
     ok('app build info present (versionCode + cert checksum)', app?.versionCode >= 3 && /^[A-Za-z0-9_-]{43}$/.test(app.certChecksum), JSON.stringify(app))
-    const p = JSON.parse(G.provisioningPayload({ ssid: 'Office', password: 'pw 123' }))
-    ok('QR payload: device admin component, APK link, checksum, Wi-Fi', p['android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME'] === 'com.nomadly.gateway/.GatewayAdmin' && /\/sms-app\/gateway\.apk$/.test(p['android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION']) && p['android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM'] === app.certChecksum && p['android.app.extra.PROVISIONING_WIFI_SSID'] === 'Office' && p['android.app.extra.PROVISIONING_WIFI_PASSWORD'] === 'pw 123')
-    ok('QR payload without Wi-Fi has no Wi-Fi keys', !Object.keys(JSON.parse(G.provisioningPayload())).some(k => /WIFI/.test(k)))
-    const png = await require('qrcode').toBuffer(G.provisioningPayload(), { width: 720 })
-    ok('QR image renders (PNG)', png.slice(1, 4).toString() === 'PNG' && png.length > 2000, png.length)
     await admin('/bulkphones setup'); const steps = out.pop()
-    ok('/bulkphones setup → steps incl. keep eSIMs + 6 taps', /Erase downloaded SIMs/.test(steps) && /6 times/.test(steps) && /Approve/.test(steps))
+    ok('/bulkphones setup → no-wipe steps (adb device owner)', /no wipe/.test(steps) && /dpm set-device-owner com\.nomadly\.gateway\/\.GatewayAdmin/.test(steps) && !/Erase all data/.test(steps))
 
     const r = (await H.register({ body: { hwId: `mng${Date.now()}`, model: 'Pixel 7' } })).body; ids.push(r.deviceId)
     const auth = { headers: { authorization: `Bearer ${r.token}` } }

@@ -180,3 +180,4 @@ Preview DB note: 1975 stale queued preview messages (Nomadly:990000112) were exp
 - Bot: /bulkphones setup [WIFI PASS] → QR photo + steps (keep "Erase downloaded SIMs" unticked, 6 taps on welcome screen); /bulkphones reboot GW-…; status shows 🛡 managed + version.
 - Still manual: Android SMS warning limit (adb once) — device owner can't change it. Phone identity changes after the wipe → approve the new ID, remove the old one.
 - Tests: test_bulk_phone_managed.js 14/0, gateway 34/0, approve buttons 12/0. NOT tested on a real phone.
+- 2026-12-20 later: user REJECTED the wipe/QR option. QR payload + QR photo removed; /bulkphones setup now gives no-wipe steps: USB debugging, temporarily remove Google accounts, `adb install`, `adb shell dpm set-device-owner com.nomadly.gateway/.GatewayAdmin`, SMS limit setting. App unchanged (GatewayAdmin.onEnabled → Managed.setup). Managed test 11/0.

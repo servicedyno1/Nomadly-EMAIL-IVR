@@ -23,19 +23,6 @@ const APP_JSON = require('path').join(__dirname, '..', '..', 'static', 'nomadly-
 let appCache = { at: 0, v: null }
 const appInfo = () => { if (Date.now() - appCache.at > 60000) { try { appCache = { at: Date.now(), v: JSON.parse(require('fs').readFileSync(APP_JSON, 'utf8')) } } catch (_) { appCache = { at: Date.now(), v: null } } } return appCache.v }
 const apkUrl = () => `${String(process.env.SELF_URL || '').replace(/\/+$/, '')}/sms-app/gateway.apk`
-// QR code for Android's "fully managed" setup: a factory-reset phone scans it on the welcome screen, installs the Gateway
-// app as device owner, which then grants its own SMS/phone permissions, keeps itself updated and can be rebooted remotely.
-function provisioningPayload({ ssid, password } = {}) {
-  const app = appInfo(); if (!app?.certChecksum) return null
-  return JSON.stringify({
-    'android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME': 'com.nomadly.gateway/.GatewayAdmin',
-    'android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION': apkUrl(),
-    'android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM': app.certChecksum,
-    'android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED': true,
-    'android.app.extra.PROVISIONING_SKIP_ENCRYPTION': false,
-    ...(ssid ? { 'android.app.extra.PROVISIONING_WIFI_SSID': ssid, 'android.app.extra.PROVISIONING_WIFI_SECURITY_TYPE': password ? 'WPA' : 'NONE', ...(password ? { 'android.app.extra.PROVISIONING_WIFI_PASSWORD': password } : {}) } : {}),
-  })
-}
 // One-tap [Approve] / [Remove] buttons under a new-phone alert (handled in bot.js onPhoneAction).
 const approveKb = (ids) => ({ inline_keyboard: ids.map(id => [{ text: `✅ Approve ${id}`, callback_data: `gwd:a:${id}` }, { text: '🗑 Remove', callback_data: `gwd:r:${id}` }]) })
 const online = (d) => !!d && !!d.approved && !d.paused && !d.removed && !!d.lastSeen && Date.now() - new Date(d.lastSeen).getTime() < OFFLINE_MS
@@ -211,4 +198,4 @@ async function watch(alert, once) {
   return { approved: approved.length, online: up.length }
 }
 
-module.exports = { appInfo, apkUrl, provisioningPayload, watch, ID, isGw, bind, online, onlineLineCount, lineId, deviceOf, deviceIdOf, setDevice, status, http, name: 'phones', MAX_ACCOUNTS: 1, dry, configured: () => true, sharedMain: () => false, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription: ok, credit, plan, provision, replaceNumber, setSms: ok, assign: ok, registerWebhook, norm }
+module.exports = { appInfo, apkUrl, watch, ID, isGw, bind, online, onlineLineCount, lineId, deviceOf, deviceIdOf, setDevice, status, http, name: 'phones', MAX_ACCOUNTS: 1, dry, configured: () => true, sharedMain: () => false, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription: ok, credit, plan, provision, replaceNumber, setSms: ok, assign: ok, registerWebhook, norm }
