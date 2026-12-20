@@ -739,8 +739,28 @@ async function onGuardAction(q) {
   await BOT?.answerCallbackQuery(q.id, { text: r.error || `Done — ${what}` }).catch(() => {})
   return true
 }
+// Admin taps [Approve] / [Remove] under a new-phone alert → the phone joins (or is removed) and the alert shows the result.
+async function onPhoneAction(q, bot = BOT) {
+  const chatId = q.message?.chat?.id, mid = q.message?.message_id, adminId = process.env.TELEGRAM_ADMIN_CHAT_ID
+  if (!adminId || String(chatId) !== String(adminId)) { await bot?.answerCallbackQuery(q.id, { text: 'Admin only.' }).catch(() => {}); return true }
+  const [, act, dev] = String(q.data).split(':'), G = B.gateway, d = dev && await B.db().collection('bsGwDevices').findOne({ _id: dev })
+  let text, kbd = null
+  if (!d || !['a', 'r'].includes(act)) text = `⚠️ Phone ${hEsc(dev || '?')} not found.`
+  else if (d.removed) text = `🗑 <b>${hEsc(d.name)}</b> (${d._id}) was removed. To bring it back, open the Gateway app on it — it asks to join again.`
+  else if (act === 'r') { await G.setDevice(dev, { removed: true, approved: false }); text = `🗑 <b>${hEsc(d.name)}</b> (${d._id}) removed — it can't send. Opening the app again asks to join again.` }
+  else if (d.approved) { text = `✅ <b>${hEsc(d.name)}</b> (${d._id}) is already approved.`; kbd = { inline_keyboard: [[{ text: '🗑 Remove', callback_data: `gwd:r:${dev}` }]] } }
+  else {
+    await G.setDevice(dev, { approved: true, approvedBy: `admin:${chatId}`, approvedAt: new Date() }); await B.syncInventory(G.ID).catch(() => {})
+    text = `✅ <b>${hEsc(d.name)}</b> (${d._id}) approved — its numbers join the pool after their delivery check.\nName it: /bulkphones name ${d._id} Pixel-1 · status: /bulkphones`
+    kbd = { inline_keyboard: [[{ text: '🗑 Remove', callback_data: `gwd:r:${dev}` }]] }
+  }
+  await bot?.editMessageText(`🛰 <b>eSIM BulkSMS</b>\n${text}`, { chat_id: chatId, message_id: mid, parse_mode: 'HTML', ...(kbd ? { reply_markup: kbd } : {}) }).catch(() => {})
+  await bot?.answerCallbackQuery(q.id, { text: act === 'a' ? 'Approved' : 'Removed' }).catch(() => {})
+  return true
+}
 // Inline "Reply" under an incoming text → reply mode.
 async function onCallback(q, { set, state, saveInfo, send, lang = 'en' }) {
+  if (String(q.data || '').startsWith('gwd:')) return onPhoneAction(q)
   if (String(q.data || '').startsWith('bse-rv:')) return onReview(q, { saveInfo, send, lang })
   if (String(q.data || '').startsWith('bg:')) return onGuardAction(q)
   const sid = String(q.data || '').split(':')[1], chatId = q.message?.chat?.id
@@ -799,4 +819,4 @@ async function offerSend({ chatId, numbers, lang = 'en', fromBulk = false, send 
   return true
 }
 
-module.exports = { offerSend, askReviews, sendWinbacks, sendPendingTexts, PRODUCT_KEY, BTN, homeBtn, ADMIN_COMMANDS, handle, paid, paidFromWallet, showHome: (send, chatId, lang) => home(send, chatId, lang), admin, startNotices, onCallback, brand, init: (o) => { T = o; return B.init(o) } }
+module.exports = { onPhoneAction, offerSend, askReviews, sendWinbacks, sendPendingTexts, PRODUCT_KEY, BTN, homeBtn, ADMIN_COMMANDS, handle, paid, paidFromWallet, showHome: (send, chatId, lang) => home(send, chatId, lang), admin, startNotices, onCallback, brand, init: (o) => { T = o; return B.init(o) } }

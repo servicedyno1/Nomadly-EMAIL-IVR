@@ -154,3 +154,9 @@ Preview DB note: 1975 stale queued preview messages (Nomadly:990000112) were exp
 - `/bulkon singles` → BulkSMS open, bsConfig.state.campaignsClosed=true. `/bulkon` → everything on. `/bulkoff` → everything off.
 - Refused while on: core createCampaign/createBooking/confirmBooking ('campaigns_closed'), web campaign routes (noCamp middleware: contacts, content, campaigns, test, book, pay), CRM API campaigns, legacy Android app (maintenance). Bot: New campaign → notice, home shows notice. Web page: notice, hides New campaign tab, opens on Single text.
 - Single texts, replies, admin/test-line sends keep working. Test: tests/test_bulksms_singles_only.js 16/0.
+
+## 2026-12-20 — One-tap phone approval
+- New-phone alert + daily "waiting for approval" reminder carry [✅ Approve GW-…] [🗑 Remove] (callback gwd:a|r:<id>), handled by bot.js onPhoneAction (admin chat only), routed in _index.js callback handler.
+- Approve → approved + syncInventory, message edits to result with a Remove button; Remove → removed, no buttons; Approve on a removed phone refused (reopen app to ask again).
+- Preview (WEB_CLOUDIVR_DRY_RUN) alerts go through notifyAdmin without buttons; production queues bsNotify with reply_markup.
+- Test: tests/test_bulk_phone_approve_buttons.js 9/0; gateway 34/0.
