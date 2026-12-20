@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <queries><package android:name="com.nomadly.gateway" /></queries>
-    <application android:allowBackup="false" android:icon="@drawable/ic_gateway" android:label="Nomadly Setup" android:theme="@android:style/Theme.Material.NoActionBar">
+    <application android:allowBackup="false" android:icon="@drawable/ic_setup" android:label="Nomadly Setup" android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".SetupActivity" android:exported="true" android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
