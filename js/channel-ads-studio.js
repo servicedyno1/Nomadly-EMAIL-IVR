@@ -37,6 +37,7 @@ const SCREENS = [
   { id: 'for-sales', path: '/for/sales', title: 'Built for sales teams', pillar: 'usecase' },
   { id: 'for-teams', path: '/for/teams', title: 'One number for the whole team', pillar: 'usecase' },
   { id: 'for-nomads', path: '/for/nomads', title: 'Your local number, anywhere in the world', pillar: 'usecase' },
+  { id: 'bulk-sms', path: '/app/bulk-sms', login: true, cta: '/app/bulk-sms', title: 'Text US & Canada mobiles from your browser — upload a list, send in minutes', pillar: 'feature' },
 ]
 
 // Nomadly product screens — bot-only products (no web screenshots, use AI artwork).
@@ -161,7 +162,7 @@ async function openPage(view) {
   await page.setViewport(view)
   if (view.isMobile) await page.setUserAgent(PHONE_UA)
   await page.evaluateOnNewDocument(() => {
-    document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '[data-testid=preview-mode-banner],[data-testid^=cookie-],[data-testid=install-banner]{display:none!important}'; document.head.appendChild(s) })
+    document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '[data-testid=preview-mode-banner],[data-testid^=cookie-],[data-testid=install-banner],[data-testid=whats-new-backdrop],[data-testid=onboarding],[data-testid=bulksms-pool-down]{display:none!important}'; document.head.appendChild(s) })
   })
   const done = async () => { await page.close().catch(() => {}); ws ? await br.disconnect().catch(() => {}) : await br.close().catch(() => {}) }
   return { page, done }
