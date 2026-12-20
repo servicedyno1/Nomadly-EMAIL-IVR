@@ -115,6 +115,7 @@ public class GatewayService extends Service {
                 if (r.optBoolean("pending")) { prefs(this).edit().putBoolean("approved", false).apply(); notifyText("Waiting for admin approval"); Thread.sleep(10_000); continue; }
                 prefs(this).edit().putBoolean("approved", true).putBoolean("paused", r.optBoolean("paused")).apply();
                 if (r.optBoolean("paused")) { notifyText("Paused by admin"); Thread.sleep(15_000); continue; }
+                if (selfTestWanted) runSelfTest();
                 JSONArray jobs = r.optJSONArray("jobs");
                 if (jobs != null) for (int i = 0; i < jobs.length() && running; i++) handle(jobs.getJSONObject(i));
                 if (jobs == null || jobs.length() == 0) notifyText("Ready — sent " + sentCount.get() + ", failed " + failedCount.get());
@@ -151,7 +152,8 @@ public class GatewayService extends Service {
         JSONObject res = new JSONObject().put("id", id);
         try {
             int code = simMatches(job.getInt("subId"), job.optString("from", "")) ? sendOn(job.getInt("subId"), id, job.getString("to"), job.getString("text")) : WRONG_SIM;
-            if (code == -1 || code == Activity.RESULT_OK) { res.put("status", "sent"); if (code == -1) res.put("unconfirmed", true); sentCount.incrementAndGet(); }
+            if (lastRadioError != 0) res.put("radioError", lastRadioError);
+            if (code == UNCONFIRMED || code == Activity.RESULT_OK) { res.put("status", "sent"); if (code == UNCONFIRMED) res.put("unconfirmed", true); sentCount.incrementAndGet(); }
             else { res.put("status", "failed").put("code", code).put("error", code == WRONG_SIM ? "SIM not active or its number changed — not sent (never falls back to another SIM)" : "Android send error " + code); failedCount.incrementAndGet(); if (code == WRONG_SIM) new Thread(() -> { try { heartbeat(this); } catch (Exception ignore) { } }).start(); }
         } catch (Exception e) {
             res.put("status", "failed").put("code", 0).put("error", String.valueOf(e.getMessage())); failedCount.incrementAndGet();
@@ -187,10 +189,10 @@ public class GatewayService extends Service {
         ArrayList<String> parts = sm.divideMessage(text);
         int n = parts.size();
         CountDownLatch latch = new CountDownLatch(n);
-        AtomicInteger worst = new AtomicInteger(Activity.RESULT_OK), dlrLeft = new AtomicInteger(n);
+        AtomicInteger worst = new AtomicInteger(Activity.RESULT_OK), dlrLeft = new AtomicInteger(n), radio = new AtomicInteger(0);
         String sentAction = getPackageName() + ".SENT_" + id, dlrAction = getPackageName() + ".DLR_" + id;
         BroadcastReceiver sentRx = new BroadcastReceiver() {
-            @Override public void onReceive(Context c, Intent i) { int rc = getResultCode(); if (rc != Activity.RESULT_OK) worst.set(rc); latch.countDown(); }
+            @Override public void onReceive(Context c, Intent i) { int rc = getResultCode(); if (rc != Activity.RESULT_OK) { worst.set(rc); radio.set(i.getIntExtra("errorCode", 0)); } latch.countDown(); }
         };
         BroadcastReceiver dlrRx = new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) {
@@ -217,7 +219,45 @@ public class GatewayService extends Service {
         boolean confirmed = latch.await(SENT_WAIT_S, TimeUnit.SECONDS);
         try { unregisterReceiver(sentRx); } catch (Exception ignore) {}
         new Handler(Looper.getMainLooper()).postDelayed(() -> { try { unregisterReceiver(dlrRx); } catch (Exception ignore) {} }, 10 * 60_000L);
-        return confirmed ? worst.get() : -1;
+        lastRadioError = radio.get();
+        return confirmed ? worst.get() : UNCONFIRMED; // (Activity.RESULT_OK is -1, so "no confirmation" needs its own code)
+    }
+    static final int UNCONFIRMED = 99;
+    private volatile int lastRadioError = 0;
+
+    // ---------- SIM self-test: each SIM texts the other; shows exactly which SIM sent, Android's result and whether it arrived ----------
+    static volatile boolean selfTestWanted = false;
+    static final java.util.concurrent.ConcurrentHashMap<String, Integer> selfGot = new java.util.concurrent.ConcurrentHashMap<>();
+    static final java.util.regex.Pattern SELF = java.util.regex.Pattern.compile("^Nomadly line test ([0-9a-f]{4})$");
+
+    private void runSelfTest() {
+        selfTestWanted = false;
+        JSONObject out = new JSONObject();
+        try {
+            notifyText("Testing both SIMs…");
+            JSONArray ls = lines(this), res = new JSONArray();
+            out.put("at", System.currentTimeMillis()).put("lines", ls.length());
+            if (ls.length() < 2) out.put("error", "needs 2 active SIMs, found " + ls.length());
+            else for (int k = 0; k < 2; k++) {
+                JSONObject a = ls.getJSONObject(k), b = ls.getJSONObject(1 - k);
+                String code = String.format("%04x", new java.util.Random().nextInt(0x10000)), to = b.optString("number");
+                JSONObject r = new JSONObject().put("fromSub", a.getInt("subId")).put("fromSlot", a.optInt("slot")).put("from", a.optString("number")).put("toSub", b.getInt("subId")).put("to", to);
+                if (to.isEmpty()) { res.put(r.put("error", "the other SIM's number is unknown — type it in the app")); continue; }
+                long t0 = System.currentTimeMillis();
+                int rc;
+                try { rc = sendOn(a.getInt("subId"), "selftest" + code, to, "Nomadly line test " + code); } catch (Exception e) { res.put(r.put("error", e.getClass().getSimpleName() + ": " + e.getMessage())); continue; }
+                r.put("send", rc == Activity.RESULT_OK ? "ok" : rc == UNCONFIRMED ? "unconfirmed" : "error " + rc).put("sendSecs", (System.currentTimeMillis() - t0) / 1000);
+                if (lastRadioError != 0) r.put("radioError", lastRadioError);
+                Integer got = null;
+                for (int i = 0; i < 120 && got == null && running; i++) { got = selfGot.remove(code); if (got == null) Thread.sleep(1000); }
+                r.put("received", got != null);
+                if (got != null) r.put("receivedOnSub", got).put("secs", (System.currentTimeMillis() - t0) / 1000);
+                res.put(r);
+            }
+            out.put("results", res);
+        } catch (Exception e) { try { out.put("error", String.valueOf(e.getMessage())); } catch (Exception ignore) { } }
+        prefs(this).edit().putString("selfTest", out.toString()).putBoolean("selfTestNew", true).apply();
+        new Thread(() -> { try { heartbeat(this); } catch (Exception ignore) { } }).start();
     }
 
     private void register(BroadcastReceiver rx, String action) {
@@ -294,7 +334,11 @@ public class GatewayService extends Service {
     static void heartbeat(Context c) throws Exception {
         BatteryManager bm = c.getSystemService(BatteryManager.class);
         JSONObject body = new JSONObject().put("lines", lines(c)).put("battery", bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)).put("charging", bm.isCharging()).put("smsLimit", smsLimit(c)).put("appVersion", BuildConfig.VERSION_NAME).put("versionCode", BuildConfig.VERSION_CODE).put("managed", Managed.isOwner(c)).put("limitControl", SmsLimit.canWrite(c)).put("diag", diag(c));
+        boolean stNew = prefs(c).getBoolean("selfTestNew", false);
+        if (stNew) body.put("selfTest", new JSONObject(prefs(c).getString("selfTest", "{}")));
         JSONObject r = http(c, "POST", "/api/bulk-gateway/heartbeat", body, 20_000, true);
+        if (stNew) prefs(c).edit().putBoolean("selfTestNew", false).apply();
+        if (r.optBoolean("selfTest")) selfTestWanted = true;
         lastContactAt = System.currentTimeMillis();
         prefs(c).edit().putString("name", r.optString("name", prefs(c).getString("name", ""))).putBoolean("approved", r.optBoolean("approved")).putBoolean("paused", r.optBoolean("paused")).apply();
         JSONObject up = r.optJSONObject("update");
