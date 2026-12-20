@@ -72,9 +72,11 @@ public class MainActivity extends Activity {
         Button su = button("Save server", false); su.setOnClickListener(v -> { GatewayService.prefs(this).edit().putString("url", url.getText().toString().trim()).remove("token").apply(); toast("Saved — the phone registers again"); announce(); }); c3.addView(su, full());
 
         Managed.grant(this);
+        try { rikka.shizuku.Shizuku.addRequestPermissionResultListener(shizukuResult); } catch (Throwable ignored) { }
         if (!hasPerms()) askPerms(); else announce();
     }
 
+    @Override protected void onDestroy() { try { rikka.shizuku.Shizuku.removeRequestPermissionResultListener(shizukuResult); } catch (Throwable ignored) { } super.onDestroy(); }
     @Override protected void onResume() { super.onResume(); if (hasPerms() && GatewayService.prefs(this).getBoolean("permBlocked", false)) { GatewayService.prefs(this).edit().remove("permBlocked").apply(); simKey = ""; announce(); } tick(); }
     @Override protected void onPause() { super.onPause(); ui.removeCallbacksAndMessages(null); }
     // Android 13+ silently refuses SMS permission for apps installed from a browser ("restricted settings"): no dialog shows.
@@ -139,9 +141,35 @@ public class MainActivity extends Activity {
         boolean charging = getSystemService(android.os.BatteryManager.class).isCharging();
         check(hasPerms(), "SMS and phone permissions", "Allow", v -> askPerms());
         check(pm.isIgnoringBatteryOptimizations(getPackageName()), "Battery: unrestricted", "Fix", v -> startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))));
-        check(limit >= 1000, "Android SMS limit: " + limit + (limit >= 1000 ? "" : " — run once over USB:\nadb shell settings put global sms_outgoing_check_max_count 10000"), null, null);
+        check(limit >= 1000, "Android texting limit: " + limit + (limit >= 1000 ? (SmsLimit.canWrite(this) ? " · set from the bot" : "") : " per 30 min — lift it once with Shizuku"), limit >= 1000 ? null : "Lift", v -> liftLimit());
         check(charging, "Plugged in", null, null);
         check(null, "Chat features (RCS) OFF in Google Messages, so replies arrive as SMS", "Open", v -> { Intent i = getPackageManager().getLaunchIntentForPackage("com.google.android.apps.messaging"); if (i != null) startActivity(i); });
+    }
+
+    // One time per phone: Shizuku (Wireless debugging, no computer) gives Gateway the permission to set the limit itself.
+    private final rikka.shizuku.Shizuku.OnRequestPermissionResultListener shizukuResult = (code, result) -> runOnUiThread(() -> {
+        if (result == android.content.pm.PackageManager.PERMISSION_GRANTED) unlockLimit(); else toast("Shizuku permission refused");
+    });
+    private void liftLimit() {
+        if (SmsLimit.canWrite(this)) { toast(SmsLimit.apply(this, SmsLimit.TARGET) ? "Limit lifted" : "Could not change the limit"); render(); return; }
+        if (!SmsLimit.shizukuInstalled(this)) {
+            new AlertDialog.Builder(this).setTitle("Lift Android's texting limit").setMessage("Android allows only about 30 texts per 30 minutes per app. To lift it once (no computer):\n\n1. Install Shizuku (free, Play Store).\n2. Come back here and tap Lift again.")
+                .setPositiveButton("Get Shizuku", (d, w) -> startActivity(SmsLimit.getShizuku())).setNegativeButton("Later", null).show();
+            return;
+        }
+        if (!SmsLimit.shizukuRunning()) {
+            new AlertDialog.Builder(this).setTitle("Start Shizuku (one time)").setMessage("1. Settings → About phone → tap Build number 7 times (turns on Developer options).\n"
+                + "2. Open Shizuku → Start via Wireless debugging → Pairing, and follow its steps (Developer options → Wireless debugging ON → Pair device with pairing code → type the code in Shizuku's notification).\n"
+                + "3. In Shizuku tap Start.\n4. Come back here and tap Lift — then allow Gateway.\n\nNeeds Wi-Fi. You can turn Wireless debugging off afterwards; the limit stays lifted.")
+                .setPositiveButton("Open Shizuku", (d, w) -> startActivity(SmsLimit.openShizuku(this))).setNegativeButton("Later", null).show();
+            return;
+        }
+        if (!SmsLimit.shizukuAllowed()) { rikka.shizuku.Shizuku.requestPermission(77); return; }
+        unlockLimit();
+    }
+    private void unlockLimit() {
+        toast("Lifting the limit…");
+        new Thread(() -> { String e = SmsLimit.unlock(this, SmsLimit.TARGET); runOnUiThread(() -> { toast(e == null ? "Limit lifted — the bot can now change it remotely" : e); simKey = ""; announce(); render(); }); }).start();
     }
 
     private void check(Boolean ok, String label, String action, View.OnClickListener click) {

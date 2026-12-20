@@ -94,7 +94,7 @@ async function setDevice(id, set) {
 async function status() {
   const since = new Date(new Date().toISOString().slice(0, 10))
   const sent = Object.fromEntries((await C('bsGwJobs').aggregate([{ $match: { status: 'sent', at: { $gte: since } } }, { $group: { _id: { d: '$deviceId', s: '$subId' }, n: { $sum: 1 } } }]).toArray()).map(r => [`${r._id.d}:${r._id.s}`, r.n]))
-  return (await devices()).map(d => ({ id: d._id, name: d.name, model: d.model || null, approved: !!d.approved, online: online(d), paused: !!d.paused, lastSeen: d.lastSeen || null, battery: d.battery ?? null, charging: !!d.charging, appVersion: d.appVersion || null, managed: !!d.managed, smsLimit: d.smsLimit ?? null, lines: (d.lines || []).map(l => ({ ...l, today: sent[`${d._id}:${l.subId}`] || 0 })) }))
+  return (await devices()).map(d => ({ id: d._id, name: d.name, model: d.model || null, approved: !!d.approved, online: online(d), paused: !!d.paused, lastSeen: d.lastSeen || null, battery: d.battery ?? null, charging: !!d.charging, appVersion: d.appVersion || null, managed: !!d.managed, limitControl: !!d.limitControl, smsLimit: d.smsLimit ?? null, lines: (d.lines || []).map(l => ({ ...l, today: sent[`${d._id}:${l.subId}`] || 0 })) }))
 }
 
 // ---------- phone API (Authorization: Bearer <device token>) ----------
@@ -121,10 +121,11 @@ const http = {
     const d = await auth(req); if (!d) return deny
     const b = req.body || {}
     const lines = (Array.isArray(b.lines) ? b.lines : []).slice(0, 4).map(l => ({ subId: Number(l.subId), slot: Number(l.slot ?? -1), number: norm(l.number), carrier: String(l.carrier || '').slice(0, 40) })).filter(l => Number.isInteger(l.subId))
-    await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { lines, lastSeen: new Date(), battery: Number(b.battery ?? -1), charging: !!b.charging, signal: b.signal ?? null, appVersion: String(b.appVersion || '').slice(0, 20), versionCode: Number(b.versionCode) || null, managed: !!b.managed, smsLimit: b.smsLimit ?? null }, ...(d.rebootReq ? { $unset: { rebootReq: 1 } } : {}) })
+    await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { lines, lastSeen: new Date(), battery: Number(b.battery ?? -1), charging: !!b.charging, signal: b.signal ?? null, appVersion: String(b.appVersion || '').slice(0, 20), versionCode: Number(b.versionCode) || null, managed: !!b.managed, limitControl: !!b.limitControl, smsLimit: b.smsLimit ?? null }, ...(d.rebootReq ? { $unset: { rebootReq: 1 } } : {}) })
     // Managed (QR-provisioned) phones update themselves silently and can be rebooted from the bot.
     const app = appInfo(), update = d.approved && app && Number(b.versionCode) < app.versionCode ? { versionCode: app.versionCode, url: apkUrl() } : null
-    return { status: 200, body: { ok: true, id: d._id, name: d.name, approved: !!d.approved, paused: !!d.paused, ...(update ? { update } : {}), ...(d.rebootReq && d.approved ? { reboot: true } : {}) } }
+    const smsLimit = Number((await require('./core').cfg()).phoneSmsLimit) || 0
+    return { status: 200, body: { ok: true, id: d._id, name: d.name, approved: !!d.approved, paused: !!d.paused, ...(smsLimit > 0 ? { smsLimit } : {}), ...(update ? { update } : {}), ...(d.rebootReq && d.approved ? { reboot: true } : {}) } }
   },
   async jobs(req) {
     const d = await auth(req); if (!d) return deny
