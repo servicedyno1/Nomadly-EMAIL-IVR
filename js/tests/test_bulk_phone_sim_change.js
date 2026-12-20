@@ -1,0 +1,72 @@
+// SIM added/removed on a gateway phone: admin alert, removed line retired + test role handed on, two new lines check each other.
+// Run: cd /app/js && node tests/test_bulk_phone_sim_change.js
+process.env.WEB_CLOUDIVR_DRY_RUN = 'true'; process.env.BULK_ESIM_WORKER = 'false'; process.env.BULK_ESIM_FAKE_CHECKS = 'manual'
+require('dotenv').config({ path: require('path').join(__dirname, '../../backend/.env') })
+const { MongoClient } = require('mongodb')
+const B = require('../bulk-esim/core')
+let pass = 0, fail = 0
+const t = (ok, name, extra = '') => { ok ? pass++ : fail++; console.log(`${ok ? '✅' : '❌'} ${name}${ok ? '' : ' ' + extra}`) }
+const R = String(1000 + Math.floor(Math.random() * 8999)), A = `+1202555${R}`, Bn = `+1203555${R}`, Cn = `+1302555${R}`
+;(async () => {
+  const cli = await MongoClient.connect(process.env.MONGO_URL), db = cli.db(process.env.DB_NAME), alerts = []
+  await B.init({ db, log: () => {}, notifyAdmin: (x) => alerts.push(x) }); delete process.env.BULK_ESIM_WORKER
+  const C = (n) => db.collection(n), G = B.gateway, since = (n) => alerts.slice(n).join('\n')
+  const prevRoute = (await C('bsConfig').findOne({ _id: 'route' }))?.value || 'spenza'
+  const hb = (tok, lines) => G.http.heartbeat({ headers: { authorization: `Bearer ${tok}` }, body: { lines, appVersion: '1.7', versionCode: 8 } })
+  let dev
+  try {
+    await B.setRoute('phones')
+    const reg = await G.http.register({ body: { hwId: `simchg${R}${Date.now()}`, model: 'Pixel 7' } }); dev = reg.body.deviceId
+    await G.setDevice(dev, { approved: true })
+    const L1 = { subId: 3, slot: 0, number: A, carrier: 'vodafone NL' }, L2 = { subId: 2, slot: 1, number: Bn, carrier: 'vodafone NL Wi-Fi Calling' }, L3 = { subId: 4, slot: 0, number: Cn, carrier: 'US Mobile Wi-Fi Calling' }
+    let n = alerts.length
+    await hb(reg.body.token, [L1, L2]); await B.syncInventory(G.ID)
+    t(!/SIM change/.test(since(n)), 'first report of a phone: no SIM-change alert', since(n))
+    const E = C('bsEsims'), line = (num) => E.findOne({ msisdn: num, iccid: new RegExp(`^gw-${dev}-`) })
+    await E.updateOne({ _id: (await line(A))._id }, { $set: { role: 'tester', status: 'available', health: 'healthy' } })
+    await E.updateOne({ _id: (await line(Bn))._id }, { $set: { role: 'service', status: 'testing', health: 'healthy' } })
+
+    // SIM 1 swapped for a new eSIM
+    n = alerts.length
+    await hb(reg.body.token, [L3, L2])
+    const a = since(n)
+    t(/SIM change/.test(a) && a.includes(`➕ Added: SIM 1 ${Cn} — US Mobile Wi-Fi Calling`) && a.includes(`➖ Removed: SIM 1 ${A} — vodafone NL`), 'alert names added + removed SIM with slot, number and carrier', a)
+    n = alerts.length; await hb(reg.body.token, [L3, L2])
+    t(!/SIM change/.test(since(n)), 'same SIMs again: no repeat alert')
+    n = alerts.length; await hb(reg.body.token, []); await hb(reg.body.token, [L3, L2])
+    t(!/SIM change/.test(since(n)), 'empty report (reboot) then same SIMs: no alert', since(n))
+
+    await B.syncInventory(G.ID)
+    const nw = await line(Cn)
+    t(nw && nw.status === 'testing', 'new SIM becomes a line under test')
+    t((await line(A)).status === 'available' && (await line(A)).simGoneAt, 'removed SIM: first sync only marks it missing')
+    await E.updateOne({ msisdn: A, iccid: new RegExp(`^gw-${dev}-`) }, { $set: { simGoneAt: new Date(Date.now() - 6 * 60000) } })
+    n = alerts.length; await B.syncInventory(G.ID)
+    const old = await line(A), b2 = await line(Bn), c3 = await line(Cn)
+    t(old.status === 'retired' && old.role === 'service' && old.wasTester, 'still missing on the next sync → retired', JSON.stringify({ s: old.status, r: old.role }))
+    t([b2, c3].filter(x => x.role === 'tester').length === 1, 'test role handed to a remaining line', JSON.stringify([b2.role, c3.role]))
+    t(/no longer in the phone — line retired/.test(since(n)) && /is now the test line/.test(since(n)), 'admin told: retired + new test line', since(n))
+
+    // Two lines under test check each other instead of joining unchecked
+    await E.updateMany({ _id: { $in: [b2._id, c3._id] } }, { $set: { status: 'testing', health: 'healthy' } })
+    const r = await B.preUse({ ...c3, status: 'testing' }, await B.cfg())
+    const test = await C('bsTests').findOne({ esimId: c3._id, kind: 'pre_use', result: 'pending' })
+    t(r === 'pending' && test && test.peer === b2._id, 'only other line still under test → real check against it, not "unchecked"', JSON.stringify({ r, peer: test?.peer }))
+    t((await line(Cn)).status === 'testing', 'line stays out of the pool until the check passes')
+
+    // Test line replaced by the health check (SIM gone → check fails) also hands its role on
+    const tl = [b2, c3].find(x => x.role === 'tester'), other = [b2, c3].find(x => x.role !== 'tester')
+    await E.updateOne({ _id: other._id }, { $set: { status: 'available', health: 'healthy' } })
+    n = alerts.length; await B.replaceEsim(tl._id, 'test', 'test')
+    t((await E.findOne({ _id: other._id })).role === 'tester' && /is now the test line/.test(since(n)), 'replaced phone test line → remaining line becomes the test line', since(n))
+    await E.updateOne({ _id: tl._id }, { $set: { status: 'testing' } })
+
+    // SIM put back → line returns for a new check
+    n = alerts.length; await hb(reg.body.token, [L1, L2]); await B.syncInventory(G.ID)
+    t((await line(A)).status === 'testing' && /SIM is in the phone again/.test(since(n)), 'SIM put back → line re-checked before use', since(n))
+  } catch (e) { fail++; console.log('❌ crashed', e.stack) } finally {
+    await B.setRoute(prevRoute).catch(() => {})
+    if (dev) { await C('bsGwDevices').deleteOne({ _id: dev }); const ids = (await C('bsEsims').find({ iccid: new RegExp(`^gw-${dev}-`) }).toArray()).map(x => x._id); await C('bsEsims').deleteMany({ _id: { $in: ids } }); await C('bsTests').deleteMany({ esimId: { $in: ids } }); await C('bsMessages').deleteMany({ esimId: { $in: ids } }) }
+    console.log(`\n${pass} passed, ${fail} failed`); await cli.close(); process.exit(fail ? 1 : 0)
+  }
+})()
