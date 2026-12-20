@@ -1485,9 +1485,13 @@ async function oneLeft(cid) {
   const lim = (await cfg()).freeOneSends ?? 2
   return lim ? Math.max(0, lim - await oneUsed(cid)) : Infinity
 }
+// Every real customer-to-contact text out (a single text OR a conversation reply) counts toward leaving the free intro,
+// so a customer can't stay on free single texts forever by routing everything through same-number conversations.
+const REAL_OUT = { campaignId: null, system: { $ne: true }, test: { $ne: true }, direction: 'out', status: { $nin: ['rejected', 'cancelled', 'blocked'] } }
+const realUsed = (cid) => C('bsMessages').countDocuments({ cid, ...REAL_OUT })
 // ---------- paid single texts: once a customer is "satisfied" (gave a good review, or kept sending past the free intro),
 // single texts are charged (handled in bot.js against the wallet). A poor review keeps them free. Permanent, per Telegram user. ----------
-const PAID_FREE_INTRO = 3 // free single texts before paying starts (the 4th onward is paid)
+const PAID_FREE_INTRO = 3 // free texts (single texts + replies) before paying starts (the 4th onward is paid)
 // Single-text reviews only (campaign / test reviews don't affect single-text pricing).
 const singleReviews = (ids) => C('bsReviews').find({ cid: { $in: ids }, stars: { $exists: true }, kind: { $nin: ['campaign', 'test'] } }).project({ stars: 1 }).toArray()
 const userIdList = async (cid) => (await C('bsCustomers').find({ _id: sameUser(cid) }).project({ _id: 1 }).toArray()).map(x => x._id)
@@ -1498,8 +1502,8 @@ async function singleTextMode(cid) {
   const ids = await userIdList(cid)
   const reviews = ids.length ? await singleReviews(ids) : []
   // Any single-text review (satisfied → good stars, or engaged enough to rate at all), or already past the free intro
-  // (skipped the review but kept sending), → start paying.
-  const sent = (await Promise.all(ids.map(oneUsed))).reduce((a, b) => a + b, 0)
+  // (skipped the review but kept sending — single texts or conversation replies), → start paying.
+  const sent = (await Promise.all(ids.map(realUsed))).reduce((a, b) => a + b, 0)
   if (reviews.some(r => Number(r.stars) > 0) || sent >= PAID_FREE_INTRO) {
     await C('bsCustomers').updateOne({ _id: cid }, { $set: { smsPaid: true, smsPricedAt: new Date() } })
     return { paid: true, price: SINGLE_TEXT_PRICE, minBalance: SINGLE_TEXT_MIN_BALANCE }
