@@ -58,7 +58,11 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
       if (bal < bill.minBalance || (!free && !(await debit(chatId, bill.price)))) return { error: 'low_balance', message: sessionId ? `Each reply costs $${bill.price} from your wallet (you have $${r2(bal)}). Top up and send again.` : `Single texts cost $${bill.price} each and need at least $${bill.minBalance} in your wallet (you have $${r2(bal)}). Top up and send again.` }
     }
     const scam = scamOf([String(text || '')]); if (scam) { if (bill.paid) await (free ? B.winbackGive(cid) : credit(chatId, bill.price)).catch(() => {}); return scam }
-    const r = await B.sendOne(cid, to, text, sessionId, { optOut: optOut !== false })
+    const charge = sessionId ? { amount: bill.price, kind: 'reply' }
+      : api ? { amount: bill.price, kind: 'api' }
+      : bill.paid ? (free ? { amount: 0, kind: 'winback' } : { amount: bill.price, kind: 'paid' })
+      : { amount: 0, kind: 'free_intro' }
+    const r = await B.sendOne(cid, to, text, sessionId, { optOut: optOut !== false, charge })
     if (r.error) { if (bill.paid) await (free ? B.winbackGive(cid) : credit(chatId, bill.price)).catch(() => {}); return { error: r.error, message: msgOf(r) } }
     // Free single text that just used up the intro → tell the UI the next one is paid, so the first charge is no surprise.
     const next = (!api && !sessionId && !bill.paid) ? await B.singleTextMode(cid).catch(() => ({ paid: false })) : null

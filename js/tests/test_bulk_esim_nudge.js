@@ -36,6 +36,14 @@ let pass = 0, fail = 0; const ok = (c, m, x = '') => { c ? pass++ : fail++; cons
   ok(!/last free text/.test(d.out), 'text 4: no duplicate nudge')
   ok(await bal() === 24, 'wallet debited $1 on the 4th')
 
+  // Each SMS record is stamped with what it cost, so the logs show free-intro vs paid at a glance.
+  const msgs = await M.find({ cid }).sort({ createdAt: 1 }).toArray()
+  const frees = msgs.filter(m => m.charge?.kind === 'free_intro')
+  const paids = msgs.filter(m => m.charge?.kind === 'paid')
+  ok(frees.length === 3 && frees.every(m => m.charge.amount === 0), 'first 3 texts stamped charge {kind:free_intro, amount:0}', JSON.stringify(frees.map(m => m.charge)))
+  ok(paids.length === 1 && paids[0].charge.amount === 1, '4th text stamped charge {kind:paid, amount:1}', JSON.stringify(paids.map(m => m.charge)))
+  ok(msgs.every(m => m.charge), 'every single-text record carries a charge stamp')
+
   await bdb.collection('bsCustomers').deleteOne({ _id: cid }); await M.deleteMany({ cid }); await bdb.collection('bsReviews').deleteMany({ cid }); if (seeded) await E.deleteOne({ _id: 'ESIM-QA-NUDGE' })
   if (prevFree === undefined) await bdb.collection('bsConfig').updateOne({ _id: 'settings' }, { $unset: { 'values.freeOneSends': '' } }); else await bdb.collection('bsConfig').updateOne({ _id: 'settings' }, { $set: { 'values.freeOneSends': prevFree } })
   await db.collection('state').deleteOne({ _id: CHAT }); await W.deleteOne({ _id: CHAT }); await cl.close()

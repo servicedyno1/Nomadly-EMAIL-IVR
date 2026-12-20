@@ -1675,7 +1675,7 @@ async function oneGuardSet(cid, what, by) {
   for (const doc of related) notify(doc._id, 'info', 'guard_cleared').catch(() => {})
   return { ok: true }
 }
-async function sendOne(cid, to, text, sessionId, { optOut = true, unlimited = false } = {}) {
+async function sendOne(cid, to, text, sessionId, { optOut = true, unlimited = false, charge = null } = {}) {
   const cu = await C('bsCustomers').findOne({ _id: cid }), p = normPhone(to), body = String(text || '').trim(), c = await cfg(), lim = c.freeOneSends ?? 2, counted = !sessionId && !unlimited
   if (cu?.status !== 'active') return E('err_suspended')
   if (counted && !(await oneLeft(cid))) return E('err_one_used', lim)
@@ -1689,7 +1689,7 @@ async function sendOne(cid, to, text, sessionId, { optOut = true, unlimited = fa
   if (!unlimited && (await usage(cid)).remaining < segs(full)) return E('err_quota_used')
   if (await C('bsSuppression').findOne({ $or: [{ cid }, { cid: '*' }], phone: p })) return E('err_opted')
   if (counted && !lim) { const g = await oneGuard(cid, p, body, c); if (g) return g }
-  const m = msgDoc({ cid, to: p, body: full, sessionId: sessionId || null, priority: 1 }); if (unlimited && !sessionId) m.unlimited = true; if (!sessionId) { m.fp = oneFp(body); m.cta = oneCta(body) } await C('bsMessages').insertOne(m)
+  const m = msgDoc({ cid, to: p, body: full, sessionId: sessionId || null, priority: 1 }); if (unlimited && !sessionId) m.unlimited = true; if (charge) m.charge = charge; if (!sessionId) { m.fp = oneFp(body); m.cta = oneCta(body) } await C('bsMessages').insertOne(m)
   const seq = counted ? await oneUsed(cid) : 0
   if (seq >= 1 && seq <= 2) await C('bsReviews').insertOne({ _id: m._id, cid, to: p, seq, status: 'waiting', at: new Date(), dueAt: new Date(Date.now() + REVIEW_AFTER) }).catch(() => {})
   return { ok: true, messageId: m._id, segments: m.segments, left: counted && lim ? Math.max(0, lim - seq) : null }
