@@ -2143,7 +2143,15 @@ async function noSenderRemind(c) {
   if (c.route !== 'phones') return
   const spent = (await spentLines(c)).length, fresh = (await freshSenders(c)).length
   const waiting = await C('bsMessages').countDocuments({ direction: 'out', status: 'queued', campaignId: { $ne: null }, test: { $ne: true } })
-  if (spent || fresh || !waiting) { const st = await C('bsConfig').findOne({ _id: 'noSenderRemind' }); if (st?.at) await C('bsConfig').updateOne({ _id: 'noSenderRemind' }, { $unset: { at: 1 } }); return }
+  if (spent || fresh || !waiting) {
+    const st = await C('bsConfig').findOne({ _id: 'noSenderRemind' })
+    if (st?.at) {
+      await C('bsConfig').updateOne({ _id: 'noSenderRemind' }, { $unset: { at: 1 } })
+      // Campaigns were on hold and a line can send again: tell the admin it is ongoing and how much is left.
+      if (fresh && waiting) { const camps = await C('bsCampaigns').countDocuments({ status: 'running' }); alert(`▶️ BulkSMS sending resumed — ${fresh} service line(s) sending. ${waiting} campaign text(s) still to go${camps ? ` across ${camps} running campaign(s)` : ''}. The texts continue where they stopped.`) }
+    }
+    return
+  }
   const first = !(await C('bsConfig').findOne({ _id: 'noSenderRemind', at: { $ne: null } }))
   if (!first && !c.spentRemind) return // reminders off: only the first alert of an incident
   try { const r = await C('bsConfig').updateOne({ _id: 'noSenderRemind', $or: [{ at: { $lt: new Date(Date.now() - c.spentRemindMin * MIN) } }, { at: null }] }, { $set: { at: new Date() } }, { upsert: true }); if (!r.modifiedCount && !r.upsertedCount) return } catch (err) { if (err.code === 11000) return; throw err }

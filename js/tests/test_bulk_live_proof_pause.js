@@ -76,6 +76,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     ok((await B.freshSenders(c)).length >= 1, 'service line back as a fresh sender')
     alerts.length = 0; await B.noSenderRemind(c)
     ok(!recentAlert(/Campaign sending on hold/), 'no hold reminder once a fresh line can send')
+    ok(recentAlert(/sending resumed/i), 'admin gets a "sending resumed — N texts still to go" alert when the hold clears')
     ok(!(await C('bsConfig').findOne({ _id: 'noSenderRemind', at: { $ne: null } })), 'hold reminder stamp cleared when sending resumes')
   } catch (e) { fail++; console.log('❌ threw —', e.stack || e) } finally {
     await C('bsEsims').deleteMany({ _id: { $in: [S, T] } })
