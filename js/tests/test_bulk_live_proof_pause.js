@@ -25,13 +25,13 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     await C('bsEsims').insertMany([line(S, 'service', '06'), line(T, 'tester', '02')])
     await C('bsWebhooks').insertOne({ _id: WH, at: new Date() })
 
-    // --- recentlyLive helper ---
+    // --- recentlyLive helper: only a REAL received reply counts; outbound sends do NOT ---
     ok((await B.recentlyLive(await C('bsEsims').findOne({ _id: S }), c)) === false, 'recentlyLive false with no recent traffic')
     await C('bsMessages').insertOne({ _id: `m_out_${R}`, cid: CID, campaignId: CP, esimId: S, direction: 'out', status: 'sent', sentAt: ago(2 * 60e3) })
-    ok((await B.recentlyLive(await C('bsEsims').findOne({ _id: S }), c)) === true, 'recentlyLive true after a recent sent text')
+    ok((await B.recentlyLive(await C('bsEsims').findOne({ _id: S }), c)) === false, 'recentlyLive stays FALSE on outbound sends alone (sending out is not proof of life)')
     await C('bsMessages').deleteOne({ _id: `m_out_${R}` })
     await C('bsMessages').insertOne({ _id: `m_in_${R}`, cid: CID, campaignId: CP, esimId: S, direction: 'in', status: 'kept', createdAt: ago(1 * 60e3) })
-    ok((await B.recentlyLive(await C('bsEsims').findOne({ _id: S }), c)) === true, 'recentlyLive true after a recent reply in')
+    ok((await B.recentlyLive(await C('bsEsims').findOne({ _id: S }), c)) === true, 'recentlyLive true only after a recent real reply in')
 
     // --- missed loopback check while actively delivering → NOT paused, miss rolled back, re-check started ---
     process.env.BULK_ESIM_FAKE_CHECKS = 'manual'
@@ -45,7 +45,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     ok(sLive.health === 'healthy' && !sLive.suspectAt, 'actively-delivering line stays healthy on a missed check')
     ok((sLive.sendMiss || 0) === 0, 'the false miss is rolled back (sendMiss stays 0)', String(sLive.sendMiss))
     ok(!!(await C('bsTests').findOne({ esimId: S, kind: 'recheck' })), 'a quiet re-check is started')
-    ok(recentAlert(/still delivering real texts/), 'admin told the line is still delivering (not paused)')
+    ok(recentAlert(/a real reply came in just now/), 'admin told the line is still receiving (kept sending, not paused)')
     ok(!recentAlert(/paused from sending/), 'no scary "paused from sending" alert while delivering')
 
     // --- same miss with NO recent traffic → suspected + paused + re-check (the genuine-death path) ---

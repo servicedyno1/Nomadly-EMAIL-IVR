@@ -4364,3 +4364,9 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - Gap: when campaigns went on hold then resumed, admin's last message stayed "🛑 on hold" — no resume signal, so admin couldn't tell BulkSMS was ongoing or how much remained.
 - Fix (core.js noSenderRemind): on the hold→clear transition, emit "▶️ BulkSMS sending resumed — N service line(s) sending, X text(s) still to go across Y running campaign(s)". Test updated → 20/20.
 - Live: posted an accurate resume/status alert to admin (delivered), restarted the preview nodejs worker to load latest code. Campaign cp_e6ec8258ade2 continuing (186/506). Note: preview container's `node js/start-bot.js` runs against the shared prod bulkesim DB.
+
+## 2026-12-21 (cont 2) — "sending out is not proof of life"
+- User point: a check that used to pass and stops passing means the line is likely dead; firing texts OUT must not mask that.
+- Fix (core.js recentlyLive): now requires a REAL received reply (direction:'in') within liveProofMin — outbound 'sent' no longer counts as proof. So a line whose checks stop passing AND gets no replies is suspected + paused + swap-eSIM alert (the dead-line path), even while it keeps sending outbound. A line still RECEIVING replies gets a brief grace + quiet re-check. Green alert reworded.
+- Test updated → 20/20. Worker restarted to load it; campaign cp_e6ec8258ade2 still sending (236/506), 0983 healthy.
+- Caveat: both lines are 2 SIMs in ONE phone, so the loopback check is inherently flaky. Trustworthy checks need a second phone/line (backlog: Cross-Phone Checks / Second Service SIM).

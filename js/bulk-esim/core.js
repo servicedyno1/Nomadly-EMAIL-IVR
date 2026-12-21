@@ -816,12 +816,13 @@ async function checkTimeouts(c) {
     }
     await C('bsEsims').updateOne({ _id: t.esimId }, { $inc: t.legs?.out ? { recvMiss: 1 } : { sendMiss: 1 } }); const e = await C('bsEsims').findOne({ _id: t.esimId })
     incident('check_failed', { esimId: t.esimId, peer: t.peer, kind: t.kind, result })
-    // A line that is clearly still delivering (a real campaign text went out, or a reply came in, in the last liveProofMin) is
-    // NOT paused on a missed loopback check — common on gateway phones where the two SIMs text each other. Roll the miss back and
-    // re-check quietly; the line is only suspected/paused once its real traffic also stops.
+    // A line that is genuinely two-way-alive (a REAL reply came in within liveProofMin — proof it both delivers and receives) is
+    // not retired on a single missed loopback check, common on gateway phones where the two SIMs text each other. Roll the miss
+    // back and re-check. Sending texts OUT is NOT accepted as proof: a line can keep firing outbound while its receive path is
+    // dead, so if its checks stop passing and no reply arrives, it is suspected and paused like any dead line.
     if (result === 'no_delivery' && e && USABLE.includes(e.status) && e.health === 'healthy' && (e.sendMiss || 0) < 2 && await recentlyLive(e, c)) {
       await C('bsEsims').updateOne({ _id: e._id }, { $inc: { sendMiss: -1 } })
-      if (await once(`liveproof:${e._id}:${Math.floor(Date.now() / (30 * MIN))}`)) alert(`🟢 ${e._id} ${e.msisdn || ''}${roleTag(e)}: a line-check text didn't arrive, but it is still delivering real texts (a send went out / a reply came in just now) — kept sending, re-checking quietly. It is paused only if real traffic also stops.`)
+      if (await once(`liveproof:${e._id}:${Math.floor(Date.now() / (30 * MIN))}`)) alert(`🟢 ${e._id} ${e.msisdn || ''}${roleTag(e)}: a line-check text didn't arrive, but a real reply came in just now (it is receiving) — kept sending, re-checking. If its checks keep missing and no more replies arrive, it is paused and you are asked to swap the eSIM.`)
       await startCheck(e, 'recheck')
     }
     // Silent death guard: the check text never left this line → stop sending from it now (texts move to other lines) and re-check at once.
@@ -2068,11 +2069,13 @@ async function spentCheck(e, c) {
   if (n >= c.phoneLineWarnAt && (await C('bsEsims').updateOne({ _id: e._id, warnedAt: null }, { $set: { warnedAt: new Date() } })).modifiedCount) alert(`🔶 ${await lineWho(e)} has sent ${n}/${c.phoneLineBudget} campaign texts — get its replacement eSIM ready. Campaign sending stops on it at ${c.phoneLineBudget}.`)
 }
 const lineWho = async (e) => { const d = devOf(e) && await C('bsGwDevices').findOne({ _id: devOf(e) }, { projection: { name: 1 } }); return `${e._id} ${e.msisdn || ''}${devOf(e) ? ` on phone ${d?.name || devOf(e)}` : ''}` }
-// Real delivery evidence in the last liveProofMin: a campaign/single text actually sent from this line, or a reply received on it.
+// Genuine round-trip proof the line is alive in the last liveProofMin: a REAL reply was received on it (someone we texted
+// answered → the line both delivered and received). Sending texts OUT is NOT proof — the gateway accepting a message says
+// nothing about delivery or the receive path, which is exactly what a line check tests. So only a received reply counts.
 async function recentlyLive(e, c) {
   if (!e || !e.msisdn) return false
   const since = new Date(Date.now() - (c.liveProofMin ?? 8) * MIN)
-  return !!(await C('bsMessages').findOne({ esimId: e._id, $or: [{ direction: 'out', status: 'sent', sentAt: { $gt: since } }, { direction: 'in', createdAt: { $gt: since } }] }, { projection: { _id: 1 } }))
+  return !!(await C('bsMessages').findOne({ esimId: e._id, direction: 'in', createdAt: { $gt: since } }, { projection: { _id: 1 } }))
 }
 // Used-up phone eSIMs still in the phone (they keep single texts + replies), with the campaign texts waiting for a fresh line.
 async function spentLines(c) {
