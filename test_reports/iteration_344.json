@@ -1,0 +1,28 @@
+{
+  "summary": "Backend-only (Node) test of phone eSIM lifetime budget across multiple phones, number-change reset, lowered-limit alert, reminder throttle w/o doc, /bulkhelp. All requested features work. Regression: spent_line 19/19, spent_line_edge 11/11, check_round 10/10, esim_admin_one 20/20, phone_tester_float 10/10, esim_dlr 16/16, check_digest 12/12, spent_line_bot 6/6, phone_sim_change 18/18. New file test_bulk_spent_multi_device_iter344.js: 24/25 pass; 1 minor edge failure (stale spentAt after limit raised back). Session probe 2/2 (inconclusive on expiry because local outage clock is on).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "core.js spentCheck / setConfig phoneLineBudget", "issue": "When the limit is lowered (line stamped spentAt) and then raised again, spentAt/warnedAt are never cleared. When the line later reaches the new limit, spentCheck's claim on spentAt:null does nothing, so no 🛑 alert is sent at once. The admin only gets the throttled ⏰ reminder up to 10 min later. Fix: in spentCheck (or spentLines/spentRemind), clear spentAt (and warnedAt if below warnAt) for lines whose campaignSent is now below phoneLineBudget."},
+      {"endpoint": "core.js holdSpent / pickEsim session branch (unverified risk)", "issue": "With a used-up line on phone A and a fresh line on phone B, a campaign text to a contact who has an active session on line A gets pickEsim → null (it waits). holdSpent does not shift deadlines because a fresh line exists, so outside an outage that text will expire with reason too_late and be refunded instead of being sent. Could not confirm locally because outage() is true in this sandbox, so expireStale skips queued texts. Consider sending it from the fresh phone, or holding only those session-pinned texts."},
+      {"endpoint": "core.js holdSpent fresh-line test", "issue": "A 'fresh line' counts whenever it is healthy and has an msisdn. It still counts when its phone is offline or at phoneDeviceDailyLimit/line cap, so campaigns can stall without deadlines shifting. Low priority."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/js/tests/test_bulk_spent_multi_device_iter344.js", "/app/js/tests/test_bulk_spent_session_probe_iter344.js", "/app/js/tests/test_bulk_spent_line.js", "/app/js/tests/test_bulk_spent_line_edge.js"],
+  "action_items": [
+    "Clear stale spentAt/warnedAt when campaignSent < phoneLineBudget (limit raised back) so the 🛑 alert fires again when the new limit is hit",
+    "Decide behaviour for session-pinned campaign texts on a used-up line when another phone has a fresh line (currently wait without a deadline shift → may expire)"
+  ],
+  "critical_code_review_comments": [
+    "syncAccount resets campaignSent for tester gw lines too (only the wording differs). Harmless because testers don't spend the budget.",
+    "spentRemind with lowered limit + spentRemind off still sends 🛑 once (desired); reminder text then omits the /bulkremind hint (fine).",
+    "core.js is 2500+ lines; long single-line functions make review hard."
+  ],
+  "updated_files": ["/app/js/tests/test_bulk_spent_multi_device_iter344.js", "/app/js/tests/test_bulk_spent_session_probe_iter344.js"],
+  "success_rate": {"backend": "97% (146/147 assertions across suites)", "frontend": "N/A"},
+  "seed_data_creation": "None persisted; TEST lines ESIM-MDA/MDB/MDT/SPA/SPB-<rand>, TEST_Phone devices and messages created and deleted by id; config restored (budget 500, warn 400, remind on).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run from /app/js sequentially: node tests/test_bulk_spent_multi_device_iter344.js. The only failing assertion is 'limit raised then reached again'. Local outage() is true (no phones online), so expireStale skips queued texts, and expiry-under-multi-device can't be shown without stubbing outage."
+}

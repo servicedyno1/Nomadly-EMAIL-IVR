@@ -1904,18 +1904,18 @@ async function recheckPaused(c) {
     await C('bsEsims').updateOne({ _id: e._id }, { $set: { 'failPause.recheckAt': new Date(Date.now() + c.lineRecheckMin * MIN), 'failPause.lastCheck': v }, $inc: { 'failPause.rechecks': 1 } })
   }
 }
-async function pickEsim(m, c) {
+async function pickEsim(m, c, skipSession = false) {
   const open = openAccounts(c), onOpen = (e) => e && open.includes(e.account || firstAccount(c)), onAcc = { account: { $in: [...open, ...(open.includes(firstAccount(c)) ? [null] : [])] } } // lines of accounts that sit out (Spenza ⇄ phones) are never candidates
   if (m.esimId) { const e = await C('bsEsims').findOne({ _id: m.esimId, msisdn: { $ne: null } }); return onOpen(e) && lineRoom(e, c) ? e : null } // pinned lines keep the per-line pace too
   if (m.test) { const t = c.perOrderSims ? await dutyTester() : await C('bsEsims').findOne({ role: 'tester', ...onAcc, status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }); if (t) return onOpen(t) && lineRoom(t, c) ? t : null }
   // A customer reply is pinned to its session's line — never moved to another line.
   if (m.sessionId) { const ss = await C('bsSessions').findOne({ _id: m.sessionId }), e = ss && await C('bsEsims').findOne({ _id: ss.esimId, msisdn: { $ne: null } }); return e && USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health) && onOpen(e) && lineRoom(e, c) ? e : null }
-  const s = await C('bsSessions').findOne({ cid: m.cid, to: m.to, status: 'active' }, { sort: { lastActivityAt: -1 } })
+  const s = skipSession ? null : await C('bsSessions').findOne({ cid: m.cid, to: m.to, status: 'active' }, { sort: { lastActivityAt: -1 } })
   // Lines where another customer already has an open conversation with this number: a reply there couldn't be routed.
   const taken = s ? new Set() : await takenLines(m.cid, m.to)
   const ok = (e) => e && !taken.has(e._id) && USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health) && onOpen(e) && lineRoom(e, c)
   const spent1 = (e) => c.route === 'phones' && m.campaignId && !m.test && (e?.campaignSent || 0) >= c.phoneLineBudget
-  if (s) { const e = await C('bsEsims').findOne({ _id: s.esimId }); if (ok(e) && !spent1(e)) return e; if (spent1(e)) return null; if (e && USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health)) return null }
+  if (s) { const e = await C('bsEsims').findOne({ _id: s.esimId }); if (ok(e) && !spent1(e)) return e; if (spent1(e)) return pickEsim({ ...m, sessionId: null }, c, true); if (e && USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health)) return null }
   // New conversations respect each line's daily cap (warm-up); replies inside a session stay on their line regardless.
   // Per-order eSIMs: an order's texts go only from its own lines; other texts never use a line that belongs to an order.
   const ded = c.perOrderSims && m.campaignId && !m.test ? !!(await C('bsEsims').countDocuments({ orderCampaign: m.campaignId }, { limit: 1 })) : false
@@ -2046,6 +2046,8 @@ async function spentLines(c) {
 // While campaigns wait for a swapped eSIM, their deadlines move forward by the waiting time (like an outage), so nothing
 // expires during the wait or right after the new eSIM joins.
 async function holdSpent(c) {
+  // Limit raised again: lines back under it lose their used-up / warned marks, so the next crossing alerts at once.
+  if (c.route === 'phones') { await C('bsEsims').updateMany({ account: GW.ID, spentAt: { $ne: null }, campaignSent: { $lt: c.phoneLineBudget } }, { $set: { spentAt: null } }); await C('bsEsims').updateMany({ account: GW.ID, warnedAt: { $ne: null }, campaignSent: { $lt: c.phoneLineWarnAt } }, { $set: { warnedAt: null } }) }
   const st = await C('bsConfig').findOne({ _id: 'spentHold' }), wait = (await spentLines(c)).length > 0 && !(await C('bsEsims').countDocuments({ account: GW.ID, ...SERVICE, status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null }, campaignSent: { $not: { $gte: c.phoneLineBudget } } }, { limit: 1 }))
   if (!wait) return st?.at ? C('bsConfig').updateOne({ _id: 'spentHold' }, { $unset: { at: 1 } }) : null
   const nowD = new Date(), ms = st?.at ? nowD - new Date(st.at) : 0

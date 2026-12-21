@@ -1351,3 +1351,5 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Waiting campaign texts: deadlines shifted forward by the wait (holdSpent, bsConfig spentHold) so nothing expires; resume on new eSIM after its check (existing SIM-change detection).
 - Open: reminder needs bsConfig 'spentRemind' doc (created at 500 alert; missing if budget lowered manually); exact-equality thresholds; subId reuse keeps campaignSent; /bulkremind not in help list.
 - To reopen campaigns: admin sends /bulkon in the bot after deploy.
+- 2026-12-21: multi-phone ready — budget per eSIM across all phones; campaigns go to fresh lines on any phone; reminders name the phone. Same-slot new number resets count; lowered limit alerts at once; raised limit clears marks (holdSpent); session-pinned campaign texts on a used-up line move to a fresh line; /bulkremind in /bulkhelp.
+- Open (minor): holdSpent counts a fresh line even if its phone is offline/at daily cap.
