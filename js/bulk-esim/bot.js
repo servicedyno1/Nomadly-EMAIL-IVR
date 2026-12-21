@@ -17,7 +17,7 @@ const { t, btn, allLabels, QN, etAt } = require('./i18n')
 const PRODUCT_KEY = 'bulk-esim-sms'
 const BTN = btn('en')
 const kb = (rows) => ({ parse_mode: 'HTML', reply_markup: { keyboard: rows, resize_keyboard: true } })
-const homeKb = (L, r = { one: true }) => kb([[L.newc], r.one && r.oneLeft !== 0 ? [L.one, L.convs] : [L.convs], [L.usage, L.bookings], [L.progress, L.help], [L.back]])
+const homeKb = (L, r = { one: true }) => kb([[L.newc], ...(r.repeat ? [[r.repeat]] : []), r.one && r.oneLeft !== 0 ? [L.one, L.convs] : [L.convs], [L.usage, L.bookings], [L.progress, L.help], [L.back]])
 const brand = () => (process.env.CHAT_BOT_BRAND || 'Nomadly').replace(/[^A-Za-z0-9]/g, '')
 // Nomadly's admin sends single texts free and without the 2-text or daily limit.
 const unlimitedOne = (chatId) => brand() === 'Nomadly' && !!process.env.TELEGRAM_ADMIN_CHAT_ID && String(chatId) === String(process.env.TELEGRAM_ADMIN_CHAT_ID)
@@ -27,14 +27,16 @@ const per500 = (x) => Math.round(x * 500 * 100) / 100
 const errText = (lang, r) => t(lang, r.error, ...(r.args || []))
 const OLD_HOME = ['🛰 eSIM BulkSMS (USA/Canada)', '🛰 eSIM SMS en masse (USA/Canada)', '🛰 eSIM 群发短信（美国/加拿大）', '🛰 eSIM बल्क SMS (USA/कनाडा)', '🛰 پیامک انبوه eSIM (آمریکا/کانادا)'] // labels still on older keyboards
 const isHome = (m) => m === '/esimsms' || allLabels('home').includes(m) || OLD_HOME.includes(m)
-let T = null, BOT = null
+let T = null, BOT = null, NDB = null
 const drafts = () => B.db().collection('bsDrafts')
 
 async function homeArgs(cid) {
   const c = await B.cfg(), u = await B.usage(cid)
   return { min: c.minVolume, max: c.maxVolume, plain: per500(c.pricePlain), link: per500(c.priceLink), pct: c.scheduleDiscountPct, minHours: c.scheduleMinHours, fee: c.replyFee, perDay: c.testsPerDay, used: u.used, limit: u.limit, from: c.quietStart, to: c.quietEnd }
 }
-const home = async (send, chatId, lang) => { B.warmUp({ roles: 'tester' }).catch(() => {}); const r = { ...(await B.ready()), oneLeft: await oneLeftFor(chatId) }, win = await B.sendWindow(); return send(chatId, (await B.campaignsClosed() ? `${t(lang, 'campaigns_closed')}\n\n` : '') + t(lang, 'home', await homeArgs(B.cidOf(brand(), chatId))) + (r.one ? '' : `\n\n${t(lang, r.comingBack ? 'coming_soon' : 'off_one')}`) + (win.open ? '' : `\n\n${(QN[lang] || QN.en)(win)}`), homeKb(btn(lang), r)) }
+// "Repeat last campaign" shows once the customer has a finished campaign.
+const repeatLabel = async (chatId, lang) => ((await B.db().collection('bsCampaigns').findOne({ cid: B.cidOf(brand(), chatId), status: 'completed' }, { projection: { _id: 1 } })) ? t(lang, 'repeat_btn') : null)
+const home = async (send, chatId, lang) => { B.warmUp({ roles: 'tester' }).catch(() => {}); const r = { ...(await B.ready()), oneLeft: await oneLeftFor(chatId), repeat: await repeatLabel(chatId, lang) }, win = await B.sendWindow(); return send(chatId, (await B.campaignsClosed() ? `${t(lang, 'campaigns_closed')}\n\n` : '') + t(lang, 'home', await homeArgs(B.cidOf(brand(), chatId))) + (r.one ? '' : `\n\n${t(lang, r.comingBack ? 'coming_soon' : 'off_one')}`) + (win.open ? '' : `\n\n${(QN[lang] || QN.en)(win)}`), homeKb(btn(lang), r)) }
 const valRate = () => B.VAL_RATE()
 const days = () => [...new Set(Array.from({ length: 8 }, (_, i) => B.etParts(Date.now() + i * 86400000).date))].slice(0, 7)
 
@@ -72,7 +74,10 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
     if (message !== L.back && Object.values(L).includes(message)) { await go('bse-home'); return flow({ chatId, msg, message, info: { ...info, action: 'bse-home' }, set, state, send, saveInfo, goto, bot }) }
     return emailStep({ chatId, cid, message, action, go, send, say, lang, L })
   }
-  const RD = { ...(await B.ready()), oneLeft: await oneLeftFor(chatId) }, HK = homeKb(L, RD)
+  const RD = { ...(await B.ready()), oneLeft: await oneLeftFor(chatId), repeat: await repeatLabel(chatId, lang) }, HK = homeKb(L, RD)
+  // Used by finalize(), which the home branch (Send again / Repeat) can reach — declared here to avoid a TDZ ReferenceError.
+  const testKb = (barred) => kb([...(RD.test && !barred ? [[L.test], [L.test_skip]] : [[L.cont]]), [L.back]])
+  const unitOf = (c, links) => (links ? c.priceLink : c.pricePlain)
   const askContacts = async (pre = '') => { const c = await B.cfg(), lists = (await B.savedLists(cid)).length; return send(chatId, `${pre}${say('contacts_q', { min: c.minVolume, max: c.maxVolume })}\n\n${say('val_tip', { sms: c.pricePlain.toFixed(2), val: valRate().toFixed(3) })}`, kb([...(lists ? [[L.lists]] : []), [L.validate_first], [L.back]])) }
   // Validated numbers (hand-off or a saved list) → Step 1 done, straight to the consent screen.
   const useList = async (numbers, pref = 'now') => {
@@ -81,7 +86,7 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
     await send(chatId, say('checking', list.length))
     const k = await B.checkNumbers(cid, list)
     if (!k.sendable) { await go('bse-home'); return send(chatId, `⚠️ ${say('err_no_mobile')}`, HK) }
-    await drafts().updateOne({ _id: cid }, { $set: { contacts: list, skip: k.skip, file: null, validated: true, validate: false, at: new Date() } }, { upsert: true })
+    await drafts().updateOne({ _id: cid }, { $set: { contacts: list, skip: k.skip, file: null, validated: true, validate: false, followUp: false, at: new Date() } }, { upsert: true })
     await put('bseWhenPref', pref); await put('bseValFirst', null); await go('bse-consent')
     return send(chatId, `${say('ho_validated')}\n${say('list_ok', { n: list.length, max: c.maxVolume, dropped: r.contacts.length - list.length, send: k.sendable, skipped: k.skip.length, counts: k.counts, invalid: r.invalid, duplicates: r.duplicates, optedOut: r.optedOut })}`, kb([[L.agree], [L.back]]))
   }
@@ -97,6 +102,16 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
   if (action === 'bse-home') {
     if (message === L.newc) { if (RD.comingBack) return send(chatId, say('coming_soon'), HK); if (await B.campaignsClosed()) return send(chatId, say('campaigns_closed'), { reply_markup: { inline_keyboard: [[{ text: say('waitlist_btn'), callback_data: 'bse-wl' }]] } }); await go('bse-contacts'); return askContacts() }
     if (message === L.one) { if (!RD.one) return send(chatId, say(RD.comingBack ? 'coming_soon' : 'off_one'), HK); if (!RD.oneLeft) return send(chatId, `⚠️ ${say('err_one_used', (await B.cfg()).freeOneSends ?? 2)}`, HK); await go('bse-one-to'); return send(chatId, say('one_to_q'), kb([[L.back]])) }
+    if (message === RD.repeat || message === '__again' || message === '__fu') {
+      if (RD.comingBack) return send(chatId, say('coming_soon'), HK)
+      if (await B.campaignsClosed()) return send(chatId, say('campaigns_closed'), HK)
+      const fu = message === '__fu', a = await B.againFrom(cid, message === RD.repeat ? null : info.bseFrom, fu ? 'repliers' : 'again')
+      if (a.error) return send(chatId, say(a.error), HK)
+      await drafts().updateOne({ _id: cid }, { $set: { contacts: a.contacts, skip: [], validated: true, validate: false, followUp: true, file: null, at: new Date() } }, { upsert: true })
+      await put('bseOptOut', a.optOut); await put('bseLinksUnchecked', false)
+      if (fu) { await go('bse-content'); return send(chatId, say('fu_content_q', a.contacts.length), kb([[L.back]])) }
+      info.bseContent = a.content; await put('bseContent', a.content); return finalize([])
+    }
     if (message === L.usage) { const u = await B.usage(cid); return send(chatId, say('usage', { ...u, reset: u.resetAt.toISOString().slice(0, 16).replace('T', ' ') }), HK) }
     if (message === L.help) return send(chatId, say('help', await homeArgs(cid)), HK)
     if (message === L.convs) {
@@ -142,10 +157,8 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
     return useList(h.numbers, message === L.ho_later ? 'later' : 'now')
   }
   if (action === 'bse-cancel') { const b = await B.db().collection('bsBookings').findOne({ cid, _id: new RegExp(`${String(message).trim().replace(/\W/g, '')}$`) }); const r = b ? await B.cancelBooking(b._id, { cid }) : { error: 'err_not_found' }; await go('bse-home'); return send(chatId, r.error ? `⚠️ ${errText(lang, r)}` : say('cancelled', r.refunded), HK) }
-  const testKb = (barred) => kb([...(RD.test && !barred ? [[L.test], [L.test_skip]] : [[L.cont]]), [L.back]])
   const arrivedKb = () => kb([[L.arrived_yes], [L.arrived_spam], [L.arrived_no], [L.back]])
   const askTestTo = async (free) => { await go('bse-test-to'); return send(chatId, say('test_to_q', free), kb([...(info.bseTestTo ? [[info.bseTestTo]] : []), [L.test_skip], [L.back]])) }
-  const unitOf = (c, links) => (links ? c.priceLink : c.pricePlain)
   const contentAsk = async (key = 'content_q') => { const c = await B.cfg(), optOut = info.bseOptOut !== false; return send(chatId, `${say(key, { max: optOut ? 160 - B.OPT.length : 160, optOut, plain: per500(c.pricePlain), link: per500(c.priceLink) })}\n${say('rotate_how')}`, kb([[optOut ? L.optout_no : L.optout_yes], [L.back]])) }
   // Step 1 — numbers: parsed, capped at maxVolume, checked (Telnyx carrier lookup, free); every kept number is billed, only mobiles are texted.
   if (action === 'bse-contacts') {
@@ -173,7 +186,7 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
     await send(chatId, say('checking', list.length))
     const k = await B.checkNumbers(cid, list)
     if (!k.sendable) return send(chatId, `⚠️ ${say('err_no_mobile')}`)
-    await drafts().updateOne({ _id: cid }, { $set: { contacts: list, skip: k.skip, file: fileName ? { name: fileName, raw } : null, validated: false, validate: false, at: new Date() } }, { upsert: true })
+    await drafts().updateOne({ _id: cid }, { $set: { contacts: list, skip: k.skip, file: fileName ? { name: fileName, raw } : null, validated: false, validate: false, followUp: false, at: new Date() } }, { upsert: true })
     await go('bse-consent')
     // Skipped numbers are still billed → show what validating first would save.
     const waste = Math.round(k.skip.length * c.pricePlain * 100) / 100, valCost = Math.round(list.length * valRate() * 100) / 100
@@ -246,7 +259,7 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
   async function finalize(variants) {
     const d = await drafts().findOne({ _id: cid }) || {}, f = d.file, content = [...info.bseContent, ...(variants || [])]
     const upload = f ? await saveUpload(B.db(), cid, { name: f.name, data: f.raw }).catch(e => { console.log(`[BulkESIM] upload store: ${e.message}`); return null }) : null
-    const cr = await B.createCampaign(cid, { name: content[0].slice(0, 40), content, contacts: d.contacts || [], skip: d.skip || [], validated: !!d.validated, validate: !!d.validate, linksUnchecked: !!info.bseLinksUnchecked, optOut: info.bseOptOut !== false, consent: true, uploadId: upload?._id })
+    const cr = await B.createCampaign(cid, { name: content[0].slice(0, 40), content, contacts: d.contacts || [], skip: d.skip || [], validated: !!d.validated, validate: !!d.validate, followUp: !!d.followUp, linksUnchecked: !!info.bseLinksUnchecked, optOut: info.bseOptOut !== false, consent: true, uploadId: upload?._id })
     if (cr.error) { await go('bse-contacts'); return askContacts(`⚠️ ${errText(lang, cr)}\n\n`) }
     const cp = cr.campaign, c = await B.cfg(), unit = unitOf(c, cp.withLinks)
     await put('bseCampaign', cp._id); await drafts().deleteOne({ _id: cid }); await go('bse-test')
@@ -653,7 +666,7 @@ async function sendAdmin(bot, n) {
 }
 // Deliver this bot's notices (and refunds) from the shared queue, in each user's language.
 function startNotices(bot, db) {
-  const col = () => B.db().collection('bsNotify'); BOT = bot
+  const col = () => B.db().collection('bsNotify'); BOT = bot; NDB = db
   setInterval(() => askReviews(bot, db).catch(() => {}), 15000)
   setInterval(() => sendPendingTexts(bot, db).catch(() => {}), 30000).unref?.()
   const winback = async () => { if (!(await B.closed().catch(() => false))) await sendWinbacks(bot, db).catch(() => {}) }
@@ -672,6 +685,7 @@ function startNotices(bot, db) {
         const text = n.key ? t(lang, n.key, ...(n.args || [])) : n.text
         // Paid booking waiting for the email check: the next message the customer types is their email.
         if (n.type === 'email_needed') { await db.collection('state').updateOne({ _id: String(n.chatId) }, { $set: { action: 'bse-email' } }).catch(() => {}); await bot.sendMessage(n.chatId, text, { parse_mode: 'HTML', ...kb([[btn(lang).back]]) }).catch(() => {}); continue }
+        if (n.buttons?.length) { await bot.sendMessage(n.chatId, text, { disable_web_page_preview: true, reply_markup: { inline_keyboard: n.buttons.map(row => row.map(b => ({ text: t(lang, b.k, ...(b.a || [])), callback_data: b.d }))) } }).catch(() => {}); continue }
         await bot.sendMessage(n.chatId, text, { disable_web_page_preview: true, ...(n.type === 'inbound' && n.canReply !== false ? { reply_markup: { inline_keyboard: [[{ text: t(lang, 'reply_btn'), callback_data: `bse-reply:${n.sessionId}` }]] } } : {}) }).catch(() => {})
       }
     } catch (_) { /* next round */ }
@@ -807,12 +821,28 @@ async function onCallback(q, { set, state, saveInfo, send, lang = 'en' }) {
   if (q.data === 'bse-wl') { const r = await B.joinWaitlist(B.cidOf(brand(), q.message?.chat?.id)); await send(q.message?.chat?.id, t(lang, r.already ? 'waitlist_already' : 'waitlist_ok')); return true }
   if (String(q.data || '').startsWith('bse-rv:')) return onReview(q, { saveInfo, send, lang })
   if (String(q.data || '').startsWith('bg:')) return onGuardAction(q)
+  if (/^bse-(unlock|again|fu):/.test(String(q.data || ''))) return onNextStep(q, { set, state, saveInfo, send, lang })
   const sid = String(q.data || '').split(':')[1], chatId = q.message?.chat?.id
   if (await B.closed()) { await send(chatId, t(lang, 'closed')); return true }
   const s = sid && await B.db().collection('bsSessions').findOne({ _id: sid, cid: B.cidOf(brand(), chatId) }); if (!s) return false
   const rr = await B.replyRoute(s.cid, s._id); if (rr.error) { await send(chatId, t(lang, rr.error)); return true }
   await saveInfo('bseTo', s.to); await saveInfo('bseSession', s._id); await set(state, chatId, 'action', 'bse-reply')
   await send(chatId, t(lang, 'replying', s.to), kb([[btn(lang).back]])); return true
+}
+// Buttons on campaign notices: unlock held replies ($replyFee from the wallet), send again, text those who replied.
+async function onNextStep(q, { set, state, saveInfo, send, lang }) {
+  const [kind, cpId] = String(q.data).replace(/^bse-/, '').split(':'), chatId = q.message?.chat?.id, cid = B.cidOf(brand(), chatId)
+  if (await B.closed()) { await send(chatId, t(lang, 'closed')); return true }
+  if (kind === 'unlock') {
+    const qt = await B.unlockQuote(cid, cpId); if (qt.error) { await send(chatId, t(lang, qt.error)); return true }
+    const w = wallet(NDB), bal = Math.round((await w.balance(chatId).catch(() => 0)) * 100) / 100
+    if (bal < qt.fee || !(await w.debit(chatId, qt.fee))) { await send(chatId, t(lang, 'err_unlock_low', qt.fee, bal)); return true }
+    const r = await B.unlockReplies(cid, cpId); if (r.error) { await w.credit(chatId, qt.fee).catch(() => {}); await send(chatId, t(lang, r.error)) }
+    return true
+  }
+  const info = { ...((await NDB.collection('state').findOne({ _id: String(chatId) })) || {}), action: 'bse-home', bseFrom: cpId }
+  await saveInfo('bseFrom', cpId); await set(state, chatId, 'action', 'bse-home')
+  return flow({ chatId, msg: q.message, message: kind === 'fu' ? '__fu' : '__again', info, set, state, send, saveInfo })
 }
 const homeBtn = (lang) => btn(lang || 'en').home
 

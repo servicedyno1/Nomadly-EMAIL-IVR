@@ -72,6 +72,8 @@ const nums = (n, from = 1000) => Array.from({ length: n }, (_, i) => `+1212555${
   ok('opt-out line added for A, not for B', /Reply STOP to opt out$/.test(sentA.body) && sentB.body === 'Hello B', JSON.stringify([sentA.body, sentB.body]))
   const lineA = await db.collection('bsEsims').findOne({ _id: sentA.esimId }), lineB = await db.collection('bsEsims').findOne({ _id: sentB.esimId })
   const inbound = (from, to, text) => B.onWebhook('{}', {}, { from, to, text, id: `in_${Math.random().toString(16).slice(2)}` })
+  // The first reply to a no-replies campaign is shown free as a sample (two-way proof); the next ones are kept.
+  await db.collection('bsCampaigns').updateOne({ _id: cpA._id }, { $set: { sampleShown: true } })
   await inbound(sentA.to, lineA.msisdn, 'Tell me more about A')
   const inA = await M.findOne({ direction: 'in', from: sentA.to })
   ok('reply to the no-replies campaign is KEPT by the platform: not forwarded, no notice', inA?.status === 'kept' && inA.forwarded === false && inA.campaignId === cpA._id && (await db.collection('bsNotify').countDocuments({ type: 'inbound', from: sentA.to })) === 0, JSON.stringify(inA?.status))
