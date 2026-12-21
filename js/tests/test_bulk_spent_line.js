@@ -17,6 +17,8 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
   try {
     if (keep.length) await C('bsEsims').updateMany({ _id: { $in: keep.map(k => k._id) } }, { $set: { status: 'sp_parked' } })
     await B.setRoute('phones'); const c = await B.cfg()
+    const devs = ['sp', `phone2${R}`]
+    await C('bsGwDevices').insertMany(devs.map(d => ({ _id: d, name: d === 'sp' ? 'sp' : `Phone2-${R}`, approved: true, lastSeen: new Date(), lines: [] }))).catch(() => {})
     ok(c.phoneLineBudget === 500 && c.phoneLineWarnAt === 400 && c.spentRemindMin === 10, 'defaults: budget 500, warn 400, remind every 10 min')
     await C('bsEsims').insertOne({ _id: L, role: 'service', status: 'available', health: 'healthy', msisdn: `+1629243${R}`, account: B.gateway.ID, iccid: `gw-sp-${R}`, replacedBy: null, campaignSent: 398, stats: { submitted: 0 }, createdAt: new Date(), activationDate: new Date() })
     const e = await C('bsEsims').findOne({ _id: L })
@@ -77,7 +79,30 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     await B.syncAccount([{ iccid: `gw-phone2${R}-3`, phoneNumber: `+1615777${R}`, status: 'ACTIVE' }, { iccid: `gw-sp-${R}`, phoneNumber: `+1629243${R}`, status: 'ACTIVE' }], B.gateway.ID, await B.cfg())
     const nw = await C('bsEsims').findOne({ _id: F })
     ok(nw.msisdn === `+1615777${R}` && nw.campaignSent === 0 && !nw.spentAt, 'new number in the same slot resets the count to 0', JSON.stringify({ m: nw.msisdn, n: nw.campaignSent, s: nw.spentAt }))
+    // Phone offline / full for today: its line no longer counts as able to send → texts are held, reminder says on hold.
+    await C('bsEsims').updateOne({ _id: F }, { $set: { campaignSent: 10 } })
+    ok((await B.freshSenders(c)).some(x => x._id === F), 'fresh line on an online phone counts')
+    await C('bsGwDevices').updateOne({ _id: `phone2${R}` }, { $set: { lastSeen: new Date(Date.now() - 10 * 60e3) } })
+    ok(!(await B.freshSenders(c)).length, 'phone offline → its line does not count as able to send')
+    const off = await B.pickEsim({ cid: `Nomadly:sp${R}`, to: '+12125550116', campaignId: cp }, c)
+    ok(!off || off._id !== F, 'no campaign text is handed to the offline phone', off?._id)
+    await C('bsConfig').updateOne({ _id: 'spentHold' }, { $set: { at: new Date(Date.now() - 5 * 60e3) } }, { upsert: true })
+    const b2 = (await C('bsMessages').findOne({ _id: `m_sp${R}` })).expireAt; await B.holdSpent(c)
+    ok(+(await C('bsMessages').findOne({ _id: `m_sp${R}` })).expireAt > +b2, 'deadlines are held while the only fresh phone is offline')
+    await C('bsGwDevices').updateOne({ _id: `phone2${R}` }, { $set: { lastSeen: new Date() } })
+    const dk = new Date(Date.now() - (c.resetHourUtc || 0) * 3600e3).toISOString().slice(0, 10)
+    await C('bsEsimDaily').insertOne({ _id: `${F}:${dk}`, esimId: F, day: dk, n: 500 })
+    ok(!(await B.freshSenders(c)).some(x => x._id === F), 'line full for today does not count as able to send')
+    await C('bsEsimDaily').deleteMany({ esimId: F })
     await C('bsEsims').deleteOne({ _id: F })
+
+    // Customer view: the only phone offline → "coming back" message, not "sending".
+    await C('bsEsims').updateOne({ _id: L }, { $set: { status: 'available' } })
+    await C('bsGwDevices').updateOne({ _id: 'sp' }, { $set: { lastSeen: new Date(Date.now() - 10 * 60e3) } })
+    const rd = await B.ready()
+    ok(!rd.send && rd.comingBack, 'phone offline / no internet → customers are told it is coming back shortly', JSON.stringify(rd))
+    await C('bsGwDevices').updateOne({ _id: 'sp' }, { $set: { lastSeen: new Date() } })
+    ok((await B.ready()).send, 'phone back online → sending is offered again')
 
     // Swapped out (retired) → no more reminders, texts can expire again.
     await C('bsEsims').updateOne({ _id: L }, { $set: { status: 'replaced' } }); await C('bsConfig').updateOne({ _id: 'spentRemind' }, { $set: { at: new Date(Date.now() - 11 * 60e3) } }); alerts.length = 0
@@ -86,7 +111,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     await B.setConfig({ spentRemind: true, phoneLineBudget: 500 }, 'test').catch(() => {}); await C('bsEsims').deleteMany({ _id: `ESIM-SPF-${R}` })
     for (const k of keep) await C('bsEsims').updateOne({ _id: k._id }, { $set: { status: k.status } })
     await B.setRoute(prevRoute).catch(() => {})
-    await C('bsEsims').deleteMany({ _id: L }); await C('bsMessages').deleteMany({ cid: `Nomadly:sp${R}` })
+    await C('bsEsims').deleteMany({ _id: L }); await C('bsGwDevices').deleteMany({ _id: { $in: ['sp', `phone2${R}`] } }); await C('bsMessages').deleteMany({ cid: `Nomadly:sp${R}` })
     await C('bsConfig').deleteOne({ _id: 'spentHold' }); if (prevRemind) await C('bsConfig').replaceOne({ _id: 'spentRemind' }, prevRemind); else await C('bsConfig').deleteOne({ _id: 'spentRemind' })
     console.log(`\n${pass} passed, ${fail} failed`); await cli.close(); process.exit(fail ? 1 : 0)
   }
