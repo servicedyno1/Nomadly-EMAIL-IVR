@@ -488,6 +488,7 @@ const ADMIN_COMMANDS = [
   ['bulk', 'BulkSMS overview — sending, credit, lines, capacity'],
   ['bulkcredit', 'Spenza balance, lines bought in 48 h, buying pause'],
   ['bulktest', 'Test line status — is campaign testing on?'],
+  ['bulkremind', 'Stop/start the 10-min "replace eSIM" reminders — /bulkremind off|on'],
   ['bulkprovision', 'Buy 1 line now (≈$10) — /bulkprovision [tester|monitor]'],
   ['bulkreplace', 'Retire a line and buy a new one — /bulkreplace ESIM-0001 reason'],
   ['bulkset', 'Show settings, or change one — /bulkset key value'],
