@@ -21,6 +21,7 @@ const DEFAULTS = {
   esimDailyLimit: 400, warmupDays: 0, warmupStart: 50, leadDays: 1, reserveBooking: false, demandDays: 14, providerSmsCost: 0.01, creditWarnDays: 3, renewalWindowDays: 30, autoReplace: true, reorderProviderFails: false, maxReplacesPerDay: 3, cancelDeadAfterDays: 3, checkEveryTexts: 50, checkEveryTextsNoDlr: 10, warmStaleMin: 60, warmLeadMin: 15, apiFailsToReplace: 3, planHoldHours: 48, orderRebuyMax: 2, platformPerMinAuto: true,
   phoneDailyLimit: 500, phonePerMin: 6, // phone gateway (/bulkphones on): texts per phone line per day, per line per minute
   phoneDeviceDailyLimit: 1000, // texts per phone per day, all its lines together
+  reconnectSettleSec: 90, reconnectCheckMin: 4, // phone back online: let the radio settle before its check; quicker retry if a text is lost
   phoneLineBudget: 500, phoneLineWarnAt: 400, spentRemind: true, spentRemindMin: 10, // phone eSIM: lifetime campaign texts, then it's swapped (admin reminded every N min)
   lineFailPause: 5, lineNoServicePause: 3, lineRecheckMin: 30, // phone line pauses after N failed texts in a row (or M 'no service'), re-checked every K min
   phoneSmsLimit: 10000, // Android texting limit pushed to phones that unlocked it once (Shizuku) — /bulkset phoneSmsLimit N
@@ -739,7 +740,7 @@ async function startCheckWith(e, kind, peer, round = null) {
   const code = crypto.randomBytes(3).toString('hex'), auto = P.dry() && process.env.BULK_ESIM_FAKE_CHECKS !== 'manual'
   await C('bsTests').insertOne({ esimId: e._id, peer: peer._id, type: 'check', kind, code, ...(round ? { round } : {}), legs: { out: auto, back: auto }, result: auto ? 'passed' : 'pending', at: new Date(), ...(auto ? { at2: new Date() } : {}) })
   await C('bsMessages').insertOne(msgDoc({ cid: 'system:health', to: peer.msisdn, body: checkText(code, 'ping'), priority: 2, esimId: e._id, system: true }))
-  if (auto) { await C('bsEsims').updateOne({ _id: e._id }, { $set: { recvMiss: 0, sendMiss: 0, lastCheckOkAt: new Date(), checkedSubmitted: e.stats?.submitted || 0, awaitCheck: null } }); await checkAlert(e, { kind, round }, 'passed'); return 'passed' }
+  if (auto) { await C('bsEsims').updateOne({ _id: e._id }, { $set: { recvMiss: 0, sendMiss: 0, lastCheckOkAt: new Date(), checkedSubmitted: e.stats?.submitted || 0, awaitCheck: null, reconnectMiss: 0 } }); await checkAlert(e, { kind, round }, 'passed'); return 'passed' }
   return 'pending'
 }
 // New or replaced line: must pass one check before it joins the pool; two failed checks retire it (and a new eSIM is bought).
@@ -792,7 +793,7 @@ async function warmBookings(c) {
 async function checkTimeouts(c) {
   // No inbound text at all for 6 h means texts aren't reaching us (webhook), not that every line is dead: void the checks instead of
   // retiring lines and buying new ones in a loop; re-register the webhook and tell the admin.
-  const due = await C('bsTests').find({ type: 'check', result: 'pending', at: { $lt: new Date(Date.now() - 10 * MIN) } }).toArray()
+  const due = await C('bsTests').find({ type: 'check', result: 'pending', $or: [{ at: { $lt: new Date(Date.now() - 10 * MIN) } }, { kind: 'reconnect', at: { $lt: new Date(Date.now() - (c.reconnectCheckMin ?? 4) * MIN) } }] }).toArray()
   if (due.length && !(await C('bsWebhooks').countDocuments({ at: { $gt: new Date(Date.now() - 6 * HOUR) } }, { limit: 1 }))) {
     await C('bsTests').updateMany({ _id: { $in: due.map(t => t._id) } }, { $set: { result: 'inbound_down', voided: true } })
     if (await once(`inbounddown:${new Date().toISOString().slice(0, 13)}`)) {
@@ -804,6 +805,14 @@ async function checkTimeouts(c) {
   for (const t of due) {
     const result = t.legs?.out ? 'no_return' : 'no_delivery'
     await C('bsTests').updateOne({ _id: t._id }, { $set: { result } })
+    // Reconnect check missed: the line is already held back (awaitCheck) and awaitRetry checks it again — no suspect/retire, no miss count.
+    if (t.kind === 'reconnect') {
+      const r = await C('bsEsims').findOneAndUpdate({ _id: t.esimId }, { $inc: { reconnectMiss: 1 } }, { returnDocument: 'after' }), e = r && r.ok !== undefined ? r.value : r
+      incident('check_failed', { esimId: t.esimId, peer: t.peer, kind: t.kind, result })
+      if (e && e.reconnectMiss === 3) alert(`🔴 ${e._id} ${e.msisdn || ''}${roleTag(e)}: still failing after the phone reconnected — 3 checks missed. It stays out of sending; re-checked every 15 min. Check this SIM on the phone (signal, SMS app, eSIM on).`)
+      else if (e && e.reconnectMiss < 3) await checkAlert(e, t, result)
+      continue
+    }
     await C('bsEsims').updateOne({ _id: t.esimId }, { $inc: t.legs?.out ? { recvMiss: 1 } : { sendMiss: 1 } }); const e = await C('bsEsims').findOne({ _id: t.esimId })
     incident('check_failed', { esimId: t.esimId, peer: t.peer, kind: t.kind, result })
     // Silent death guard: the check text never left this line → stop sending from it now (texts move to other lines) and re-check at once.
@@ -816,7 +825,7 @@ async function checkTimeouts(c) {
   }
   for (const t of await C('bsTests').find({ type: { $in: ['loop', 'verify'] }, result: 'pending', at: { $lt: new Date(Date.now() - 10 * MIN) } }).toArray()) await C('bsTests').updateOne({ _id: t._id }, { $set: { result: 'no_reply' } })
   const mon = await monitorLine(); if (!mon) return
-  const bad = await C('bsTests').find({ type: 'check', peer: mon._id, result: 'no_delivery', at: { $gt: new Date(Date.now() - 30 * MIN) }, voided: { $ne: true } }).toArray()
+  const bad = await C('bsTests').find({ type: 'check', peer: mon._id, result: 'no_delivery', kind: { $ne: 'reconnect' }, at: { $gt: new Date(Date.now() - 30 * MIN) }, voided: { $ne: true } }).toArray() // a phone outage is not the monitor's fault
   if (new Set(bad.map(t => t.esimId)).size >= 2) {
     for (const t of bad) { await C('bsTests').updateOne({ _id: t._id }, { $set: { voided: true, result: 'monitor_fault' } }); await C('bsEsims').updateOne({ _id: t.esimId }, { $inc: { sendMiss: -1 } }); await C('bsEsims').updateOne({ _id: t.esimId, health: 'suspect' }, { $set: { health: 'healthy' }, $unset: { suspectAt: '' } }) }
     alert(`🩺 Monitor line ${mon._id} ${mon.msisdn} missed checks from ${bad.length} lines — it is the suspect, not the lines. Replacing the monitor.`); incident('monitor_fault', { esimId: mon._id, lines: [...new Set(bad.map(t => t.esimId))] })
@@ -2075,14 +2084,16 @@ async function freshSenders(c) {
 const phoneLines = (devId) => C('bsEsims').find({ account: GW.ID, status: { $in: USABLE }, msisdn: { $ne: null }, iccid: { $regex: `^gw-${String(devId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-` } }).toArray()
 async function phoneBack(d) {
   for (const e of await phoneLines(d._id)) {
-    await C('bsEsims').updateOne({ _id: e._id }, { $set: { awaitCheck: true, awaitSince: new Date() } })
-    if (await startCheck({ ...e, awaitCheck: true }, 'reconnect') === 'no_peer') await C('bsEsims').updateOne({ _id: e._id }, { $set: { awaitCheck: null } }) // nothing to check against: don't block it
+    // Checks start after reconnectSettleSec (awaitRetry): a text sent the moment the phone is back is often lost while the radio re-registers.
+    await C('bsEsims').updateOne({ _id: e._id }, { $set: { awaitCheck: true, awaitSince: new Date(), reconnectMiss: 0 } })
   }
 }
 // A reconnect check that missed or was voided is simply re-run while the line still waits.
 async function awaitRetry(c) {
-  for (const e of await C('bsEsims').find({ account: GW.ID, awaitCheck: true, status: { $in: USABLE } }).toArray()) {
+  const settled = new Date(Date.now() - (c.reconnectSettleSec ?? 90) * 1000)
+  for (const e of await C('bsEsims').find({ account: GW.ID, awaitCheck: true, status: { $in: USABLE }, $or: [{ awaitSince: { $lte: settled } }, { awaitSince: null }] }).toArray()) {
     if (await C('bsTests').findOne({ esimId: e._id, type: 'check', result: 'pending' })) continue
+    if ((e.reconnectMiss || 0) >= 3 && await C('bsTests').findOne({ esimId: e._id, type: 'check', kind: 'reconnect', at: { $gt: new Date(Date.now() - 15 * MIN) } })) continue // back off
     if (!(await onlinePhones()).has(devOf(e))) continue
     if (await startCheck(e, 'reconnect') === 'no_peer') await C('bsEsims').updateOne({ _id: e._id }, { $set: { awaitCheck: null } })
   }
@@ -2247,7 +2258,7 @@ async function onWebhook(raw, headers, body, { verified = false } = {}) {
       const bt = back?.value !== undefined ? back.value : back
       if (bt) {
         handled = true
-        await C('bsEsims').updateOne({ _id: e._id }, { $set: { recvMiss: 0, sendMiss: 0, lastCheckOkAt: new Date(), checkedSubmitted: e.stats?.submitted || 0, awaitCheck: null } })
+        await C('bsEsims').updateOne({ _id: e._id }, { $set: { recvMiss: 0, sendMiss: 0, lastCheckOkAt: new Date(), checkedSubmitted: e.stats?.submitted || 0, awaitCheck: null, reconnectMiss: 0 } })
         if (e.health !== 'suspect') await checkAlert(e, bt, 'passed')
         if (bt.round) await finishRound()
         if (e.health === 'suspect') { await C('bsEsims').updateOne({ _id: e._id, health: 'suspect' }, { $set: { health: 'healthy', failRun: 0, noSvcRun: 0, undeliveredStreak: 0, undeliveredTo: [] }, $unset: { suspectAt: '', failPause: '' } }); alert(`✅ ${e._id} ${e.msisdn}: re-check passed — back to sending.`) }
