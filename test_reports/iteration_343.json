@@ -1,0 +1,37 @@
+{
+  "summary": "Backend-only (Node scripts) review of the phone eSIM lifetime campaign budget (500, warn at 400, 10-min reminders, /bulkremind, /bulk overview). Main suite test_bulk_spent_line 13/13 passes, and all 7 regression suites pass (check_round 10, check_digest 12, esim_admin_one 20, phone_tester_float 10, esim_dlr 16, dlr_watch 4, check_round_edge 14). New bot test (6/6) passes: /bulk shows 'campaigns N/500' and '🛑 replace', the tester row has no counter, and /bulkremind on/off/bad-arg work. New edge test: 7/11 pass. 4 real defects found. The most serious one breaks the promise that waiting campaign texts never expire: the send loop expires them anyway.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "core.js processOne (line 1967) during the used-up wait", "issue": "expireStale holds queued prepaid campaign texts while a used-up eSIM waits for its swap. But processOne still runs `if (m.expireAt < now) drop('expired','too_late')` before pickEsim. The minute tick() picks these texts up every 15 s (pickEsim returns none → later(15000)), so once the 2-day deadline passes they are expired and the allowance is returned. Reproduced through B.tick(): status=expired, reason=too_late.", "priority": "CRITICAL"},
+      {"endpoint": "core.js expireStale/outageClock after the swap", "issue": "The wait for a used-up eSIM is not an 'outage': the old line is still USABLE and healthy, so outage() is false and no outageSince clock runs. When the old line is retired or replaced and the new eSIM joins, expireAt is never moved forward by the waiting time. Every waiting text already past its deadline expires on the next expireStale, or in processOne. Reproduced: status=expired right after the swap. Expected: they resume on the new eSIM.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "core.js pickEsim (line 1916, existing-session branch)", "issue": "A campaign text to a number with an active session from the same customer returns the session's line, without applying spentFor. So campaign texts keep going out on a used-up eSIM (campaignSent climbs past 500). Reproduced: picked the used-up line. Fix: if spentFor(e), skip it (return null, or fall through to the pool)."},
+      {"endpoint": "core.js spentRemind throttle (line 2040)", "issue": "The non-'now' path uses updateOne on bsConfig 'spentRemind' with no upsert. If that doc does not exist, no reminder is ever sent. That happens when the budget is lowered via setConfig so a line is already over it, a line is seeded with campaignSent>=500, or the doc is lost. spendLine also only alerts on exact equality (n === budget/warnAt), so lowering the budget below a line's current count gives no 🛑 alert and no spentAt. Reproduced: no reminder."},
+      {"endpoint": "core.js syncAccount number change on the same iccid (line 430)", "issue": "Risk: if the phone reports the new eSIM under the same gw-<device>-<subId> (subId reused), the doc keeps campaignSent=500. The fresh eSIM would then count as used up forever. Consider resetting campaignSent and spentAt when the msisdn changes on a gateway line."},
+      {"endpoint": "bot.js ADMIN_COMMANDS", "issue": "/bulkremind is handled (case at line 543) but missing from the ADMIN_COMMANDS help list, so admins can't discover it except from the reminder text."},
+      {"endpoint": "tests/test_bulk_spent_line.js cleanup", "issue": "finally always sets spentRemind=true instead of restoring the previous value."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/js/tests/test_bulk_spent_line.js", "/app/js/tests/test_bulk_spent_line_edge.js", "/app/js/tests/test_bulk_spent_line_bot.js"],
+  "action_items": [
+    "processOne: skip the expireAt drop for prepaid campaign texts while (await spentLines(c)).length > 0 (or reuse the down flag), the same as expireStale.",
+    "On the swap, or when spentLines goes from non-empty to empty, shift expireAt of queued prepaid texts by the waiting time, the same way outageClock does (e.g. stamp spentSince on the first spent line, then $add the elapsed ms when it clears). Otherwise waiting texts expire as soon as the new eSIM joins.",
+    "pickEsim existing-session branch: do not return a used-up line for a campaign text (apply spentFor).",
+    "spentRemind: upsert the throttle doc (or treat a missing doc as due). Use >= thresholds plus a one-time flag (warnedAt/spentAt) instead of === so a lowered budget still alerts.",
+    "Reset campaignSent/spentAt when a gateway line's msisdn changes on the same iccid.",
+    "Add /bulkremind to ADMIN_COMMANDS."
+  ],
+  "critical_code_review_comments": [
+    "spentLines ignores health, so an unhealthy used-up line keeps the no-expiry hold on for every queued prepaid text. That's acceptable, but the hold also stays on while fresh lines are sending, so queued campaign texts never expire as long as a used-up SIM stays in the phone (even with /bulkremind off).",
+    "The waiting count in the alert counts all queued campaign texts on every route and customer, not only those blocked by the used-up line.",
+    "core.js is 2485 lines with very long one-line functions, which makes it hard to maintain."
+  ],
+  "updated_files": ["/app/js/tests/test_bulk_spent_line_edge.js", "/app/js/tests/test_bulk_spent_line_bot.js"],
+  "success_rate": {"backend": "88% (73/77 assertions; spent-line feature 26/30)", "frontend": "N/A (skipped)"},
+  "seed_data_creation": "None kept. Tests create ESIM-SPX-*/SPF/SPT/BA/BB/BT lines, a Nomadly:TEST_spx* customer, sessions and messages, and park existing usable eSIMs. All of it is cleaned up or restored by id in finally. The local DB 'test' has no esims and no queued messages after the runs.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run from /app/js: node tests/test_bulk_spent_line_edge.js. Its 4 failures are the defects above and should pass after the fixes. Also run test_bulk_spent_line.js, test_bulk_spent_line_bot.js and the 7 regression suites. The edge test calls B.tick() by briefly setting BULK_ESIM_WORKER=true, and it resets bsLocks 'worker' and bsConfig 'state', restoring both afterwards. Local DB only; never use the production URL."
+}

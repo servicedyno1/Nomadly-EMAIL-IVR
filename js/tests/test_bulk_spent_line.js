@@ -38,8 +38,15 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     ok(one && one._id === L, 'single text still goes out on it', one?._id)
 
     // Queued campaign texts don't expire while waiting for the swap.
-    await B.expireStale(c)
-    ok((await C('bsMessages').findOne({ _id: `m_sp${R}` })).status === 'queued', 'queued campaign text is held (not expired) while waiting for the new eSIM')
+    await C('bsConfig').updateOne({ _id: 'spentHold' }, { $set: { at: new Date(Date.now() - 5 * 60e3) } }, { upsert: true })
+    await B.holdSpent(c); await B.expireStale(c)
+    const held = await C('bsMessages').findOne({ _id: `m_sp${R}` })
+    ok(held.status === 'queued' && held.expireAt > new Date(), 'waiting campaign text deadline moves forward by the wait (not expired)', JSON.stringify(held))
+    // Session to a used-up line: a campaign text waits instead of going out on it.
+    await C('bsSessions').insertOne({ _id: `s_sp${R}`, cid: `Nomadly:sp${R}`, to: '+12125550114', esimId: L, status: 'active', lastActivityAt: new Date() })
+    const sx = await B.pickEsim({ cid: `Nomadly:sp${R}`, to: '+12125550114', campaignId: cp }, c)
+    ok(!sx || sx._id !== L, 'campaign text to a session on the used-up eSIM is not sent on it', sx?._id)
+    await C('bsSessions').deleteOne({ _id: `s_sp${R}` })
 
     // Reminders: throttled to every 10 min, stop when muted.
     alerts.length = 0; await B.spentRemind(c); ok(!alerts.length, 'no reminder within 10 min of the last one')
@@ -57,7 +64,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     for (const k of keep) await C('bsEsims').updateOne({ _id: k._id }, { $set: { status: k.status } })
     await B.setRoute(prevRoute).catch(() => {})
     await C('bsEsims').deleteMany({ _id: L }); await C('bsMessages').deleteMany({ cid: `Nomadly:sp${R}` })
-    if (prevRemind) await C('bsConfig').replaceOne({ _id: 'spentRemind' }, prevRemind); else await C('bsConfig').deleteOne({ _id: 'spentRemind' })
+    await C('bsConfig').deleteOne({ _id: 'spentHold' }); if (prevRemind) await C('bsConfig').replaceOne({ _id: 'spentRemind' }, prevRemind); else await C('bsConfig').deleteOne({ _id: 'spentRemind' })
     console.log(`\n${pass} passed, ${fail} failed`); await cli.close(); process.exit(fail ? 1 : 0)
   }
 })()

@@ -1344,3 +1344,10 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Check rounds (`checkRound`/`finishRound` in core.js): all usable lines checked together every 3h (testEveryHours=3) or when a customer opens BulkSMS with a stale tester; one combined admin result incl. "K/N lines ready". Rounds spaced by testEveryHours / warmStaleMin even if a check misses.
 - noDlr lines: in-sending canary every 10 texts (checkEveryTextsNoDlr) instead of 50; flag cleared on next DLR.
 - Tests: test_bulk_check_round.js, test_bulk_check_round_edge.js, test_bulk_dlr_watch(_edge).js.
+
+## 2026-12-21 — Single-phone campaign plan (eSIM lifetime budget)
+- Only service line(s) send campaigns (tester never). Each phone eSIM: lifetime 500 campaign texts (phoneLineBudget), warning at 400 (phoneLineWarnAt), at 500 "used up": campaigns skip it (also session branch), single texts + replies still use it.
+- Admin: 🛑 alert at 500, ⏰ reminder every 10 min (spentRemindMin) until swapped or /bulkremind off. /bulk shows "campaigns N/500".
+- Waiting campaign texts: deadlines shifted forward by the wait (holdSpent, bsConfig spentHold) so nothing expires; resume on new eSIM after its check (existing SIM-change detection).
+- Open: reminder needs bsConfig 'spentRemind' doc (created at 500 alert; missing if budget lowered manually); exact-equality thresholds; subId reuse keeps campaignSent; /bulkremind not in help list.
+- To reopen campaigns: admin sends /bulkon in the bot after deploy.
