@@ -4359,3 +4359,8 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - Live fix (prod data): restored ESIM-0983 to available/healthy/service, cleared outageSince + checkRound. Pool back to service+tester; campaign resumes.
 - Code fix (core.js, needs deploy): DEFAULTS.liveProofMin=8; checkTimeouts rolls back a loopback miss + does a quiet re-check (no pause) when recentlyLive(e) shows a real send/reply in last 8 min; only pauses when real traffic also stops. New noSenderRemind(c) (wired into minute tick) = "🛑 Campaign sending on hold — add/swap eSIM" reminder every spentRemindMin when a campaign is waiting and no fresh service line can send (health failure / phone offline), mutually exclusive with spentRemind, auto-clears when a line returns. Campaigns still never use the tester line.
 - Tests: tests/test_bulk_live_proof_pause.js 19/19; regressions green (reconnect_settle 27, check_round 10, spent_line 26, phone_gateway 34, dlr_watch 4).
+
+## 2026-12-21 (cont) — Admin left unaware after hold cleared
+- Gap: when campaigns went on hold then resumed, admin's last message stayed "🛑 on hold" — no resume signal, so admin couldn't tell BulkSMS was ongoing or how much remained.
+- Fix (core.js noSenderRemind): on the hold→clear transition, emit "▶️ BulkSMS sending resumed — N service line(s) sending, X text(s) still to go across Y running campaign(s)". Test updated → 20/20.
+- Live: posted an accurate resume/status alert to admin (delivered), restarted the preview nodejs worker to load latest code. Campaign cp_e6ec8258ade2 continuing (186/506). Note: preview container's `node js/start-bot.js` runs against the shared prod bulkesim DB.
