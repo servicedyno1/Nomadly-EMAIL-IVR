@@ -235,13 +235,14 @@ const http = {
 
 // Connection alerts while BulkSMS sends from the phones: phone offline/back, no phone connected, SIM without number,
 // low battery, phones waiting for approval. once(key) = true the first time a key is seen (keys carry the hour/day).
-async function watch(alert, once) {
+async function watch(alert, once, onBack) {
   const hour = new Date().toISOString().slice(0, 13), day = hour.slice(0, 10), all = await devices()
   const approved = all.filter(d => d.approved), up = approved.filter(online)
   for (const d of approved) {
     const now = online(d) ? 'online' : d.paused ? 'paused' : 'offline'
-    if (d.link && d.link !== now && now !== 'paused') alert(now === 'online' ? `🟢 Phone ${tag(d)} is connected again — its ${(d.lines || []).length} line(s) send again.` : `🔴 Phone ${tag(d)} lost connection (last contact ${d.lastSeen ? Math.round((Date.now() - new Date(d.lastSeen).getTime()) / 60000) + ' min ago' : 'never'}). Its lines sit out; queued texts move to other phones. Check power, Wi-Fi and that the Gateway app is ON.`)
+    if (d.link && d.link !== now && now !== 'paused') alert(now === 'online' ? `🟢 Phone ${tag(d)} is connected again — its ${(d.lines || []).length} line(s) get a delivery check first and send again once it passes.` : `🔴 Phone ${tag(d)} lost connection (last contact ${d.lastSeen ? Math.round((Date.now() - new Date(d.lastSeen).getTime()) / 60000) + ' min ago' : 'never'}). Its lines sit out; queued texts move to other phones. Check power, Wi-Fi and that the Gateway app is ON.`)
     if (d.link !== now) await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { link: now } })
+    if (d.link && d.link !== now && now === 'online' && onBack) await onBack(d).catch(() => {})
     if (!online(d)) continue
     for (const l of d.lines || []) if (!l.number && await once(`gw-nonum:${d._id}:${l.subId}:${day}`)) alert(`⚠️ Phone ${tag(d)}: SIM ${l.slot + 1} (${l.carrier || '?'}) has no number — type it in the Gateway app, or that SIM can't send.`)
     if (!(d.lines || []).length && await once(`gw-nosim:${d._id}:${day}`)) alert(`⚠️ Phone ${tag(d)} is connected but reports no active SIM — ${whyNoLines(d)}.`)
