@@ -16,7 +16,7 @@ const DEFAULTS = {
   platformPerMin: 30, rateMargin: 2, esimPerMin: 10, sendLanes: 6, platformDailyLimit: 40000, slotUtilization: 0.8,
   minVolume: 500, validatedMinVolume: 100, maxVolume: 20000, pricePlain: 0.10, priceLink: 0.10, freeBookings: false, freeVolume: 500, holdMinutes: 15, testSends: 0, scheduleDiscountPct: 10, scheduleMinHours: 24, replyFee: 20, testsPerDay: 4, testsPerWeek: 10, freeTestsPerDay: 0, numberCheck: true, lookupCost: 0.0025, lookupDays: 30,
   minEsims: 2, monitorEsims: 0, testerEsims: 1, testerRenumberDaily: true, maxEsims: 0, autoProvision: true, manualApproval: false, provisionThreshold: 0.8, provisionBudget: 0,
-  minCredit: 0, healthEveryMin: 10, testEveryHours: 6, checkDigestHours: 24, sessionHours: 48, emergencyStop: false,
+  minCredit: 0, healthEveryMin: 10, testEveryHours: 6, checkDigestHours: 24, checkAlerts: true, sessionHours: 48, emergencyStop: false,
   perOrderSims: false, textsPerSim: 500, simOverflowPct: 20, restDays: 2, reuseResting: false, reuseMinPlanDays: 3, reuseMaxFailPct: 30, reuseMaxStopPct: 3, emailRefundHours: 24, sharedPerMin: 25, allocAheadHours: 6, allocMaxFails: 3,
   esimDailyLimit: 400, warmupDays: 0, warmupStart: 50, leadDays: 1, reserveBooking: false, demandDays: 14, providerSmsCost: 0.01, creditWarnDays: 3, renewalWindowDays: 30, autoReplace: true, reorderProviderFails: false, maxReplacesPerDay: 3, cancelDeadAfterDays: 3, checkEveryTexts: 50, warmStaleMin: 60, warmLeadMin: 15, apiFailsToReplace: 3, planHoldHours: 48, orderRebuyMax: 2, platformPerMinAuto: true,
   phoneDailyLimit: 500, phonePerMin: 6, // phone gateway (/bulkphones on): texts per phone line per day, per line per minute
@@ -734,7 +734,7 @@ async function startCheckWith(e, kind, peer) {
   const code = crypto.randomBytes(3).toString('hex'), auto = P.dry() && process.env.BULK_ESIM_FAKE_CHECKS !== 'manual'
   await C('bsTests').insertOne({ esimId: e._id, peer: peer._id, type: 'check', kind, code, legs: { out: auto, back: auto }, result: auto ? 'passed' : 'pending', at: new Date(), ...(auto ? { at2: new Date() } : {}) })
   await C('bsMessages').insertOne(msgDoc({ cid: 'system:health', to: peer.msisdn, body: checkText(code, 'ping'), priority: 2, esimId: e._id, system: true }))
-  if (auto) { await C('bsEsims').updateOne({ _id: e._id }, { $set: { recvMiss: 0, sendMiss: 0, lastCheckOkAt: new Date(), checkedSubmitted: e.stats?.submitted || 0 } }); return 'passed' }
+  if (auto) { await C('bsEsims').updateOne({ _id: e._id }, { $set: { recvMiss: 0, sendMiss: 0, lastCheckOkAt: new Date(), checkedSubmitted: e.stats?.submitted || 0 } }); await checkAlert(e, { kind }, 'passed'); return 'passed' }
   return 'pending'
 }
 // New or replaced line: must pass one check before it joins the pool; two failed checks retire it (and a new eSIM is bought).
@@ -805,7 +805,7 @@ async function checkTimeouts(c) {
       alert(`🟠 ${e._id} ${e.msisdn || ''}${roleTag(e)}: a check text didn't arrive — paused from sending and re-checking now. A second miss retires and replaces it.`)
       incident('line_suspect', { esimId: e._id, kind: t.kind })
       await startCheck(e, 'recheck')
-    }
+    } else if (e) await checkAlert(e, t, result)
   }
   for (const t of await C('bsTests').find({ type: { $in: ['loop', 'verify'] }, result: 'pending', at: { $lt: new Date(Date.now() - 10 * MIN) } }).toArray()) await C('bsTests').updateOne({ _id: t._id }, { $set: { result: 'no_reply' } })
   const mon = await monitorLine(); if (!mon) return
@@ -821,6 +821,13 @@ async function checkTimeouts(c) {
 // and how many delivery checks (before/during/idle/periodic) passed vs missed since the last digest — so the admin sees the
 // routine passes, not only the failures. Failures still alert immediately as they happen.
 const ago = (d) => { if (!d) return 'never'; const m = Math.round((Date.now() - new Date(d).getTime()) / 60000); return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago` }
+// Every finished delivery check (pass or miss) reaches the admin as it happens; turn off with checkAlerts=false.
+const CHECK_KIND = { pre_use: 'before use', volume: 'during sending', spike: 'after failures', periodic: 'periodic', idle: 'idle', warmup: 'warm-up', recheck: 're-check' }
+async function checkAlert(e, t, result) {
+  if ((await cfg()).checkAlerts === false) return
+  const ok = result === 'passed', why = result === 'no_return' ? 'reply never came back' : 'text never arrived'
+  alert(`${ok ? '✅' : '⚠️'} Check ${ok ? 'passed' : `missed (${why})`} · ${e._id} ${e.msisdn || ''} (${e.role || 'service'}) · ${CHECK_KIND[t?.kind] || t?.kind || 'check'}`)
+}
 async function checkDigest(c) {
   const everyMs = Math.max(1, c.checkDigestHours || 24) * HOUR
   const prev = (await C('bsConfig').findOne({ _id: 'checkDigest' }))?.at
@@ -828,7 +835,7 @@ async function checkDigest(c) {
   const since = prev ? new Date(prev) : new Date(Date.now() - everyMs)
   const lines = await C('bsEsims').find({ ...routeQ(c), status: { $in: [...USABLE, 'testing', 'suspended'] }, iccid: { $ne: null }, replacedBy: null }).toArray()
   await C('bsConfig').updateOne({ _id: 'checkDigest' }, { $set: { at: new Date() } }, { upsert: true })
-  if (!lines.length) return
+  if (!lines.length) return alert(`🩺 Line check digest · last ${c.checkDigestHours || 24}h · no active lines to check.`)
   const rolePrio = { tester: 0, monitor: 1, service: 2 }
   lines.sort((a, b) => (rolePrio[a.role] ?? 2) - (rolePrio[b.role] ?? 2))
   const rows = [], PASS = 'passed', MISS = ['no_delivery', 'no_return', 'monitor_fault']
@@ -843,7 +850,10 @@ async function checkDigest(c) {
   }
   const head = `🩺 Line check digest · last ${c.checkDigestHours || 24}h · ${P.route() === 'phones' ? 'phone gateway' : 'eSIM'} · ${lines.length} line${lines.length > 1 ? 's' : ''}`
   const foot = totMiss ? `\n\n⚠️ ${totMiss} missed check${totMiss > 1 ? 's' : ''} in the window — see the alerts above. ${totPass} passed.` : `\n\n✅ All ${totPass} delivery check${totPass === 1 ? '' : 's'} passed. Lines are proven before use, during sending and while idle.`
-  alert(`${head}\n\n${rows.join('\n')}${foot}`)
+  // Telegram caps a message at 4096 chars: long fleets go out in parts so none is rejected.
+  const parts = [[]]; let len = 0
+  for (const r of rows) { if (len + r.length > 3300 && parts[parts.length - 1].length) { parts.push([]); len = 0 } parts[parts.length - 1].push(r); len += r.length + 1 }
+  parts.forEach((p, i) => alert(`${head}${parts.length > 1 ? ` · part ${i + 1}/${parts.length}` : ''}\n\n${p.join('\n')}${i === parts.length - 1 ? foot : ''}`))
 }
 
 
@@ -2110,6 +2120,7 @@ async function onWebhook(raw, headers, body, { verified = false } = {}) {
       if (bt) {
         handled = true
         await C('bsEsims').updateOne({ _id: e._id }, { $set: { recvMiss: 0, sendMiss: 0, lastCheckOkAt: new Date(), checkedSubmitted: e.stats?.submitted || 0 } })
+        if (e.health !== 'suspect') await checkAlert(e, bt, 'passed')
         if (e.health === 'suspect') { await C('bsEsims').updateOne({ _id: e._id, health: 'suspect' }, { $set: { health: 'healthy', failRun: 0, noSvcRun: 0, undeliveredStreak: 0, undeliveredTo: [] }, $unset: { suspectAt: '', failPause: '' } }); alert(`✅ ${e._id} ${e.msisdn}: re-check passed — back to sending.`) }
         // A new / replaced line that just proved both legs joins the pool immediately, instead of waiting for the next health check.
         const fresh = await C('bsEsims').findOne({ _id: e._id })

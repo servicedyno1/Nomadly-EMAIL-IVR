@@ -1,6 +1,6 @@
 [
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr",
   "load_s": 1.9,
   "console_errors": [
    "In HTML, %s cannot be a child of <%s>.%s\nThis will cause a hydration error.%s <th> span  \n\n  ...\n    <RenderedRoute match={{params:{*:\"\"}, ...}} routeContext={{",
@@ -445,7 +445,7 @@
   "path": "/cloudivr"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/login",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/login",
   "load_s": 0.87,
   "console_errors": [],
   "measure": {
@@ -507,7 +507,7 @@
   "path": "/cloudivr/login"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/signup",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/signup",
   "load_s": 0.86,
   "console_errors": [],
   "measure": {
@@ -572,7 +572,7 @@
   "path": "/cloudivr/signup"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/forgot",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/forgot",
   "load_s": 0.9,
   "console_errors": [],
   "measure": {
@@ -623,7 +623,7 @@
   "path": "/cloudivr/forgot"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/sip",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/sip",
   "load_s": 1.27,
   "console_errors": [
    "In HTML, %s cannot be a child of <%s>.%s\nThis will cause a hydration error.%s <th> span  \n\n  ...\n    <RenderedRoute match={{...}} routeContext={{outlet:null, ..",
@@ -892,7 +892,7 @@
   "path": "/cloudivr/sip"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/terms",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/terms",
   "load_s": 1.22,
   "console_errors": [],
   "measure": {
@@ -1081,7 +1081,7 @@
   "path": "/cloudivr/terms"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app",
   "load_s": 0.97,
   "console_errors": [],
   "measure": {
@@ -1171,7 +1171,7 @@
   "path": "/cloudivr/app"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/numbers",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/numbers",
   "load_s": 0.95,
   "console_errors": [],
   "measure": {
@@ -1305,7 +1305,7 @@
   "path": "/cloudivr/app/numbers"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/numbers/+15156445901",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/numbers/+15156445901",
   "load_s": 0.93,
   "console_errors": [
    "Failed to load resource: the server responded with a status of 404 ()",
@@ -1363,7 +1363,7 @@
   "path": "/cloudivr/app/numbers/+15156445901"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/buy",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/buy",
   "load_s": 1.23,
   "console_errors": [],
   "measure": {
@@ -1422,7 +1422,7 @@
   "path": "/cloudivr/app/buy"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/audio",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/audio",
   "load_s": 1.02,
   "console_errors": [],
   "measure": {
@@ -1485,7 +1485,7 @@
   "path": "/cloudivr/app/audio"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/contacts",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/contacts",
   "load_s": 1.02,
   "console_errors": [],
   "measure": {
@@ -1531,7 +1531,7 @@
   "path": "/cloudivr/app/contacts"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/texting",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/texting",
   "load_s": 0.95,
   "console_errors": [],
   "measure": {
@@ -1577,7 +1577,7 @@
   "path": "/cloudivr/app/texting"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/quick-call",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/quick-call",
   "load_s": 1.17,
   "console_errors": [],
   "measure": {
@@ -1657,7 +1657,7 @@
   "path": "/cloudivr/app/quick-call"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/text-call",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/text-call",
   "load_s": 1.3,
   "console_errors": [],
   "measure": {
@@ -1718,7 +1718,7 @@
   "path": "/cloudivr/app/text-call"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/ai-agents",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/ai-agents",
   "load_s": 1.23,
   "console_errors": [],
   "measure": {
@@ -1769,7 +1769,7 @@
   "path": "/cloudivr/app/ai-agents"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/ai-agents/new",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/ai-agents/new",
   "load_s": 1.05,
   "console_errors": [],
   "measure": {
@@ -1873,7 +1873,7 @@
   "path": "/cloudivr/app/ai-agents/new"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/campaigns",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/campaigns",
   "load_s": 1.02,
   "console_errors": [],
   "measure": {
@@ -1928,7 +1928,7 @@
   "path": "/cloudivr/app/campaigns"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/campaigns/new",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/campaigns/new",
   "load_s": 0.99,
   "console_errors": [],
   "measure": {
@@ -1980,7 +1980,7 @@
   "path": "/cloudivr/app/campaigns/new"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/live",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/live",
   "load_s": 1.06,
   "console_errors": [],
   "measure": {
@@ -2037,7 +2037,7 @@
   "path": "/cloudivr/app/live"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/do-not-call",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/do-not-call",
   "load_s": 0.96,
   "console_errors": [],
   "measure": {
@@ -2083,7 +2083,7 @@
   "path": "/cloudivr/app/do-not-call"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/wallet",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/wallet",
   "load_s": 1.09,
   "console_errors": [],
   "measure": {
@@ -2155,7 +2155,7 @@
   "path": "/cloudivr/app/wallet"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/inbox",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/inbox",
   "load_s": 1.08,
   "console_errors": [],
   "measure": {
@@ -2222,7 +2222,7 @@
   "path": "/cloudivr/app/inbox"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/settings",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/settings",
   "load_s": 1.09,
   "console_errors": [],
   "measure": {
@@ -2338,7 +2338,7 @@
   "path": "/cloudivr/app/settings"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/help",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/help",
   "load_s": 1.05,
   "console_errors": [],
   "measure": {
@@ -2407,7 +2407,7 @@
   "path": "/cloudivr/app/help"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/verification",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/verification",
   "load_s": 0.78,
   "console_errors": [],
   "measure": {
@@ -2458,7 +2458,7 @@
   "path": "/cloudivr/app/verification"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/sip",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/sip",
   "load_s": 1.11,
   "console_errors": [],
   "measure": {
@@ -2504,7 +2504,7 @@
   "path": "/cloudivr/app/sip"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr",
   "load_s": 1.93,
   "console_errors": [
    "In HTML, %s cannot be a child of <%s>.%s\nThis will cause a hydration error.%s <th> span  \n\n  ...\n    <RenderedRoute match={{params:{*:\"\"}, ...}} routeContext={{",
@@ -2953,7 +2953,7 @@
   "path": "/cloudivr"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/login",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/login",
   "load_s": 0.88,
   "console_errors": [],
   "measure": {
@@ -3015,7 +3015,7 @@
   "path": "/cloudivr/login"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/signup",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/signup",
   "load_s": 0.86,
   "console_errors": [],
   "measure": {
@@ -3080,7 +3080,7 @@
   "path": "/cloudivr/signup"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/forgot",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/forgot",
   "load_s": 1.12,
   "console_errors": [],
   "measure": {
@@ -3131,7 +3131,7 @@
   "path": "/cloudivr/forgot"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/sip",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/sip",
   "load_s": 1.2,
   "console_errors": [
    "In HTML, %s cannot be a child of <%s>.%s\nThis will cause a hydration error.%s <th> span  \n\n  ...\n    <RenderedRoute match={{...}} routeContext={{outlet:null, ..",
@@ -3399,7 +3399,7 @@
   "path": "/cloudivr/sip"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/terms",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/terms",
   "load_s": 0.94,
   "console_errors": [],
   "measure": {
@@ -3588,7 +3588,7 @@
   "path": "/cloudivr/terms"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app",
   "load_s": 1.03,
   "console_errors": [],
   "measure": {
@@ -3661,7 +3661,7 @@
   "path": "/cloudivr/app"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/numbers",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/numbers",
   "load_s": 0.94,
   "console_errors": [],
   "measure": {
@@ -3759,7 +3759,7 @@
   "path": "/cloudivr/app/numbers"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/numbers/+15156445901",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/numbers/+15156445901",
   "load_s": 1.01,
   "console_errors": [
    "Failed to load resource: the server responded with a status of 404 ()",
@@ -3804,7 +3804,7 @@
   "path": "/cloudivr/app/numbers/+15156445901"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/buy",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/buy",
   "load_s": 0.8,
   "console_errors": [],
   "measure": {
@@ -3837,7 +3837,7 @@
   "path": "/cloudivr/app/buy"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/audio",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/audio",
   "load_s": 1.1,
   "console_errors": [],
   "measure": {
@@ -3896,7 +3896,7 @@
   "path": "/cloudivr/app/audio"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/contacts",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/contacts",
   "load_s": 0.97,
   "console_errors": [],
   "measure": {
@@ -3929,7 +3929,7 @@
   "path": "/cloudivr/app/contacts"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/texting",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/texting",
   "load_s": 0.96,
   "console_errors": [],
   "measure": {
@@ -3962,7 +3962,7 @@
   "path": "/cloudivr/app/texting"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/quick-call",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/quick-call",
   "load_s": 0.96,
   "console_errors": [],
   "measure": {
@@ -4017,7 +4017,7 @@
   "path": "/cloudivr/app/quick-call"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/text-call",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/text-call",
   "load_s": 0.98,
   "console_errors": [],
   "measure": {
@@ -4057,7 +4057,7 @@
   "path": "/cloudivr/app/text-call"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/ai-agents",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/ai-agents",
   "load_s": 1.04,
   "console_errors": [],
   "measure": {
@@ -4090,7 +4090,7 @@
   "path": "/cloudivr/app/ai-agents"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/ai-agents/new",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/ai-agents/new",
   "load_s": 1.01,
   "console_errors": [],
   "measure": {
@@ -4170,7 +4170,7 @@
   "path": "/cloudivr/app/ai-agents/new"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/campaigns",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/campaigns",
   "load_s": 1.3,
   "console_errors": [],
   "measure": {
@@ -4228,7 +4228,7 @@
   "path": "/cloudivr/app/campaigns"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/campaigns/new",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/campaigns/new",
   "load_s": 0.76,
   "console_errors": [],
   "measure": {
@@ -4268,7 +4268,7 @@
   "path": "/cloudivr/app/campaigns/new"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/live",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/live",
   "load_s": 1.04,
   "console_errors": [],
   "measure": {
@@ -4312,7 +4312,7 @@
   "path": "/cloudivr/app/live"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/do-not-call",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/do-not-call",
   "load_s": 1.17,
   "console_errors": [],
   "measure": {
@@ -4345,7 +4345,7 @@
   "path": "/cloudivr/app/do-not-call"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/wallet",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/wallet",
   "load_s": 1.0,
   "console_errors": [],
   "measure": {
@@ -4421,7 +4421,7 @@
   "path": "/cloudivr/app/wallet"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/inbox",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/inbox",
   "load_s": 1.07,
   "console_errors": [],
   "measure": {
@@ -4483,7 +4483,7 @@
   "path": "/cloudivr/app/inbox"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/settings",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/settings",
   "load_s": 1.4,
   "console_errors": [],
   "measure": {
@@ -4587,7 +4587,7 @@
   "path": "/cloudivr/app/settings"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/help",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/help",
   "load_s": 1.1,
   "console_errors": [],
   "measure": {
@@ -4640,7 +4640,7 @@
   "path": "/cloudivr/app/help"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/verification",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/verification",
   "load_s": 0.95,
   "console_errors": [],
   "measure": {
@@ -4673,7 +4673,7 @@
   "path": "/cloudivr/app/verification"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/sip",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/sip",
   "load_s": 0.97,
   "console_errors": [],
   "measure": {
@@ -4706,7 +4706,7 @@
   "path": "/cloudivr/app/sip"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr",
   "load_s": 1.93,
   "console_errors": [
    "In HTML, %s cannot be a child of <%s>.%s\nThis will cause a hydration error.%s <th> span  \n\n  ...\n    <RenderedRoute match={{params:{*:\"\"}, ...}} routeContext={{",
@@ -5121,7 +5121,7 @@
   "path": "/cloudivr"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/login",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/login",
   "load_s": 0.94,
   "console_errors": [],
   "measure": {
@@ -5183,7 +5183,7 @@
   "path": "/cloudivr/login"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/signup",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/signup",
   "load_s": 1.26,
   "console_errors": [],
   "measure": {
@@ -5248,7 +5248,7 @@
   "path": "/cloudivr/signup"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/forgot",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/forgot",
   "load_s": 1.13,
   "console_errors": [],
   "measure": {
@@ -5299,7 +5299,7 @@
   "path": "/cloudivr/forgot"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/sip",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/sip",
   "load_s": 1.23,
   "console_errors": [
    "In HTML, %s cannot be a child of <%s>.%s\nThis will cause a hydration error.%s <th> span  \n\n  ...\n    <RenderedRoute match={{...}} routeContext={{outlet:null, ..",
@@ -5518,7 +5518,7 @@
   "path": "/cloudivr/sip"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/terms",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/terms",
   "load_s": 1.08,
   "console_errors": [],
   "measure": {
@@ -5707,7 +5707,7 @@
   "path": "/cloudivr/terms"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app",
   "load_s": 1.11,
   "console_errors": [
    "In HTML, %s cannot be a child of <%s>.%s\nThis will cause a hydration error.%s <th> span  \n\n  ...\n    <div className=\"flex-1 min...\" x-file-name=\"Shell\" x-line-n",
@@ -5793,7 +5793,7 @@
   "path": "/cloudivr/app"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/numbers",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/numbers",
   "load_s": 0.98,
   "console_errors": [],
   "measure": {
@@ -5893,7 +5893,7 @@
   "path": "/cloudivr/app/numbers"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/numbers/+15156445901",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/numbers/+15156445901",
   "load_s": 1.24,
   "console_errors": [
    "Failed to load resource: the server responded with a status of 404 ()",
@@ -5938,7 +5938,7 @@
   "path": "/cloudivr/app/numbers/+15156445901"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/buy",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/buy",
   "load_s": 0.96,
   "console_errors": [],
   "measure": {
@@ -5971,7 +5971,7 @@
   "path": "/cloudivr/app/buy"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/audio",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/audio",
   "load_s": 1.14,
   "console_errors": [],
   "measure": {
@@ -6017,7 +6017,7 @@
   "path": "/cloudivr/app/audio"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/contacts",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/contacts",
   "load_s": 0.99,
   "console_errors": [],
   "measure": {
@@ -6050,7 +6050,7 @@
   "path": "/cloudivr/app/contacts"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/texting",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/texting",
   "load_s": 1.12,
   "console_errors": [],
   "measure": {
@@ -6083,7 +6083,7 @@
   "path": "/cloudivr/app/texting"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/quick-call",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/quick-call",
   "load_s": 0.96,
   "console_errors": [],
   "measure": {
@@ -6159,7 +6159,7 @@
   "path": "/cloudivr/app/quick-call"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/text-call",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/text-call",
   "load_s": 0.98,
   "console_errors": [],
   "measure": {
@@ -6199,7 +6199,7 @@
   "path": "/cloudivr/app/text-call"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/ai-agents",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/ai-agents",
   "load_s": 1.29,
   "console_errors": [],
   "measure": {
@@ -6232,7 +6232,7 @@
   "path": "/cloudivr/app/ai-agents"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/ai-agents/new",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/ai-agents/new",
   "load_s": 1.0,
   "console_errors": [],
   "measure": {
@@ -6328,7 +6328,7 @@
   "path": "/cloudivr/app/ai-agents/new"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/campaigns",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/campaigns",
   "load_s": 0.93,
   "console_errors": [],
   "measure": {
@@ -6366,7 +6366,7 @@
   "path": "/cloudivr/app/campaigns"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/campaigns/new",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/campaigns/new",
   "load_s": 1.01,
   "console_errors": [],
   "measure": {
@@ -6406,7 +6406,7 @@
   "path": "/cloudivr/app/campaigns/new"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/live",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/live",
   "load_s": 1.14,
   "console_errors": [],
   "measure": {
@@ -6450,7 +6450,7 @@
   "path": "/cloudivr/app/live"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/do-not-call",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/do-not-call",
   "load_s": 1.28,
   "console_errors": [],
   "measure": {
@@ -6483,7 +6483,7 @@
   "path": "/cloudivr/app/do-not-call"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/wallet",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/wallet",
   "load_s": 0.79,
   "console_errors": [
    "In HTML, %s cannot be a child of <%s>.%s\nThis will cause a hydration error.%s <tr> span  \n\n  ...\n    <main className=\"px-4 md:px...\" data-testid=\"app-main\" x-fi",
@@ -6524,7 +6524,7 @@
   "path": "/cloudivr/app/wallet"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/inbox",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/inbox",
   "load_s": 0.98,
   "console_errors": [],
   "measure": {
@@ -6566,7 +6566,7 @@
   "path": "/cloudivr/app/inbox"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/settings",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/settings",
   "load_s": 1.11,
   "console_errors": [],
   "measure": {
@@ -6670,7 +6670,7 @@
   "path": "/cloudivr/app/settings"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/help",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/help",
   "load_s": 1.06,
   "console_errors": [],
   "measure": {
@@ -6723,7 +6723,7 @@
   "path": "/cloudivr/app/help"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/verification",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/verification",
   "load_s": 1.25,
   "console_errors": [],
   "measure": {
@@ -6756,7 +6756,7 @@
   "path": "/cloudivr/app/verification"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/sip",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/sip",
   "load_s": 0.91,
   "console_errors": [],
   "measure": {
@@ -6789,7 +6789,7 @@
   "path": "/cloudivr/app/sip"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr",
   "load_s": 12.44,
   "console_errors": [
    "In HTML, %s cannot be a child of <%s>.%s\nThis will cause a hydration error.%s <th> span  \n\n  ...\n    <RenderedRoute match={{params:{*:\"\"}, ...}} routeContext={{",
@@ -7202,7 +7202,7 @@
   "path": "/cloudivr"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/login",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/login",
   "load_s": 0.89,
   "console_errors": [],
   "measure": {
@@ -7264,7 +7264,7 @@
   "path": "/cloudivr/login"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/signup",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/signup",
   "load_s": 0.85,
   "console_errors": [],
   "measure": {
@@ -7349,7 +7349,7 @@
   "path": "/cloudivr/signup"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/forgot",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/forgot",
   "load_s": 1.15,
   "console_errors": [],
   "measure": {
@@ -7400,7 +7400,7 @@
   "path": "/cloudivr/forgot"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/sip",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/sip",
   "load_s": 1.33,
   "console_errors": [
    "In HTML, %s cannot be a child of <%s>.%s\nThis will cause a hydration error.%s <th> span  \n\n  ...\n    <RenderedRoute match={{...}} routeContext={{outlet:null, ..",
@@ -7619,7 +7619,7 @@
   "path": "/cloudivr/sip"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/terms",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/terms",
   "load_s": 1.13,
   "console_errors": [],
   "measure": {
@@ -7887,7 +7887,7 @@
   "path": "/cloudivr/terms"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app",
   "load_s": 1.01,
   "console_errors": [
    "In HTML, %s cannot be a child of <%s>.%s\nThis will cause a hydration error.%s <th> span  \n\n  ...\n    <div className=\"flex-1 min...\" x-file-name=\"Shell\" x-line-n",
@@ -7971,7 +7971,7 @@
   "path": "/cloudivr/app"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/numbers",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/numbers",
   "load_s": 1.07,
   "console_errors": [],
   "measure": {
@@ -8080,7 +8080,7 @@
   "path": "/cloudivr/app/numbers"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/numbers/+15156445901",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/numbers/+15156445901",
   "load_s": 0.8,
   "console_errors": [
    "Failed to load resource: the server responded with a status of 404 ()",
@@ -8141,7 +8141,7 @@
   "path": "/cloudivr/app/numbers/+15156445901"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/buy",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/buy",
   "load_s": 1.13,
   "console_errors": [],
   "measure": {
@@ -8190,7 +8190,7 @@
   "path": "/cloudivr/app/buy"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/audio",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/audio",
   "load_s": 1.22,
   "console_errors": [],
   "measure": {
@@ -8251,7 +8251,7 @@
   "path": "/cloudivr/app/audio"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/contacts",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/contacts",
   "load_s": 0.81,
   "console_errors": [],
   "measure": {
@@ -8300,7 +8300,7 @@
   "path": "/cloudivr/app/contacts"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/texting",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/texting",
   "load_s": 2.07,
   "console_errors": [],
   "measure": {
@@ -8349,7 +8349,7 @@
   "path": "/cloudivr/app/texting"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/quick-call",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/quick-call",
   "load_s": 3.98,
   "console_errors": [],
   "measure": {
@@ -8419,7 +8419,7 @@
   "path": "/cloudivr/app/quick-call"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/text-call",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/text-call",
   "load_s": 1.0,
   "console_errors": [],
   "measure": {
@@ -8483,7 +8483,7 @@
   "path": "/cloudivr/app/text-call"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/ai-agents",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/ai-agents",
   "load_s": 1.01,
   "console_errors": [],
   "measure": {
@@ -8532,7 +8532,7 @@
   "path": "/cloudivr/app/ai-agents"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/ai-agents/new",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/ai-agents/new",
   "load_s": 1.0,
   "console_errors": [],
   "measure": {
@@ -8622,7 +8622,7 @@
   "path": "/cloudivr/app/ai-agents/new"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/campaigns",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/campaigns",
   "load_s": 1.24,
   "console_errors": [],
   "measure": {
@@ -8676,7 +8676,7 @@
   "path": "/cloudivr/app/campaigns"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/campaigns/new",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/campaigns/new",
   "load_s": 1.05,
   "console_errors": [],
   "measure": {
@@ -8731,7 +8731,7 @@
   "path": "/cloudivr/app/campaigns/new"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/live",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/live",
   "load_s": 1.11,
   "console_errors": [],
   "measure": {
@@ -8791,7 +8791,7 @@
   "path": "/cloudivr/app/live"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/do-not-call",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/do-not-call",
   "load_s": 1.04,
   "console_errors": [],
   "measure": {
@@ -8840,7 +8840,7 @@
   "path": "/cloudivr/app/do-not-call"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/wallet",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/wallet",
   "load_s": 1.02,
   "console_errors": [
    "In HTML, %s cannot be a child of <%s>.%s\nThis will cause a hydration error.%s <tr> span  \n\n  ...\n    <main className=\"px-4 md:px...\" data-testid=\"app-main\" x-fi",
@@ -8905,7 +8905,7 @@
   "path": "/cloudivr/app/wallet"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/inbox",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/inbox",
   "load_s": 1.3,
   "console_errors": [],
   "measure": {
@@ -8954,7 +8954,7 @@
   "path": "/cloudivr/app/inbox"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/settings",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/settings",
   "load_s": 1.33,
   "console_errors": [],
   "measure": {
@@ -9073,7 +9073,7 @@
   "path": "/cloudivr/app/settings"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/help",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/help",
   "load_s": 1.14,
   "console_errors": [],
   "measure": {
@@ -9137,7 +9137,7 @@
   "path": "/cloudivr/app/help"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/verification",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/verification",
   "load_s": 0.8,
   "console_errors": [],
   "measure": {
@@ -9186,7 +9186,7 @@
   "path": "/cloudivr/app/verification"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/sip",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/sip",
   "load_s": 1.17,
   "console_errors": [],
   "measure": {
@@ -9235,7 +9235,7 @@
   "path": "/cloudivr/app/sip"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr",
   "load_s": 2.06,
   "console_errors": [
    "In HTML, %s cannot be a child of <%s>.%s\nThis will cause a hydration error.%s <th> span  \n\n  ...\n    <RenderedRoute match={{params:{*:\"\"}, ...}} routeContext={{",
@@ -9546,7 +9546,7 @@
   "path": "/cloudivr"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/login",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/login",
   "load_s": 1.19,
   "console_errors": [],
   "measure": {
@@ -9595,7 +9595,7 @@
   "path": "/cloudivr/login"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/signup",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/signup",
   "load_s": 0.86,
   "console_errors": [],
   "measure": {
@@ -9673,7 +9673,7 @@
   "path": "/cloudivr/signup"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/forgot",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/forgot",
   "load_s": 0.87,
   "console_errors": [],
   "measure": {
@@ -9717,7 +9717,7 @@
   "path": "/cloudivr/forgot"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/sip",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/sip",
   "load_s": 1.3,
   "console_errors": [
    "In HTML, %s cannot be a child of <%s>.%s\nThis will cause a hydration error.%s <th> span  \n\n  ...\n    <RenderedRoute match={{...}} routeContext={{outlet:null, ..",
@@ -9828,7 +9828,7 @@
   "path": "/cloudivr/sip"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/terms",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/terms",
   "load_s": 1.04,
   "console_errors": [],
   "measure": {
@@ -9903,7 +9903,7 @@
   "path": "/cloudivr/terms"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app",
   "load_s": 1.05,
   "console_errors": [
    "In HTML, %s cannot be a child of <%s>.%s\nThis will cause a hydration error.%s <th> span  \n\n  ...\n    <div className=\"flex-1 min...\" x-file-name=\"Shell\" x-line-n",
@@ -9964,7 +9964,7 @@
   "path": "/cloudivr/app"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/numbers",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/numbers",
   "load_s": 0.97,
   "console_errors": [],
   "measure": {
@@ -10043,7 +10043,7 @@
   "path": "/cloudivr/app/numbers"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/numbers/+15156445901",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/numbers/+15156445901",
   "load_s": 0.89,
   "console_errors": [
    "Failed to load resource: the server responded with a status of 404 ()",
@@ -10097,7 +10097,7 @@
   "path": "/cloudivr/app/numbers/+15156445901"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/buy",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/buy",
   "load_s": 1.28,
   "console_errors": [],
   "measure": {
@@ -10139,7 +10139,7 @@
   "path": "/cloudivr/app/buy"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/audio",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/audio",
   "load_s": 1.22,
   "console_errors": [],
   "measure": {
@@ -10181,7 +10181,7 @@
   "path": "/cloudivr/app/audio"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/contacts",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/contacts",
   "load_s": 1.07,
   "console_errors": [],
   "measure": {
@@ -10223,7 +10223,7 @@
   "path": "/cloudivr/app/contacts"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/texting",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/texting",
   "load_s": 0.93,
   "console_errors": [],
   "measure": {
@@ -10265,7 +10265,7 @@
   "path": "/cloudivr/app/texting"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/quick-call",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/quick-call",
   "load_s": 1.42,
   "console_errors": [],
   "measure": {
@@ -10323,7 +10323,7 @@
   "path": "/cloudivr/app/quick-call"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/text-call",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/text-call",
   "load_s": 1.13,
   "console_errors": [],
   "measure": {
@@ -10374,7 +10374,7 @@
   "path": "/cloudivr/app/text-call"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/ai-agents",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/ai-agents",
   "load_s": 0.82,
   "console_errors": [],
   "measure": {
@@ -10416,7 +10416,7 @@
   "path": "/cloudivr/app/ai-agents"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/ai-agents/new",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/ai-agents/new",
   "load_s": 1.07,
   "console_errors": [],
   "measure": {
@@ -10469,7 +10469,7 @@
   "path": "/cloudivr/app/ai-agents/new"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/campaigns",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/campaigns",
   "load_s": 1.01,
   "console_errors": [],
   "measure": {
@@ -10516,7 +10516,7 @@
   "path": "/cloudivr/app/campaigns"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/campaigns/new",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/campaigns/new",
   "load_s": 1.04,
   "console_errors": [],
   "measure": {
@@ -10565,7 +10565,7 @@
   "path": "/cloudivr/app/campaigns/new"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/live",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/live",
   "load_s": 1.0,
   "console_errors": [],
   "measure": {
@@ -10618,7 +10618,7 @@
   "path": "/cloudivr/app/live"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/do-not-call",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/do-not-call",
   "load_s": 1.02,
   "console_errors": [],
   "measure": {
@@ -10660,7 +10660,7 @@
   "path": "/cloudivr/app/do-not-call"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/wallet",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/wallet",
   "load_s": 1.18,
   "console_errors": [
    "In HTML, %s cannot be a child of <%s>.%s\nThis will cause a hydration error.%s <tr> span  \n\n  ...\n    <main className=\"px-4 md:px...\" data-testid=\"app-main\" x-fi",
@@ -10709,7 +10709,7 @@
   "path": "/cloudivr/app/wallet"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/inbox",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/inbox",
   "load_s": 0.87,
   "console_errors": [],
   "measure": {
@@ -10751,7 +10751,7 @@
   "path": "/cloudivr/app/inbox"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/settings",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/settings",
   "load_s": 1.11,
   "console_errors": [],
   "measure": {
@@ -10833,7 +10833,7 @@
   "path": "/cloudivr/app/settings"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/help",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/help",
   "load_s": 1.02,
   "console_errors": [],
   "measure": {
@@ -10884,7 +10884,7 @@
   "path": "/cloudivr/app/help"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/verification",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/verification",
   "load_s": 0.84,
   "console_errors": [],
   "measure": {
@@ -10926,7 +10926,7 @@
   "path": "/cloudivr/app/verification"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/sip",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/sip",
   "load_s": 1.0,
   "console_errors": [],
   "measure": {
@@ -10968,7 +10968,7 @@
   "path": "/cloudivr/app/sip"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr",
   "load_s": 2.45,
   "console_errors": [
    "In HTML, %s cannot be a child of <%s>.%s\nThis will cause a hydration error.%s <th> span  \n\n  ...\n    <RenderedRoute match={{params:{*:\"\"}, ...}} routeContext={{",
@@ -11279,7 +11279,7 @@
   "path": "/cloudivr"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/login",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/login",
   "load_s": 0.86,
   "console_errors": [],
   "measure": {
@@ -11328,7 +11328,7 @@
   "path": "/cloudivr/login"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/signup",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/signup",
   "load_s": 0.92,
   "console_errors": [],
   "measure": {
@@ -11406,7 +11406,7 @@
   "path": "/cloudivr/signup"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/forgot",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/forgot",
   "load_s": 0.92,
   "console_errors": [],
   "measure": {
@@ -11450,7 +11450,7 @@
   "path": "/cloudivr/forgot"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/sip",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/sip",
   "load_s": 1.31,
   "console_errors": [
    "In HTML, %s cannot be a child of <%s>.%s\nThis will cause a hydration error.%s <th> span  \n\n  ...\n    <RenderedRoute match={{...}} routeContext={{outlet:null, ..",
@@ -11561,7 +11561,7 @@
   "path": "/cloudivr/sip"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/terms",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/terms",
   "load_s": 1.25,
   "console_errors": [],
   "measure": {
@@ -11636,7 +11636,7 @@
   "path": "/cloudivr/terms"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app",
   "load_s": 1.14,
   "console_errors": [
    "In HTML, %s cannot be a child of <%s>.%s\nThis will cause a hydration error.%s <th> span  \n\n  ...\n    <div className=\"flex-1 min...\" x-file-name=\"Shell\" x-line-n",
@@ -11692,7 +11692,7 @@
   "path": "/cloudivr/app"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/numbers",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/numbers",
   "load_s": 0.96,
   "console_errors": [],
   "measure": {
@@ -11771,7 +11771,7 @@
   "path": "/cloudivr/app/numbers"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/numbers/+15156445901",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/numbers/+15156445901",
   "load_s": 1.03,
   "console_errors": [
    "Failed to load resource: the server responded with a status of 404 ()",
@@ -11825,7 +11825,7 @@
   "path": "/cloudivr/app/numbers/+15156445901"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/buy",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/buy",
   "load_s": 0.86,
   "console_errors": [],
   "measure": {
@@ -11867,7 +11867,7 @@
   "path": "/cloudivr/app/buy"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/audio",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/audio",
   "load_s": 1.31,
   "console_errors": [],
   "measure": {
@@ -11909,7 +11909,7 @@
   "path": "/cloudivr/app/audio"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/contacts",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/contacts",
   "load_s": 0.86,
   "console_errors": [],
   "measure": {
@@ -11951,7 +11951,7 @@
   "path": "/cloudivr/app/contacts"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/texting",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/texting",
   "load_s": 0.92,
   "console_errors": [],
   "measure": {
@@ -11993,7 +11993,7 @@
   "path": "/cloudivr/app/texting"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/quick-call",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/quick-call",
   "load_s": 0.93,
   "console_errors": [],
   "measure": {
@@ -12051,7 +12051,7 @@
   "path": "/cloudivr/app/quick-call"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/text-call",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/text-call",
   "load_s": 1.3,
   "console_errors": [],
   "measure": {
@@ -12102,7 +12102,7 @@
   "path": "/cloudivr/app/text-call"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/ai-agents",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/ai-agents",
   "load_s": 0.98,
   "console_errors": [],
   "measure": {
@@ -12144,7 +12144,7 @@
   "path": "/cloudivr/app/ai-agents"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/ai-agents/new",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/ai-agents/new",
   "load_s": 0.8,
   "console_errors": [],
   "measure": {
@@ -12197,7 +12197,7 @@
   "path": "/cloudivr/app/ai-agents/new"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/campaigns",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/campaigns",
   "load_s": 1.0,
   "console_errors": [],
   "measure": {
@@ -12239,7 +12239,7 @@
   "path": "/cloudivr/app/campaigns"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/campaigns/new",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/campaigns/new",
   "load_s": 1.08,
   "console_errors": [],
   "measure": {
@@ -12288,7 +12288,7 @@
   "path": "/cloudivr/app/campaigns/new"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/live",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/live",
   "load_s": 0.79,
   "console_errors": [],
   "measure": {
@@ -12341,7 +12341,7 @@
   "path": "/cloudivr/app/live"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/do-not-call",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/do-not-call",
   "load_s": 1.04,
   "console_errors": [],
   "measure": {
@@ -12383,7 +12383,7 @@
   "path": "/cloudivr/app/do-not-call"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/wallet",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/wallet",
   "load_s": 1.06,
   "console_errors": [
    "In HTML, %s cannot be a child of <%s>.%s\nThis will cause a hydration error.%s <tr> span  \n\n  ...\n    <main className=\"px-4 md:px...\" data-testid=\"app-main\" x-fi",
@@ -12432,7 +12432,7 @@
   "path": "/cloudivr/app/wallet"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/inbox",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/inbox",
   "load_s": 1.03,
   "console_errors": [],
   "measure": {
@@ -12474,7 +12474,7 @@
   "path": "/cloudivr/app/inbox"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/settings",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/settings",
   "load_s": 1.02,
   "console_errors": [],
   "measure": {
@@ -12556,7 +12556,7 @@
   "path": "/cloudivr/app/settings"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/help",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/help",
   "load_s": 1.11,
   "console_errors": [],
   "measure": {
@@ -12607,7 +12607,7 @@
   "path": "/cloudivr/app/help"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/verification",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/verification",
   "load_s": 1.28,
   "console_errors": [],
   "measure": {
@@ -12649,7 +12649,7 @@
   "path": "/cloudivr/app/verification"
  },
  {
-  "url": "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr/app/sip",
+  "url": "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr/app/sip",
   "load_s": 0.95,
   "console_errors": [],
   "measure": {

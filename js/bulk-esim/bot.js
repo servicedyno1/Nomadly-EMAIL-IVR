@@ -384,7 +384,8 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
     // After the free intro (any review, or 3 free texts used) single texts are paid: $1 each, wallet must hold at least $20.
     // Charged on a successful send, refunded if it fails.
     // Replies to a forwarded response: flat $1 each, wallet only needs to cover the reply.
-    const bill = action === 'bse-reply' ? B.replyBill() : await B.singleTextMode(cid).catch(() => ({ paid: false }))
+    const admin1 = action === 'bse-one-text' && unlimitedOne(chatId) // Nomadly admin: single texts are always free
+    const bill = action === 'bse-reply' ? B.replyBill() : admin1 ? { paid: false } : await B.singleTextMode(cid).catch(() => ({ paid: false }))
     const w = wallet(T.db)
     const topupKb = { reply_markup: { inline_keyboard: [[{ text: say('topup_btn'), callback_data: 'wallet_topup_quick' }]] } }
     const r2 = (x) => Math.round(x * 100) / 100
@@ -401,10 +402,10 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
       }
     }
     const charge = action === 'bse-reply' ? { amount: bill.price, kind: 'reply' }
-      : (action === 'bse-one-text' && unlimitedOne(chatId)) ? { amount: 0, kind: 'admin' }
+      : admin1 ? { amount: 0, kind: 'admin' }
       : bill.paid ? (bill.free ? { amount: 0, kind: 'winback' } : { amount: bill.price, kind: 'paid' })
       : { amount: 0, kind: 'free_intro' }
-    const r = await B.sendOne(cid, info.bseTo, message, action === 'bse-reply' ? info.bseSession : null, { optOut: info.bseOneOpt !== false, unlimited: action === 'bse-one-text' && unlimitedOne(chatId), charge })
+    const r = await B.sendOne(cid, info.bseTo, message, action === 'bse-reply' ? info.bseSession : null, { optOut: info.bseOneOpt !== false, unlimited: admin1, charge })
     if (bill.paid && r.error) await (bill.free ? B.winbackGive(cid) : w.credit(chatId, bill.price)).catch(() => {})
     if (['err_number_busy', 'err_one_used', 'err_one_slow', 'err_one_bulk', 'err_one_blocked', 'reply_route_changed', 'reply_campaign_only'].includes(r.error)) { await go('bse-home'); return send(chatId, `⚠️ ${errText(lang, r)}`, HK) }
     if (r.error) return send(chatId, `⚠️ ${errText(lang, r)}`)
@@ -413,7 +414,7 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
     const left = bill.paid ? r2(await w.balance(chatId).catch(() => 0)) : null
     // Free single text that just used up the intro → warn once that the next one is paid, so the first charge is no surprise.
     let nudge = ''
-    if (action === 'bse-one-text' && !bill.paid && !bill.free) { const next = await B.singleTextMode(cid).catch(() => ({ paid: false })); if (next.paid) nudge = `\n${say('one_next_paid', { price: next.price, min: next.minBalance })}` }
+    if (action === 'bse-one-text' && !admin1 && !bill.paid && !bill.free) { const next = await B.singleTextMode(cid).catch(() => ({ paid: false })); if (next.paid) nudge = `\n${say('one_next_paid', { price: next.price, min: next.minBalance })}` }
     const receipt = bill.free ? `\n${say('wb_receipt', { left: bill.free.left, bal: left })}` : bill.paid ? `\n${say('one_receipt', { charged: bill.price, bal: left })}` : (r.left != null ? `\n${say('one_left', r.left)}` : '')
     await send(chatId, say('queued', r.segments, action === 'bse-reply') + receipt + nudge, action === 'bse-reply' ? kb([[L.back]]) : homeKb(L, { ...RD, oneLeft: bill.paid ? null : r.left }))
     if (bill.paid && left < bill.minBalance) await bot?.sendMessage(chatId, say('one_topup_q', { bal: left, min: bill.minBalance }), topupKb).catch(() => {})

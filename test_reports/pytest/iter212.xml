@@ -19,7 +19,7 @@ E         }
 E       assert 402 == 201
 E        +  where 402 = &lt;Response [402]&gt;.status_code
 
-backend/tests/test_cloudivr_bot_parity.py:147: AssertionError</failure></testcase><testcase classname="backend.tests.test_cloudivr_bot_parity.TestNumbersExtras" name="test_test_calls" time="0.223"><failure message="AssertionError: assert 404 == 403&#10; +  where 404 = &lt;Response [404]&gt;.status_code&#10; +    where &lt;Response [404]&gt; = post('https://vault-setup-30--5ddhk04r.preview.emergentagent.com/api/cloudivr-web/numbers/+19565971129/test-sip')&#10; +      where post = &lt;requests.sessions.Session object at 0xffcdb50e4450&gt;.post">self = &lt;test_cloudivr_bot_parity.TestNumbersExtras object at 0xffcdb50b3a10&gt;
+backend/tests/test_cloudivr_bot_parity.py:147: AssertionError</failure></testcase><testcase classname="backend.tests.test_cloudivr_bot_parity.TestNumbersExtras" name="test_test_calls" time="0.223"><failure message="AssertionError: assert 404 == 403&#10; +  where 404 = &lt;Response [404]&gt;.status_code&#10; +    where &lt;Response [404]&gt; = post('https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/api/cloudivr-web/numbers/+19565971129/test-sip')&#10; +      where post = &lt;requests.sessions.Session object at 0xffcdb50e4450&gt;.post">self = &lt;test_cloudivr_bot_parity.TestNumbersExtras object at 0xffcdb50b3a10&gt;
 alice = &lt;requests.sessions.Session object at 0xffcdb5b1d210&gt;
 bob = &lt;requests.sessions.Session object at 0xffcdb50e4450&gt;
 
@@ -29,7 +29,7 @@ bob = &lt;requests.sessions.Session object at 0xffcdb50e4450&gt;
 &gt;       assert bob.post(f'{API}/numbers/{B_NUM}/test-sip').status_code == 403
 E       AssertionError: assert 404 == 403
 E        +  where 404 = &lt;Response [404]&gt;.status_code
-E        +    where &lt;Response [404]&gt; = post('https://vault-setup-30--5ddhk04r.preview.emergentagent.com/api/cloudivr-web/numbers/+19565971129/test-sip')
+E        +    where &lt;Response [404]&gt; = post('https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/api/cloudivr-web/numbers/+19565971129/test-sip')
 E        +      where post = &lt;requests.sessions.Session object at 0xffcdb50e4450&gt;.post
 
 backend/tests/test_cloudivr_bot_parity.py:170: AssertionError</failure></testcase><testcase classname="backend.tests.test_cloudivr_bot_parity.TestNumbersExtras" name="test_fax" time="0.195"><skipped type="pytest.skip" message="no non-fax number available">/app/backend/tests/test_cloudivr_bot_parity.py:182: no non-fax number available</skipped></testcase><testcase classname="backend.tests.test_cloudivr_bot_parity.TestTemplatesVoice" name="test_ivr_templates" time="0.130" /><testcase classname="backend.tests.test_cloudivr_bot_parity.TestTemplatesVoice" name="test_voice" time="0.259" /><testcase classname="backend.tests.test_cloudivr_bot_parity.TestIsolation" name="test_isolation" time="0.360" /><testcase classname="backend.tests.test_cloudivr_bot_parity.TestCampaignCsv" name="test_report_csv" time="0.205" /><testcase classname="backend.tests.test_cloudivr_bot_parity.TestCoupons" name="test_check_and_buy" time="0.192"><failure message="AssertionError: {&#10;    &quot;error&quot;: &quot;invalid_coupon&quot;,&#10;    &quot;message&quot;: &quot;That coupon code is not valid.&quot;&#10;  }&#10;assert 400 == 200&#10; +  where 400 = &lt;Response [400]&gt;.status_code">self = &lt;test_cloudivr_bot_parity.TestCoupons object at 0xffcdb50b9c90&gt;

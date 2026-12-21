@@ -1331,3 +1331,10 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 
 ## 2026-12-21 — BulkSMS single-text billing: same-number/session loophole closed
 - core.singleTextMode now counts single texts AND conversation replies (realUsed/REAL_OUT) toward the 3-free intro, so customers can't stay free by routing everything through same-number conversations. New smsExempt flag enforced (exempt accounts never pay). Prod backfill (js/ops/bulk_backfill_sms_paid.js) flipped 42 existing customers to smsPaid (admin + exempt skipped). Replies verified routing on the phone gateway (4 live conversations), billed flat $1. Pending deploy: Save to GitHub → CI (app-main + WhiteLabel sync).
+
+## 2026-12 — Line-check admin alerts + test fixes
+- Every finished delivery check (pass/miss) now alerts the admin bot instantly (`checkAlert` in core.js, toggle `checkAlerts` config, default on).
+- Daily digest: split into parts under Telegram 4096-char limit (long digests were rejected and dropped after 5 retries); "no active lines" now reported instead of silent return.
+- Bug fixed: Nomadly admin single texts were being billed/nudged after 3 sends (bot.js `admin1`).
+- `test_one_tap_upgrade.js` updated to current plan ladder (Basic→Plus→Pro→Business, $50/$75/$100/$120, missing date = credit once); `test_bulk_esim_admin_one.js` harness fixed (bot.init).
+- Pending: user must Save to GitHub to deploy. Backlog: auto-suspend phishing single-text users; review tempinforeview.com.

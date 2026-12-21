@@ -30,5 +30,5 @@
   "seed_data_creation": "New sign-up qa.esimco1793566138@example.com / QaTest#2026x ($0 wallet, one simulated BTC top-up address requested). Alice bought one simulated eSIM (es_5a56951918b2, $100) and it was cancelled. Alice's wallet is now about $599.93.",
   "retest_needed": false,
   "should_main_agent_self_test": true,
-  "context_for_next_testing_agent": "Use the https://vault-setup-30--5ddhk04r.preview.emergentagent.com/cloudivr host. Dismiss cookie-allow-all first. Login fields: auth-email-input, input[type=password], auth-submit-button. A simulated eSIM turns Active after about 30 s, and esim-cancel-<id> only shows once it is Active. Never cancel es_69fcb8db0c34. The checkout testids are esim-co-*."
+  "context_for_next_testing_agent": "Use the https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/cloudivr host. Dismiss cookie-allow-all first. Login fields: auth-email-input, input[type=password], auth-submit-button. A simulated eSIM turns Active after about 30 s, and esim-cancel-<id> only shows once it is Active. Never cancel es_69fcb8db0c34. The checkout testids are esim-co-*."
 }

@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-BACKEND_URL = "https://vault-setup-30--5ddhk04r.preview.emergentagent.com"
+BACKEND_URL = "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com"
 
 def run_test(test_name, test_func):
     """Run a test and return results"""

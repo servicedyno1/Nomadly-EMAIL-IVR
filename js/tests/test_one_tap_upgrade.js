@@ -14,6 +14,7 @@
 
 // Make sure stale env doesn't leak in
 delete process.env.PHONE_STARTER_PRICE
+delete process.env.PHONE_STANDARD_PRICE
 delete process.env.PHONE_PRO_PRICE
 delete process.env.PHONE_BUSINESS_PRICE
 
@@ -44,9 +45,9 @@ t('Starter→Pro purchased 0 days ago — credit applied (12.50)', () => {
     { plan: 'starter', planPrice: 50, purchaseDate: isoNDaysAgo(0) }, 'pro')
   assert.strictEqual(q.eligibleForCredit, true)
   assert.strictEqual(q.credit, 12.5)
-  assert.strictEqual(q.chargeAmount, 62.5)
+  assert.strictEqual(q.chargeAmount, 87.5)
   assert.strictEqual(q.oldPrice, 50)
-  assert.strictEqual(q.newPrice, 75)
+  assert.strictEqual(q.newPrice, 100)
 })
 
 t('Starter→Pro purchased 13 days ago — still credit-eligible', () => {
@@ -54,7 +55,7 @@ t('Starter→Pro purchased 13 days ago — still credit-eligible', () => {
     { plan: 'starter', planPrice: 50, purchaseDate: isoNDaysAgo(13) }, 'pro')
   assert.strictEqual(q.eligibleForCredit, true)
   assert.strictEqual(q.credit, 12.5)
-  assert.strictEqual(q.chargeAmount, 62.5)
+  assert.strictEqual(q.chargeAmount, 87.5)
 })
 
 t('Starter→Pro purchased exactly 14 days ago — credit-eligible (boundary)', () => {
@@ -69,7 +70,7 @@ t('Starter→Pro purchased 15 days ago — credit DENIED, full price', () => {
     { plan: 'starter', planPrice: 50, purchaseDate: isoNDaysAgo(15) }, 'pro')
   assert.strictEqual(q.eligibleForCredit, false)
   assert.strictEqual(q.credit, 0)
-  assert.strictEqual(q.chargeAmount, 75, 'must charge full $75 — no credit')
+  assert.strictEqual(q.chargeAmount, 100, 'must charge full $100 — no credit')
 })
 
 t('Starter→Pro purchased 90 days ago — no credit', () => {
@@ -77,17 +78,17 @@ t('Starter→Pro purchased 90 days ago — no credit', () => {
     { plan: 'starter', planPrice: 50, purchaseDate: isoNDaysAgo(90) }, 'pro')
   assert.strictEqual(q.eligibleForCredit, false)
   assert.strictEqual(q.credit, 0)
-  assert.strictEqual(q.chargeAmount, 75)
+  assert.strictEqual(q.chargeAmount, 100)
 })
 
 // ── Pro→Business symmetry — same rule, NEW! ──
-t('Pro→Business purchased 5 days ago — 25% credit ($18.75)', () => {
+t('Pro→Business purchased 5 days ago — 25% credit ($25)', () => {
   const q = pc.computeUpgradeQuote(
-    { plan: 'pro', planPrice: 75, purchaseDate: isoNDaysAgo(5) }, 'business')
+    { plan: 'pro', planPrice: 100, purchaseDate: isoNDaysAgo(5) }, 'business')
   assert.strictEqual(q.eligibleForCredit, true)
-  assert.strictEqual(q.credit, 18.75)
-  assert.strictEqual(q.chargeAmount, 101.25)
-  assert.strictEqual(q.oldPrice, 75)
+  assert.strictEqual(q.credit, 25)
+  assert.strictEqual(q.chargeAmount, 95)
+  assert.strictEqual(q.oldPrice, 100)
   assert.strictEqual(q.newPrice, 120)
 })
 
@@ -100,20 +101,20 @@ t('Pro→Business purchased 30 days ago — NO credit, full $120', () => {
 })
 
 // ── Edge cases ──
-t('Missing purchaseDate → ineligible (defensive default)', () => {
+t('Missing purchaseDate → credit once (benefit of the doubt)', () => {
   const q = pc.computeUpgradeQuote(
     { plan: 'starter', planPrice: 50 }, 'pro')
-  assert.strictEqual(q.eligibleForCredit, false)
-  assert.strictEqual(q.credit, 0)
-  assert.strictEqual(q.chargeAmount, 75)
+  assert.strictEqual(q.eligibleForCredit, true)
+  assert.strictEqual(q.credit, 12.5)
+  assert.strictEqual(q.chargeAmount, 87.5)
   assert.strictEqual(q.ageDays, Infinity)
 })
 
-t('Invalid purchaseDate string → ineligible', () => {
+t('Invalid purchaseDate string → treated as missing (credit once)', () => {
   const q = pc.computeUpgradeQuote(
     { plan: 'starter', planPrice: 50, purchaseDate: 'garbage' }, 'pro')
-  assert.strictEqual(q.eligibleForCredit, false)
-  assert.strictEqual(q.credit, 0)
+  assert.strictEqual(q.eligibleForCredit, true)
+  assert.strictEqual(q.credit, 12.5)
 })
 
 t('Unknown new plan → returns null', () => {
@@ -133,8 +134,8 @@ t('Null number → returns null', () => {
 })
 
 // ── nextUpgradePlan ──
-t('nextUpgradePlan: Starter → pro', () => {
-  assert.strictEqual(pc.nextUpgradePlan({ plan: 'starter' }), 'pro')
+t('nextUpgradePlan: Starter → standard (Plus)', () => {
+  assert.strictEqual(pc.nextUpgradePlan({ plan: 'starter' }), 'standard')
 })
 
 t('nextUpgradePlan: Pro → business', () => {
@@ -189,14 +190,14 @@ t('chargeAmount is consistent for the same input across calls', () => {
     'two calls with same input must produce same charge — button label and preview screen rely on this')
 })
 
-t('Pre-existing test (Apr-30 audit): @fuckthisapp scenario — Starter purchased today, upgrade to Pro = $62.50', () => {
+t('Pre-existing test (Apr-30 audit): @fuckthisapp scenario — Starter purchased today, upgrade to Pro = $87.50', () => {
   // Real prod data: Starter $50, purchased same day → 0 days old → eligible
   const q = pc.computeUpgradeQuote({
     plan: 'starter', planPrice: 50, purchaseDate: isoNDaysAgo(0),
   }, 'pro')
   assert.strictEqual(q.eligibleForCredit, true)
-  assert.strictEqual(q.chargeAmount, 62.5,
-    '@fuckthisapp paid $50 for Starter today; one-tap upgrade to Pro must show $62.50 (= $75 - 25% of $50)')
+  assert.strictEqual(q.chargeAmount, 87.5,
+    '@fuckthisapp paid $50 for Starter today; one-tap upgrade to Pro must show $87.50 (= $100 - 25% of $50)')
 })
 
 // ── Source-level checks: phone-config exports surface ──

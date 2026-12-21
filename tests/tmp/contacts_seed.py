@@ -1,5 +1,5 @@
 import sys, requests
-API = "https://vault-setup-30--5ddhk04r.preview.emergentagent.com/api/cloudivr-web"
+API = "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com/api/cloudivr-web"
 s = requests.Session()
 s.post(f"{API}/auth/login", json={'email': 'civr.alice@example.com', 'password': 'AliceTest#2026'})
 items = s.get(f"{API}/contacts?limit=100").json()

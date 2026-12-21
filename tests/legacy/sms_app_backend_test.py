@@ -10,7 +10,7 @@ import time
 from typing import Dict, Any, Optional
 
 # Backend URL from environment
-BACKEND_URL = "https://vault-setup-30--5ddhk04r.preview.emergentagent.com"
+BACKEND_URL = "https://bulk-sms-bot--34bqdjjv.preview.emergentagent.com"
 TEST_CHAT_ID = "6687923716"
 INVALID_CHAT_ID = "9999999999"
 
