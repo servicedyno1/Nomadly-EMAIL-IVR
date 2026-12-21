@@ -679,8 +679,19 @@ function startNotices(bot, db) {
         if (n.type === 'refund' && n.amount) await wallet(db).credit(n.chatId, Number(n.amount))
         if (n.silent) continue
         if (n.type === 'admin') { if (!(await sendAdmin(bot, n))) await col().updateOne({ _id: n._id }, { $set: { sent: (n.tries || 0) >= 4 }, $inc: { tries: 1 } }); continue }
-        if (n.type === 'channel') { await require('./review-post').post(bot, db, n.review).catch(e => console.log(`[ReviewPost] ${e.message}`)); continue }
-        if (n.type === 'channel_campaign') { await require('./review-post').postCampaign(bot, db, n.campaign).catch(e => console.log(`[CampaignPost] ${e.message}`)); continue }
+        if (n.type === 'channel' || n.type === 'channel_campaign') {
+          const label = n.type === 'channel' ? 'ReviewPost' : 'CampaignPost'
+          // A channel post that fails (e.g. the bot is not an admin of the channel) must NOT be silently dropped: retry a few
+          // times, then tell the admin the exact reason so it can be fixed — the row was already claimed sent at the top.
+          try { await (n.type === 'channel' ? require('./review-post').post(bot, db, n.review) : require('./review-post').postCampaign(bot, db, n.campaign)) }
+          catch (e) {
+            const give = (n.tries || 0) >= 4
+            await col().updateOne({ _id: n._id }, { $set: { sent: give }, $inc: { tries: 1 } })
+            console.log(`[${label}] fail (try ${(n.tries || 0) + 1}): ${e.message}`)
+            if (give) await B.adminAlert(`⚠️ Channel post to ${process.env.REVIEW_POST_CHANNEL || '@Hostbay'} failed after 5 tries: ${e.message}\nMake sure the bot is an admin of that channel and the handle/REVIEW_POST_CHANNEL is correct.`).catch(() => {})
+          }
+          continue
+        }
         const lang = (await db.collection('state').findOne({ _id: String(n.chatId) }, { projection: { userLanguage: 1 } }).catch(() => null))?.userLanguage || 'en'
         const text = n.key ? t(lang, n.key, ...(n.args || [])) : n.text
         // Paid booking waiting for the email check: the next message the customer types is their email.
