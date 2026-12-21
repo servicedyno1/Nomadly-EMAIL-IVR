@@ -26,9 +26,10 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     // --- dueCheck: an IDLE service line (no traffic since last pass) is now still re-checked when stale ---
     const idle = { _id: ids[1], role: 'service', status: 'available', health: 'healthy', msisdn: `+1202556${R}`, account: acc, iccid: `cd-${R}-s`, stats: { submitted: 10 }, checkedSubmitted: 10, lastCheckOkAt: new Date(Date.now() - 48 * 3600e3) }
     await C('bsEsims').insertOne({ ...idle, replacedBy: null })
+    await C('bsConfig').deleteOne({ _id: 'checkRound' })
     await B.dueCheck(idle, c0)
-    const idleChk = await C('bsTests').findOne({ esimId: ids[1], type: 'check', kind: 'idle' })
-    ok(!!idleChk, 'idle service line (0 traffic) is periodically delivery-checked (kind=idle)')
+    const idleChk = await C('bsTests').findOne({ esimId: ids[1], type: 'check', round: { $exists: true } })
+    ok(!!idleChk, 'idle service line (0 traffic) is periodically delivery-checked (in a full check round)')
 
     await C('bsTests').deleteMany({ esimId: ids[1] })
     await B.dueCheck({ ...idle, lastCheckOkAt: new Date() }, c0)
