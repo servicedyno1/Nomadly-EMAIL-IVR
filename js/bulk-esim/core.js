@@ -2044,7 +2044,7 @@ async function spentLines(c) {
   if (c.route !== 'phones') return []
   return C('bsEsims').find({ account: GW.ID, ...SERVICE, status: { $in: USABLE }, campaignSent: { $gte: c.phoneLineBudget } }).toArray()
 }
-// While campaigns wait for a swapped eSIM, their deadlines move forward by the waiting time (like an outage), so nothing
+// While no phone line can carry campaign texts (eSIM used up, phone offline, all full today), their deadlines move forward by the waiting time (like an outage), so nothing
 // expires during the wait or right after the new eSIM joins.
 // Phones that can send right now (approved, not paused, seen in the last few minutes).
 const onlinePhones = async () => new Set((await C('bsGwDevices').find({ removed: { $ne: true } }).toArray()).filter(GW.online).map(d => d._id))
@@ -2058,7 +2058,7 @@ async function freshSenders(c) {
 async function holdSpent(c) {
   // Limit raised again: lines back under it lose their used-up / warned marks, so the next crossing alerts at once.
   if (c.route === 'phones') { await C('bsEsims').updateMany({ account: GW.ID, spentAt: { $ne: null }, campaignSent: { $lt: c.phoneLineBudget } }, { $set: { spentAt: null } }); await C('bsEsims').updateMany({ account: GW.ID, warnedAt: { $ne: null }, campaignSent: { $lt: c.phoneLineWarnAt } }, { $set: { warnedAt: null } }) }
-  const st = await C('bsConfig').findOne({ _id: 'spentHold' }), wait = (await spentLines(c)).length > 0 && !(await freshSenders(c)).length
+  const st = await C('bsConfig').findOne({ _id: 'spentHold' }), wait = c.route === 'phones' && !(await freshSenders(c)).length // used up, phone offline / no internet, or all full today
   if (!wait) return st?.at ? C('bsConfig').updateOne({ _id: 'spentHold' }, { $unset: { at: 1 } }) : null
   const nowD = new Date(), ms = st?.at ? nowD - new Date(st.at) : 0
   await C('bsConfig').updateOne({ _id: 'spentHold' }, { $set: { at: nowD } }, { upsert: true })

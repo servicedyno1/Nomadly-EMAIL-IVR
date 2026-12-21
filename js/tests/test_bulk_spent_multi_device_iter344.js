@@ -19,7 +19,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
   try {
     if (keep.length) await C('bsEsims').updateMany({ _id: { $in: keep.map(k => k._id) } }, { $set: { status: 'md_parked' } })
     await B.setRoute('phones'); await B.setConfig({ phoneLineBudget: 500, phoneLineWarnAt: 400, spentRemind: true }, 'test'); let c = await B.cfg()
-    await C('bsGwDevices').insertMany([{ _id: devA, name: `TEST_PhoneA${R}` }, { _id: devB, name: `TEST_PhoneB${R}` }])
+    await C('bsGwDevices').insertMany([{ _id: devA, name: `TEST_PhoneA${R}`, approved: true, lastSeen: new Date() }, { _id: devB, name: `TEST_PhoneB${R}`, approved: true, lastSeen: new Date() }])
     await line(A, `gw-${devA}-1`, `+1629244${R}`, 500, { spentAt: ago(30), warnedAt: ago(60) })
     await line(Bx, `gw-${devB}-2`, `+1615240${R}`, 5)
     await C('bsMessages').insertOne({ _id: `m_md${R}`, cid, to: '+12125550211', direction: 'out', status: 'queued', campaignId: cp, prepaid: true, expireAt: new Date(Date.now() + 60 * 60e3), createdAt: new Date() })
@@ -52,7 +52,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     ok(alerts.length === 1, 'after 10 min exactly one reminder even with concurrent passes', `${alerts.length}`)
     await C('bsGwDevices').deleteOne({ _id: devA }); await C('bsConfig').updateOne({ _id: 'spentRemind' }, { $set: { at: ago(11) } }); alerts.length = 0
     await B.spentRemind(c); ok(alerts.length === 1 && alerts[0].includes(`on phone ${devA}`), 'unnamed phone falls back to device id', alerts.join(' | '))
-    await C('bsGwDevices').insertOne({ _id: devA, name: `TEST_PhoneA${R}` })
+    await C('bsGwDevices').insertOne({ _id: devA, name: `TEST_PhoneA${R}`, approved: true, lastSeen: new Date() })
     await B.setConfig({ spentRemind: false }, 'test'); c = await B.cfg(); await C('bsConfig').deleteOne({ _id: 'spentRemind' }); alerts.length = 0
     await B.spentRemind(c); ok(!alerts.length, '/bulkremind off: no reminder even with doc missing')
     await B.setConfig({ spentRemind: true }, 'test'); c = await B.cfg()
@@ -71,7 +71,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     await B.spentRemind(c)
     const lb = await C('bsEsims').findOne({ _id: Bx })
     ok(alerts.length === 1 && /🛑 Replace eSIM/.test(alerts[0]) && alerts[0].includes(Bx) && lb.spentAt, 'lowered limit → 🛑 at once, spentAt stamped', alerts.join(' | '))
-    ok(/no fresh line — campaigns are on hold/.test(alerts[0] || ''), 'both phones used up → "on hold" wording', alerts[0])
+    ok(/no fresh line can send now \(used up, phone offline or full for today\) — campaigns are on hold/.test(alerts[0] || ''), 'both phones used up → "on hold" wording', alerts[0])
     alerts.length = 0; await B.spentRemind(c); ok(!alerts.length, 'next pass is throttled (no duplicate 🛑)', alerts.join(' | '))
     await B.setConfig({ spentRemind: false }, 'test'); await C('bsEsims').updateOne({ _id: Bx }, { $set: { spentAt: null } }); alerts.length = 0
     await B.spentRemind(await B.cfg()); ok(alerts.length === 1 && /🛑/.test(alerts[0]), 'lowered limit still alerts once with reminders off', alerts.join(' | '))

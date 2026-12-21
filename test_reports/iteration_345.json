@@ -1,0 +1,30 @@
+{
+  "summary": "Backend-only (Node) test of freshSenders / holdSpent / spentRemind wording / pickEsim devOn / ready() comingBack on the phones route. All requested features work. New file test_bulk_fresh_senders_iter345.js: 28/28 pass. It covers phones that are offline, paused, removed, not approved, never seen, or seen 2.5 min ago (still online); a phone at phoneDeviceDailyLimit; a line at its daily cap and one under it; unhealthy and used-up lines; holdSpent shifting deadlines when the only fresh phone is offline or full and clearing when it is back; both spentRemind wordings; pickEsim skipping offline phones for campaign and single texts; and ready() send/comingBack/paused plus the i18n coming_soon text. Fixtures were updated as asked. After that, all regression suites pass: spent_line 26/26, spent_line_edge 11/11, spent_multi_device_iter344 25/25, phone_gateway 34/34, phone_sim_change 18/18, phone_spread 7/7, phone_line_pause 16/16, phone_tester_float 10/10, esim_dlr 16/16, check_round 10/10, esim_admin_one 20/20, spent_line_bot 6/6. A probe found one remaining gap: when the only phone is offline and no line is used up, queued prepaid campaign texts still expire (too_late), because outage() ignores whether the phone is online.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "core.js outage()/outageClock()/expireStale (phones route)", "issue": "Confirmed by tests/test_bulk_offline_expiry_probe_iter345.js. Setup: the only phone is offline (lastSeen 30 min ago), its line is fresh, and nothing is used up. ready() returns send=false, comingBack=true, but outage() is false because it only counts line status/health. The line stays status 'available': syncAccount maps the gateway's INACTIVE to nothing, and only SUSPEND/DEACTIV/BLOCK change status. So outageClock does not run, holdSpent does not apply (no used-up line), and expireStale expires the queued prepaid campaign text with too_late. This is the user's issue (1) when no line is used up. Fix: on the phones route, make outage() also require a line on an online phone (use onlinePhones()/devOf, like ready()), or make holdSpent's wait = !freshSenders().length whether or not a used-up line exists.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "core.js ready()", "issue": "On the phones route ready() checks only whether the phone is online. It ignores the phone's daily limit (phoneDeviceDailyLimit) and each line's daily cap. When every online phone is full for today, send stays true and customers are not told to check back, while freshSenders would return 0. This is a product decision. Consider reusing freshSenders for send."},
+      {"endpoint": "core.js ready()", "issue": "On the phones route ready() loads every matching line document (find().toArray()) on each bot home render. That's fine at today's scale, but an $in on online device iccids or a projection with limit would be cheaper."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/js/tests/test_bulk_fresh_senders_iter345.js", "/app/js/tests/test_bulk_offline_expiry_probe_iter345.js", "/app/js/tests/test_bulk_spent_line_edge.js", "/app/js/tests/test_bulk_spent_multi_device_iter344.js"],
+  "action_items": [
+    "HIGH: hold the deadlines of queued prepaid campaign texts when no phone is online on the phones route, even with no used-up line. Either make outage() check online phones, or let holdSpent run whenever freshSenders() is empty and campaign texts are queued. Re-run test_bulk_offline_expiry_probe_iter345.js: it should print status=queued.",
+    "Optional: let ready().send take the phone and line daily caps into account (or reuse freshSenders)."
+  ],
+  "critical_code_review_comments": [
+    "freshSenders filters on on.has(devOf(e)), so a GW line whose iccid has no device part never counts. That's fine for gateway lines.",
+    "pickEsim devOn filter also applies to the taken/shared fallbacks (through fits), so a used-up line on an online phone still carries single texts. Verified.",
+    "outage() and ready() disagree on the phones route: ready says comingBack, outage says up. That mismatch is the root cause of the HIGH issue.",
+    "core.js is about 2520 lines with long one-line functions, which makes review hard."
+  ],
+  "updated_files": ["/app/js/tests/test_bulk_spent_line_edge.js (added online bsGwDevices docs for spx<R>-ESIM-SPX/SPF/SPT plus cleanup)", "/app/js/tests/test_bulk_spent_multi_device_iter344.js (devices approved+lastSeen; updated on-hold wording regex)", "/app/js/tests/test_bulk_fresh_senders_iter345.js (new)", "/app/js/tests/test_bulk_offline_expiry_probe_iter345.js (new probe)"],
+  "success_rate": {"backend": "100% of requested features (227/227 assertions); 1 related gap found by the probe", "frontend": "N/A"},
+  "seed_data_creation": "None kept. TEST_ devices (TEST_fsA/fsB/ox<R>, spx<R>-*), lines ESIM-FSA/FSB/FSC/OXP-<R>, messages and bsEsimDaily rows were deleted by id. Parked line statuses, route, spentHold, spentRemind and state were restored, and config was reset to budget 500 / warn 400 / remind on.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run from /app/js one at a time: node tests/test_bulk_fresh_senders_iter345.js, then node tests/test_bulk_offline_expiry_probe_iter345.js (today it prints status=expired; after the fix it should print status=queued). Note that the test suites which park all lines leave bsConfig.state.outageSince set, which shifts the expireAt of queued texts in later runs. The probe unsets it temporarily and then restores it."
+}

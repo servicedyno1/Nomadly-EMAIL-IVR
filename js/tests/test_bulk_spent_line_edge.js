@@ -14,11 +14,14 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
   const prevRoute = (await C('bsConfig').findOne({ _id: 'route' }))?.value || 'spenza'
   const prevRemind = await C('bsConfig').findOne({ _id: 'spentRemind' }), prevState = await C('bsConfig').findOne({ _id: 'state' }), prevLock = await C('bsLocks').findOne({ _id: 'worker' })
   const keep = await C('bsEsims').find({ status: { $in: ['available', 'in_use', 'active', 'allocated'] } }).project({ _id: 1, status: 1 }).toArray()
+  const DEVS = [SP, FR, TS].map(id => `spx${R}-${id.split('-').slice(0, -1).join('-')}`)
   const line = (id, extra) => ({ _id: id, role: 'service', status: 'available', health: 'healthy', msisdn: `+1629${id.length}${R}${Math.floor(Math.random() * 90 + 10)}`, account: B.gateway.ID, iccid: `gw-spx${R}-${id}`, replacedBy: null, stats: { submitted: 0 }, createdAt: new Date(), activationDate: new Date(), ...extra })
   try {
     if (keep.length) await C('bsEsims').updateMany({ _id: { $in: keep.map(k => k._id) } }, { $set: { status: 'spx_parked' } })
     await B.setRoute('phones'); let c = await B.cfg()
     await C('bsEsims').insertMany([line(SP, { campaignSent: 500, spentAt: new Date() }), line(TS, { role: 'tester', campaignSent: 0 })])
+    // Lines need an online phone doc (deviceOf(iccid) = part between 'gw-' and last '-') to count as able to send.
+    await C('bsGwDevices').insertMany(DEVS.map(_id => ({ _id, name: `TEST_${_id}`, approved: true, lastSeen: new Date() })))
     await C('bsCustomers').updateOne({ _id: cid }, { $set: { status: 'active', createdAt: new Date() } }, { upsert: true })
 
     // 1. Tester is never used for campaign texts, even when the only service line is used up.
@@ -76,7 +79,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     ok(sw.status === 'queued', 'after the swap the waiting text is still queued (resumes on the new eSIM)', `status=${sw.status} (expireAt not shifted by the waiting time)`)
   } catch (err) { fail++; console.log('❌ crashed', err.stack) } finally {
     process.env.BULK_ESIM_WORKER = 'false'
-    await C('bsEsims').deleteMany({ _id: { $in: [SP, FR, TS] } })
+    await C('bsEsims').deleteMany({ _id: { $in: [SP, FR, TS] } }); await C('bsGwDevices').deleteMany({ _id: { $in: DEVS } })
     for (const k of keep) await C('bsEsims').updateOne({ _id: k._id }, { $set: { status: k.status } })
     await B.setRoute(prevRoute).catch(() => {})
     await C('bsMessages').deleteMany({ cid }); await C('bsSessions').deleteMany({ cid }); await C('bsCustomers').deleteOne({ _id: cid })
