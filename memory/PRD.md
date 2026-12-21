@@ -1338,3 +1338,9 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Bug fixed: Nomadly admin single texts were being billed/nudged after 3 sends (bot.js `admin1`).
 - `test_one_tap_upgrade.js` updated to current plan ladder (Basic→Plus→Pro→Business, $50/$75/$100/$120, missing date = credit once); `test_bulk_esim_admin_one.js` harness fixed (bot.init).
 - Pending: user must Save to GitHub to deploy. Backlog: auto-suspend phishing single-text users; review tempinforeview.com.
+
+## 2026-12-21 — Check rounds + no-DLR handling
+- dlrWatch: lines that never return delivery reports (≥5 sent, none reported) get one explanation, flagged `noDlr`, no repeat ⏱ alerts.
+- Check rounds (`checkRound`/`finishRound` in core.js): all usable lines checked together every 3h (testEveryHours=3) or when a customer opens BulkSMS with a stale tester; one combined admin result incl. "K/N lines ready". Rounds spaced by testEveryHours / warmStaleMin even if a check misses.
+- noDlr lines: in-sending canary every 10 texts (checkEveryTextsNoDlr) instead of 50; flag cleared on next DLR.
+- Tests: test_bulk_check_round.js, test_bulk_check_round_edge.js, test_bulk_dlr_watch(_edge).js.

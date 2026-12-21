@@ -1,0 +1,28 @@
+{
+  "summary": "Backend-only (Node) review of BulkSMS check rounds. Ran the new suite test_bulk_check_round.js (10/10) and all 6 regression suites one after another: check_digest 12/12, dlr_watch 4/4, dlr_watch_edge 8/8, esim_admin_one 20/20, esim_dlr 16/16, phone_tester_float 10/10. Wrote and ran a new edge suite, tests/test_bulk_check_round_edge.js (14/14). It covers: 3 checkRound calls at the same time with no guard doc (exactly one round and one admin message, via the duplicate-key path); finishRound reports only once; a line already mid-check is not checked twice and is shown as 'already mid-check'; finishRound waits while a test is pending and under 12 min; a webhook return leg finishes the round at once with no per-check alert; a test still pending after 12 min shows 'no answer yet'; a non-round spike check still sends its own alert; warmUp(tester) with a fresh tester starts no round; a lone line shows 'no other line'; a delivery report clears noDlr. All requested features work as described. One design risk found (repeated rounds, see below). Customer case (production ESIM-0980/0983) not reached: production DB not connected, as instructed.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "core.js dueCheck → checkRound (ROUND_GAP 10 min)", "issue": "A stale line whose check does not pass but which stays 'healthy' starts a new full round on the next health pass after the 10-min gap. This covers no_peer, no_return (only no_delivery makes a line suspect), busy, and inbound_down (results voided). The round texts EVERY line again and sends another combined admin message, so about every 10 min while it lasts. Confirmed for the lone no_peer line in the edge suite: a second round starts and another admin message is sent. During an inbound/webhook outage this means repeated check texts on all lines plus repeated admin alerts."},
+      {"endpoint": "core.js finishRound", "issue": "Rows and the N count come from bsEsims found by r.ids. A line deleted mid-round drops out silently, so N can be lower than the number of lines checked. Cosmetic."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/js/tests/test_bulk_check_round.js", "/app/js/tests/test_bulk_check_round_edge.js"],
+  "action_items": [
+    "Stop repeated full rounds: in dueCheck, start a scheduled round only if the last round (bsConfig checkRound.at) is older than testEveryHours. Alternatively, treat lines whose last round result was not 'passed' as checked for this cycle (or back off to e.g. 1h). Leave failures to the existing suspect/recheck flow."
+  ],
+  "critical_code_review_comments": [
+    "The guard (upsert with $or on at plus catching 11000) is correct and race-safe across processes. Verified with Promise.all.",
+    "checkAlert skips t.round correctly. The webhook return path calls finishRound when bt.round is set, so the round finishes as soon as the last reply arrives.",
+    "For a customer-triggered round, all lines get kind 'warmup'. Fine, but digest kind labels will show 'warm-up' for service lines too.",
+    "core.js is 2460 lines; it should be split into modules."
+  ],
+  "updated_files": ["/app/js/tests/test_bulk_check_round_edge.js"],
+  "success_rate": {"backend": "100% (94/94 assertions across 8 suites)", "frontend": "N/A"},
+  "seed_data_creation": "None kept. The edge suite inserts TEST_RE-* lines, tests, messages and a webhook, then deletes them by id. It parks other healthy local lines and restores their health afterwards, and restores any earlier bsConfig checkRound doc.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run from /app/js: node tests/test_bulk_check_round.js and tests/test_bulk_check_round_edge.js, one after another (both park the other local healthy lines). Checks auto-pass in dry mode; set BULK_ESIM_FAKE_CHECKS=manual to keep them pending. Webhook return leg: B.onWebhook('x', {}, {Message_ID, From: peer.msisdn, Owner: line.msisdn, Message_Body: '... <code>'}). If repeated rounds are fixed, change edge case 8 (the info line) into an assertion that no second round starts.",
+  "rca of the issue": "Original complaint ('only 549 tested'): before this change each line was checked on its own stale timer, and the customer-open warmUp checked only the tester (549). Now dueCheck and warmUp(tester) both call checkRound, which checks every healthy usable line on the route together and sends one combined report. This was reproduced locally with a tester line plus a service line. Not verified against production data."
+}

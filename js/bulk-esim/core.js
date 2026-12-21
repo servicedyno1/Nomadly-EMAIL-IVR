@@ -837,7 +837,10 @@ async function checkRound(c, why) {
   const lines = await C('bsEsims').find({ ...routeQ(c), status: { $in: USABLE }, health: 'healthy', msisdn: { $ne: null } }).toArray()
   if (!lines.length) return null
   const id = `r_${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`
-  try { await C('bsConfig').updateOne({ _id: 'checkRound', $or: [{ at: { $lt: new Date(Date.now() - ROUND_GAP) } }, { at: null }] }, { $set: { id, at: new Date(), why, ids: lines.map(e => e._id), skipped: {}, done: false } }, { upsert: true }) } catch (e) { if (e.code === 11000) return null; throw e }
+  // Rounds are spaced by testEveryHours (scheduled) / warmStaleMin (customer) even when a check didn't pass — misses are
+  // followed up by the suspect re-check, so an outage or a lone line never makes every line re-text every 10 min.
+  const gap = Math.max(ROUND_GAP, why === 'scheduled' ? c.testEveryHours * HOUR : c.warmStaleMin * MIN)
+  try { await C('bsConfig').updateOne({ _id: 'checkRound', $or: [{ at: { $lt: new Date(Date.now() - gap) } }, { at: null }] }, { $set: { id, at: new Date(), why, ids: lines.map(e => e._id), skipped: {}, done: false } }, { upsert: true }) } catch (e) { if (e.code === 11000) return null; throw e }
   const skipped = {}; let started = 0
   for (const e of lines) { const r = await startCheck(e, why === 'customer' ? 'warmup' : 'periodic', id); if (r === 'pending' && !(await C('bsTests').findOne({ esimId: e._id, round: id }))) skipped[e._id] = 'busy'; else if (r === 'no_peer') skipped[e._id] = 'no_peer'; else started++ }
   await C('bsConfig').updateOne({ _id: 'checkRound', id }, { $set: { skipped } })

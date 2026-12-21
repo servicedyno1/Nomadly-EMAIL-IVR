@@ -40,7 +40,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     ok(!(await B.checkRound(c, 'scheduled')), 'no second round within 10 min')
 
     // Customer opens BulkSMS while the test line is stale → full round (both lines).
-    await C('bsConfig').updateOne({ _id: 'checkRound' }, { $set: { at: new Date(Date.now() - 20 * 60e3) } })
+    await C('bsConfig').updateOne({ _id: 'checkRound' }, { $set: { at: new Date(Date.now() - 4 * 3600e3) } })
     await C('bsEsims').updateOne({ _id: T }, { $set: { lastCheckOkAt: stale } }); alerts.length = 0
     await B.warmUp({ roles: 'tester' })
     const cr = alerts.find(a => /Line check round/.test(a))
@@ -48,7 +48,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
 
     // A missed check inside a round is shown in the combined result.
     process.env.BULK_ESIM_FAKE_CHECKS = 'manual'
-    await C('bsConfig').updateOne({ _id: 'checkRound' }, { $set: { at: new Date(Date.now() - 20 * 60e3) } })
+    await C('bsConfig').updateOne({ _id: 'checkRound' }, { $set: { at: new Date(Date.now() - 4 * 3600e3) } })
     const r3 = await B.checkRound(c, 'scheduled')
     await C('bsTests').updateMany({ round: r3.id }, { $set: { at: new Date(Date.now() - 15 * 60e3) } })
     await C('bsTests').updateOne({ round: r3.id, esimId: T }, { $set: { result: 'passed', at2: new Date(Date.now() - 14 * 60e3) } })
