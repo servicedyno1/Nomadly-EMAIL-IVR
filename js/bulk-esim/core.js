@@ -2210,7 +2210,21 @@ async function dlrWatch() {
   const late = await C('bsMessages').find(q).project({ to: 1, esimId: 1 }).limit(50).toArray(); if (!late.length) return
   await C('bsMessages').updateMany({ _id: { $in: late.map(m => m._id) } }, { $set: { dlrLate: true } })
   if (!(await C('bsDlr').countDocuments({ matched: { $exists: true } }, { limit: 1 }))) { if (await once('dlr:none-yet')) alert('📭 No delivery reports received from Spenza yet — texts show "sent" until the first report arrives.'); return }
-  alert(`⏱ ${late.length} text(s) have no delivery report 10+ min after sending (lines: ${[...new Set(late.map(m => m.esimId))].join(', ')}).`)
+  // Some carriers (e.g. Wi-Fi-calling SIMs on the phone gateway) never return delivery reports: a line that has never had one
+  // gets a single explanation instead of an alert per text; delivery checks still prove it works.
+  const byLine = {}; for (const m of late) (byLine[m.esimId] = byLine[m.esimId] || []).push(m)
+  const usual = []
+  for (const id of Object.keys(byLine)) {
+    // A new line whose first report is just late is not labelled yet: it needs 5+ sent texts with none ever reported.
+    if (await C('bsMessages').countDocuments({ esimId: id, direction: 'out', deliveryStatus: { $ne: null } }, { limit: 1 })
+      || await C('bsMessages').countDocuments({ esimId: id, direction: 'out', sentAt: { $ne: null } }, { limit: 5 }) < 5) { usual.push(id); continue }
+    const e = await C('bsEsims').findOne({ _id: id }, { projection: { msisdn: 1, lastCheckOkAt: 1 } })
+    const works = e?.lastCheckOkAt ? `The line itself works — last delivery check passed ${ago(e.lastCheckOkAt)}.` : 'It has no passed delivery check yet, so watch its next check.'
+    if (await once(`dlr:never:${id}`)) alert(`ℹ️ ${id} ${e?.msisdn || ''}: its carrier does not send delivery reports, so its texts stay "sent" instead of "delivered". ${works} No further "no delivery report" alerts for this line.`)
+  }
+  if (!usual.length) return
+  const n = usual.reduce((a, id) => a + byLine[id].length, 0)
+  alert(`⏱ ${n} text(s) have no delivery report 10+ min after sending (lines: ${usual.join(', ')}). These lines normally get reports, so the carrier may be delaying or filtering them.`)
 }
 // Older registrations had no status URL → add it once on startup.
 async function ensureStatusWebhook() {
