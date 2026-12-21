@@ -1,0 +1,28 @@
+{
+  "summary": "Backend-only test of the reconnect settle and quick-timeout fix (bulk-esim/core.js phoneBack/awaitRetry/checkTimeouts). Every regression suite passes: reconnect 15/15, edge_t1 16/16, check_round 10/10, check_digest 12/12, phone_gateway 34/34, spent_line 26/26, esim_dlr 16/16. I added tests/test_bulk_phone_reconnect_settle_t1.js (25 checks, 23 pass) and replayed the customer case on TEST_ lines: a tester and a service line on one phone, checks lost. All the requested behaviour is confirmed. phoneBack holds both lines and sends no check text. awaitRetry sends nothing at 89 s, then at 91 s it checks BOTH lines, tester and service paired with each other. A reconnect check is still pending at 3 min and times out at 5 min as no_delivery or no_return; health stays healthy, sendMiss and recvMiss do not go up, there is no 🟠 alert and no recheck, the admin gets ⚠️ 'after reconnect', and the lines stay held. awaitRetry re-runs a missed check. Periodic checks still use the 10-min suspect rule. A pass clears awaitCheck and pickEsim and ready() send again. Legacy lines with no awaitSince are checked. 1 new bug: when a monitor line exists, reconnect misses still count toward the monitor_fault vote.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "core.js checkTimeouts monitor_fault block (~line 820)", "issue": "Missed reconnect checks (result no_delivery, peer = monitor) still count in the 'bad' query. A phone outage makes 2 or more lines miss to the monitor at the same time, which is exactly the reconnect case. The healthy monitor is then blamed, set to technically_failed and replaced ('🩺 Monitor line … missed checks from 2 lines'). The block also runs $inc sendMiss:-1 on lines that never got an increment, so sendMiss becomes -1. Reproduced in test_bulk_phone_reconnect_settle_t1.js (last 2 checks). Fix: add kind: {$ne:'reconnect'} to the 'bad' query, or set voided/skip on reconnect misses. It only applies when a monitor line exists (monitorEsims default is 0); startCheck picks the monitor as the peer first.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "core.js awaitRetry/checkTimeouts", "issue": "A line that is really dead after a reconnect never escalates. Every ~5 min (4-min timeout plus the 1-min tick) it gets a new reconnect check and a new '⚠️ Check missed' alert; it is never marked suspect or retired, and it stays held forever. In the test, 3 cycles produced 6 alerts (2 lines). Consider escalating after N reconnect misses (for example 3: mark suspect, or one '🔴 still failing after reconnect' alert) or backing off the retry."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/js/tests/test_bulk_phone_reconnect_settle_t1.js", "/app/js/tests/test_bulk_phone_reconnect.js", "/app/js/tests/test_bulk_phone_reconnect_edge_t1.js"],
+  "action_items": [
+    "checkTimeouts: leave kind='reconnect' misses out of the monitor_fault 'bad' set, so a phone outage does not replace the monitor or push sendMiss to -1",
+    "Consider escalating or backing off after repeated reconnect misses, to avoid an endless ⚠️ alert every ~5 min for a dead line"
+  ],
+  "critical_code_review_comments": [
+    "The monitor_fault rollback ($inc sendMiss:-1) assumes every no_delivery check incremented sendMiss. Reconnect misses break that assumption; guard it with kind or with $max 0",
+    "phoneBack on a phone that flaps resets awaitSince while an older reconnect check is still pending. This is harmless (awaitRetry skips while it is pending) but means re-settling only takes effect after the pending check finishes"
+  ],
+  "updated_files": ["/app/js/tests/test_bulk_phone_reconnect_settle_t1.js (new)"],
+  "success_rate": {"backend": "98% (152/154 assertions overall; 2 fail from the monitor_fault bug)", "frontend": "N/A"},
+  "seed_data_creation": "None kept. The tests created TEST_ESIM-RS* lines, an RS#### device and an rs-wh webhook, then deleted them by id. The bsAudit (2) and bsIncidents (22) entries mentioning my TEST_ ids were deleted afterwards. Parked eSIMs were restored (0 left parked). Production was not touched.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run from /app/js, one at a time: node tests/test_bulk_phone_reconnect_settle_t1.js (it parks all usable eSIMs while it runs, so do not run suites in parallel). Its last 2 checks fail until monitor_fault ignores reconnect misses. After that fix, all 25 should pass. Note: that test file leaves bsAudit/bsIncidents rows for its TEST_ESIM-RS* ids.",
+  "rca of the issue": "The customer case (ESIM-0980's reconnect check text lost while the radio re-registered) is covered by the new code: there is a 90 s settle, a 4-min timeout, no suspect, and a retry. Replay on TEST_ lines: tester no_delivery leaves the line healthy, alerts ⚠️ and re-checks; once it passes, the line sends again. Remaining gap: the same lost texts still vote against a monitor line, if one exists."
+}
