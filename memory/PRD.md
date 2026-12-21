@@ -1355,3 +1355,6 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Open (minor): holdSpent counts a fresh line even if its phone is offline/at daily cap.
 - 2026-12-21: freshSenders (online phone + room today + not used up). holdSpent now holds campaign deadlines whenever no fresh sender exists (offline phone/no internet too). pickEsim skips offline phones. ready(): offline phones' lines don't count → customers see "coming back shortly".
 - Open (minor): ready() ignores daily caps (all phones full → still "send"); ready() loads all lines per home render.
+- 2026-12-21: Reconnect gate — phone back online → its lines awaitCheck until a 'reconnect' check passes (phoneBack via GW.watch onBack, awaitRetry each minute); check partner must be on an online phone (else no_peer → not blocked); awaiting lines never picked (campaign/single/session/test). ready() = one indexed count (onlineLineQ).
+- Campaigns still closed in prod (state.campaignsClosed=true, reasons []). Admin must send /bulkon after deploy (opens all 4 bots + CloudIVR web, shared state; notifies 1 waitlisted customer).
+- Open (minor): awaitRetry has no back-off/alert for lines that keep missing reconnect checks; onlinePhones() read per waiting line.

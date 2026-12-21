@@ -699,7 +699,10 @@ async function startCheck(e, kind, round = null) {
     return peer && peer._id !== e._id ? startCheckWith(e, kind, peer, round) : 'no_peer'
   }
   // The partner must be on a sending account (phones ⇄ phones, Spenza ⇄ Spenza): a reply from a line that sits out never goes.
-  const ids = acctIds(await cfg()), on = (x) => (x && ids.includes(x.account || ids[0]) ? x : null), acc = { account: { $in: ids } }
+  // Phones: the partner's phone must be online too, or its reply never comes (→ no_peer instead of a check that can't pass).
+  const c1 = await cfg(), ids = acctIds(c1), acc = { account: { $in: ids }, ...(c1.route === 'phones' ? await onlineLineQ() : {}) }
+  const onSet = c1.route === 'phones' ? await onlinePhones() : null
+  const on = (x) => (x && ids.includes(x.account || ids[0]) && (!onSet || !P.isGw(x.account) || onSet.has(devOf(x))) ? x : null)
   const mon = on(await monitorLine()), peer = mon && mon._id !== e._id ? mon : await C('bsEsims').findOne({ _id: { $ne: e._id }, ...SERVICE, ...acc, status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } })
   // Last resort: the tester and the monitor check each other while there is no service line.
   // …then any other line still under test: two new lines prove each other instead of joining unchecked.
@@ -997,8 +1000,7 @@ async function ready() {
   const sendReasons = (st.reasons || []).filter(r => r !== 'provider_credit')
   const paused = !!sendReasons.length || !!c.emergencyStop
   // Phones: only lines on an online phone that aren't waiting for their reconnect check count (one indexed count, no full read).
-  const on = c.route === 'phones' ? [...await onlinePhones()].map(x => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) : null
-  const phoneQ = on ? { awaitCheck: { $ne: true }, $or: [{ account: { $ne: GW.ID } }, on.length ? { iccid: { $regex: `^gw-(${on.join('|')})-` } } : { _id: null }] } : {}
+  const phoneQ = c.route === 'phones' ? { awaitCheck: { $ne: true }, ...(await onlineLineQ()) } : {}
   const has = async (f) => !paused && !!(await C('bsEsims').countDocuments({ ...lineQ(c), ...f, ...phoneQ }, { limit: 1 }))
   // While the tester line is being bought, replaced or re-checked, tests stay off (they would not use the tester line).
   const send = await has(SERVICE), tester = await has({ role: 'tester' }), testerBusy = !tester && !!(await C('bsEsims').countDocuments({ role: 'tester', status: { $in: TESTER_BUSY } }, { limit: 1 }))
@@ -1910,9 +1912,9 @@ async function recheckPaused(c) {
 async function pickEsim(m, c, skipSession = false) {
   const open = openAccounts(c), onOpen = (e) => e && open.includes(e.account || firstAccount(c)), onAcc = { account: { $in: [...open, ...(open.includes(firstAccount(c)) ? [null] : [])] } } // lines of accounts that sit out (Spenza ⇄ phones) are never candidates
   if (m.esimId) { const e = await C('bsEsims').findOne({ _id: m.esimId, msisdn: { $ne: null } }); return onOpen(e) && lineRoom(e, c) ? e : null } // pinned lines keep the per-line pace too
-  if (m.test) { const t = c.perOrderSims ? await dutyTester() : await C('bsEsims').findOne({ role: 'tester', ...onAcc, status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }); if (t) return onOpen(t) && lineRoom(t, c) ? t : null }
+  if (m.test) { const t = c.perOrderSims ? await dutyTester() : await C('bsEsims').findOne({ role: 'tester', ...onAcc, status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }); if (t) return !t.awaitCheck && onOpen(t) && lineRoom(t, c) ? t : null }
   // A customer reply is pinned to its session's line — never moved to another line.
-  if (m.sessionId) { const ss = await C('bsSessions').findOne({ _id: m.sessionId }), e = ss && await C('bsEsims').findOne({ _id: ss.esimId, msisdn: { $ne: null } }); return e && USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health) && onOpen(e) && lineRoom(e, c) ? e : null }
+  if (m.sessionId) { const ss = await C('bsSessions').findOne({ _id: m.sessionId }), e = ss && await C('bsEsims').findOne({ _id: ss.esimId, msisdn: { $ne: null } }); return e && !e.awaitCheck && USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health) && onOpen(e) && lineRoom(e, c) ? e : null }
   const s = skipSession ? null : await C('bsSessions').findOne({ cid: m.cid, to: m.to, status: 'active' }, { sort: { lastActivityAt: -1 } })
   // Lines where another customer already has an open conversation with this number: a reply there couldn't be routed.
   const taken = s ? new Set() : await takenLines(m.cid, m.to)
@@ -2050,6 +2052,11 @@ async function spentLines(c) {
 // expires during the wait or right after the new eSIM joins.
 // Phones that can send right now (approved, not paused, seen in the last few minutes).
 const onlinePhones = async () => new Set((await C('bsGwDevices').find({ removed: { $ne: true } }).toArray()).filter(GW.online).map(d => d._id))
+// Mongo filter: non-phone lines, or phone lines whose phone is online now.
+async function onlineLineQ() {
+  const on = [...await onlinePhones()].map(x => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  return { $or: [{ account: { $ne: GW.ID } }, on.length ? { iccid: { $regex: `^gw-(${on.join('|')})-` } } : { _id: null }] }
+}
 // Lines that can really carry campaign texts now: not used up, healthy, phone online, room left today on the line and its phone.
 async function freshSenders(c) {
   const on = await onlinePhones(), d = dayKey(Date.now(), c), dev = await phoneToday(d)

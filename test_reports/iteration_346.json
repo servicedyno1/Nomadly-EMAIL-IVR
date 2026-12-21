@@ -1,0 +1,35 @@
+{
+  "summary": "Backend-only (Node) testing of the phone-reconnect wait feature (awaitCheck / phoneBack / awaitRetry / watch onBack / ready() indexed count). All 9 regression files requested were run. 8 passed fully: reconnect 11/11, spent_line 26/26, fresh_senders_iter345 28/28, spent_multi_device_iter344 25/25, sim_change 18/18, line_pause 16/16, check_round 10/10, esim_admin_one 20/20. phone_gateway came out 33/34 every time. The one failure comes from a test device another run left behind, not from the code: device GW-PIXEL7-1VV8S3 'Pause-9314' (lines +12057779314 / +13057779314) is still approved and not removed. It was registered at 08:24:30 by a test_bulk_phone_line_pause run that was killed before its cleanup ran. Each later run of line_pause cleans up after itself. I also added 16 edge tests in test_bulk_phone_reconnect_edge_t1.js: 13 pass and 3 fail, and the 3 failures are real gaps in the feature.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "core.js startCheck (used by phoneBack/awaitRetry, kind 'reconnect')", "issue": "The check partner can be a line on an OFFLINE phone. When phone D1 reconnects and phone D2 is offline, the reconnect check for A picked X (on offline D2) as its partner. The return leg can never arrive, so it ends as no_return. awaitRetry then re-runs the check, and findOne picks the same offline partner again. The line stays in awaitCheck for as long as the other phone is offline, even if its own phone is fine. If the only possible partners are offline, the result should be 'no_peer' (or the check should use a line on an online phone), so the line is not blocked. Fix: in startCheck's peer/aux queries when route=phones, keep only lines whose devOf() is in onlinePhones(), and leave out other awaitCheck lines only if they are on offline phones.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "core.js pickEsim m.sessionId branch (~line 1915)", "issue": "A customer reply pinned with m.sessionId is sent on a line that is still waiting for its check (the awaitCheck flag is not checked). The bsSessions lookup branch does wait correctly. Add !e.awaitCheck to the m.sessionId return condition (texts then stay queued until the check passes)."},
+      {"endpoint": "core.js pickEsim m.test branch (~line 1914)", "issue": "A customer test text (m.test) is sent on a tester line that is still waiting for its check. ready() already reports test=false, but tests that were queued earlier still go out. Add !t.awaitCheck."},
+      {"endpoint": "core.js awaitRetry", "issue": "There is no limit or back-off. A line that keeps missing its reconnect check gets a new check text every cycle, with no limit and no admin alert. awaitSince is written but never read. Suggest alerting after N failed reconnect checks, or after X minutes in awaitSince, and slowing the retries."},
+      {"endpoint": "core.js awaitRetry", "issue": "It calls onlinePhones() once per waiting line (one full device read each time). Compute it once before the loop."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/js/tests/test_bulk_phone_reconnect_edge_t1.js", "/app/js/tests/test_bulk_phone_reconnect.js"],
+  "action_items": [
+    "HIGH: in startCheck (phones route), do not use partners on offline phones. If none are left, return no_peer so a reconnected line is not stuck in awaitCheck",
+    "Add the awaitCheck check to the pickEsim m.sessionId and m.test branches",
+    "Add a limit/back-off and an admin alert for lines stuck in awaitCheck (use awaitSince)",
+    "Hoist onlinePhones() out of the awaitRetry loop",
+    "Test data left behind: device GW-PIXEL7-1VV8S3 (name Pause-9314), from a killed test_bulk_phone_line_pause run at 08:24:30, is still approved and not removed. It makes test_bulk_phone_gateway fail 'both phone numbers added as lines' and raises approvedCount (which affects ready().comingBack). Mark it removed:true, approved:false. I did not touch it because another run created it. Also consider having test_bulk_phone_gateway only look at its own device's lines."
+  ],
+  "critical_code_review_comments": [
+    "watch(): onBack runs only when link changes to 'online' from a known earlier state. A phone seen for the first time (no link yet) is not checked, which is fine. paused→online does trigger it. Verified.",
+    "phoneBack sets awaitCheck before startCheck. If a check of another kind is already pending, startCheck returns 'pending', and that check passing still clears awaitCheck (2236 and 739). OK.",
+    "ready() builds the regex from escaped device ids. An id with '.' and '+' worked correctly. The count uses limit 1. OK.",
+    "Jobs already in the gateway queue for a phone that went offline are cancelled after QUEUE_MS (45s), so old jobs are not sent again on reconnect. OK."
+  ],
+  "updated_files": ["/app/js/tests/test_bulk_phone_reconnect_edge_t1.js (new)"],
+  "success_rate": {"backend": "Regression 186/187 (the failure is leftover data from another run); new edge tests 13/16", "frontend": "N/A"},
+  "seed_data_creation": "None kept. The edge test creates TEST_ devices and ESIM-T1* lines, parks the other usable lines while it runs and restores them afterwards, then deletes everything it created. Verified nothing was left (0 parked, 0 awaitCheck).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run the tests one at a time from /app/js: node tests/<file>.js. The tests share the DB 'test' and switch the global route, so runs at the same time interfere: my first phone_gateway run crashed 14/7 while another agent was running tests. test_bulk_phone_reconnect_edge_t1.js checks 3 and 5b/5c should pass once the fixes are in."
+}
