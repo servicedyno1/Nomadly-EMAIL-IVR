@@ -1,0 +1,63 @@
+// Phone eSIM lifetime budget: warn at 400, used up at 500 (campaigns stop on it, singles still go), reminders every
+// 10 min until muted, queued campaign texts don't expire while waiting for the swap.
+// Run: cd /app/js && node tests/test_bulk_spent_line.js
+process.env.BULK_ESIM_WORKER = 'false'
+require('dotenv').config({ path: require('path').join(__dirname, '../../backend/.env') })
+const { MongoClient } = require('mongodb')
+const B = require('../bulk-esim/core')
+let pass = 0, fail = 0
+const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '❌'} ${m}${c ? '' : ` — ${x}`}`) }
+;(async () => {
+  const cli = await MongoClient.connect(process.env.MONGO_URL), db = cli.db(process.env.DB_NAME), alerts = []
+  await B.init({ db, log: () => {}, notifyAdmin: (x) => alerts.push(String(x)) })
+  const C = (n) => db.collection(n), R = String(1000 + Math.floor(Math.random() * 8999)), L = `ESIM-SP-${R}`, cp = `cp_sp${R}`
+  const prevRoute = (await C('bsConfig').findOne({ _id: 'route' }))?.value || 'spenza'
+  const prevRemind = await C('bsConfig').findOne({ _id: 'spentRemind' })
+  const keep = await C('bsEsims').find({ account: B.gateway.ID, status: { $in: ['available', 'in_use', 'active', 'allocated'] } }).project({ _id: 1, status: 1 }).toArray()
+  try {
+    if (keep.length) await C('bsEsims').updateMany({ _id: { $in: keep.map(k => k._id) } }, { $set: { status: 'sp_parked' } })
+    await B.setRoute('phones'); const c = await B.cfg()
+    ok(c.phoneLineBudget === 500 && c.phoneLineWarnAt === 400 && c.spentRemindMin === 10, 'defaults: budget 500, warn 400, remind every 10 min')
+    await C('bsEsims').insertOne({ _id: L, role: 'service', status: 'available', health: 'healthy', msisdn: `+1629243${R}`, account: B.gateway.ID, iccid: `gw-sp-${R}`, replacedBy: null, campaignSent: 398, stats: { submitted: 0 }, createdAt: new Date(), activationDate: new Date() })
+    const e = await C('bsEsims').findOne({ _id: L })
+    alerts.length = 0
+    await B.spendLine(e, c); ok(!alerts.length, 'no alert at 399')
+    await B.spendLine(e, c); ok(alerts.length === 1 && /400\/500/.test(alerts[0]) && alerts[0].includes(L), 'early warning at 400', alerts.join(' | '))
+    await B.spendLine(e, c); ok(alerts.length === 1, 'warning sent only once')
+    await C('bsEsims').updateOne({ _id: L }, { $set: { campaignSent: 499 } }); alerts.length = 0
+    await C('bsMessages').insertOne({ _id: `m_sp${R}`, cid: `Nomadly:sp${R}`, to: '+12125550111', direction: 'out', status: 'queued', campaignId: cp, prepaid: true, expireAt: new Date(Date.now() - 60e3), createdAt: new Date() })
+    await B.spendLine(e, c)
+    const used = await C('bsEsims').findOne({ _id: L })
+    ok(used.campaignSent === 500 && used.spentAt, 'used up at 500 (spentAt stamped)')
+    ok(alerts.length === 1 && /Replace eSIM/.test(alerts[0]) && /1 campaign text\(s\) waiting/.test(alerts[0]) && /campaigns are on hold/.test(alerts[0]), 'admin alerted at 500 with the waiting count', alerts.join(' | '))
+
+    // Campaign texts skip the used-up line; single texts still use it.
+    const camp = await B.pickEsim({ cid: `Nomadly:sp${R}`, to: '+12125550112', campaignId: cp }, c)
+    ok(!camp || camp._id !== L, 'campaign text does not go out on the used-up eSIM', camp?._id)
+    const one = await B.pickEsim({ cid: `Nomadly:sp${R}`, to: '+12125550113' }, c)
+    ok(one && one._id === L, 'single text still goes out on it', one?._id)
+
+    // Queued campaign texts don't expire while waiting for the swap.
+    await B.expireStale(c)
+    ok((await C('bsMessages').findOne({ _id: `m_sp${R}` })).status === 'queued', 'queued campaign text is held (not expired) while waiting for the new eSIM')
+
+    // Reminders: throttled to every 10 min, stop when muted.
+    alerts.length = 0; await B.spentRemind(c); ok(!alerts.length, 'no reminder within 10 min of the last one')
+    await C('bsConfig').updateOne({ _id: 'spentRemind' }, { $set: { at: new Date(Date.now() - 11 * 60e3) } })
+    await B.spentRemind(c); ok(alerts.length === 1 && /⏰ Replace eSIM/.test(alerts[0]) && /bulkremind off/.test(alerts[0]), 'reminder after 10 min', alerts.join(' | '))
+    await B.setConfig({ spentRemind: false }, 'test'); await C('bsConfig').updateOne({ _id: 'spentRemind' }, { $set: { at: new Date(Date.now() - 11 * 60e3) } }); alerts.length = 0
+    await B.spentRemind(await B.cfg()); ok(!alerts.length, '/bulkremind off stops the reminders')
+    await B.setConfig({ spentRemind: true }, 'test')
+
+    // Swapped out (retired) → no more reminders, texts can expire again.
+    await C('bsEsims').updateOne({ _id: L }, { $set: { status: 'replaced' } }); await C('bsConfig').updateOne({ _id: 'spentRemind' }, { $set: { at: new Date(Date.now() - 11 * 60e3) } }); alerts.length = 0
+    await B.spentRemind(await B.cfg()); ok(!alerts.length, 'no reminder once the eSIM is swapped out')
+  } catch (err) { fail++; console.log('❌ crashed', err.stack) } finally {
+    await B.setConfig({ spentRemind: true }, 'test').catch(() => {})
+    for (const k of keep) await C('bsEsims').updateOne({ _id: k._id }, { $set: { status: k.status } })
+    await B.setRoute(prevRoute).catch(() => {})
+    await C('bsEsims').deleteMany({ _id: L }); await C('bsMessages').deleteMany({ cid: `Nomadly:sp${R}` })
+    if (prevRemind) await C('bsConfig').replaceOne({ _id: 'spentRemind' }, prevRemind); else await C('bsConfig').deleteOne({ _id: 'spentRemind' })
+    console.log(`\n${pass} passed, ${fail} failed`); await cli.close(); process.exit(fail ? 1 : 0)
+  }
+})()
