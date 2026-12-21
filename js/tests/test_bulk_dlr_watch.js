@@ -15,7 +15,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
   try {
     await C('bsEsims').insertMany([{ _id: NO, msisdn: '+16292430000', lastCheckOkAt: new Date() }, { _id: YES, msisdn: '+16152390000' }])
     await C('bsDlr').updateOne({ _id: `dlr-${R}` }, { $set: { matched: 'x', at: new Date() } }, { upsert: true })
-    await C('bsMessages').insertMany([msg(NO), msg(NO), msg(YES), msg(YES, { status: 'delivered', deliveryStatus: 'delivered', sentAt: new Date(Date.now() - 3 * 3600e3) })])
+    await C('bsMessages').insertMany([msg(NO), msg(NO), msg(NO), msg(NO), msg(NO), msg(YES), msg(YES, { status: 'delivered', deliveryStatus: 'delivered', sentAt: new Date(Date.now() - 3 * 3600e3) })])
     await B.dlrWatch()
     ok(alerts.filter(a => a.includes(NO) && /does not send delivery reports/.test(a)).length === 1, 'never-reporting line gets one explanation', alerts.join(' | '))
     ok(!alerts.some(a => /⏱/.test(a) && a.includes(NO)), 'never-reporting line is not in the late-report alert', alerts.join(' | '))

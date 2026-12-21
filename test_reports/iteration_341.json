@@ -1,0 +1,29 @@
+{
+  "summary": "Backend-only (node scripts, local Mongo DB 'test'; I did not touch the production DB). dlrWatch() fix verified: a line that has never had a delivery report (like ESIM-0983) gets exactly ONE 'does not send delivery reports' alert, deduplicated via bsConfig key dlr:never:<esimId>, and is left out of the ⏱ alert. Lines that normally get reports still trigger ⏱ with the right count across several lines. A line that later starts reporting goes back into ⏱ alerts. Regression tests all pass: check_digest 12/12, admin_one 20/20, one_tap_upgrade 31/31, nudge 11/11, session_loophole 4/4, esim_dlr 16/16, dlr_watch 4/4, new dlr_watch_edge 8/8.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "core.js dlrWatch()", "issue": "A brand-new line whose first delivery report is just late (no report on record yet) is permanently labelled 'carrier does not send delivery reports' after its first late text. The alert is sent once and can't be undone. Suppression lifts automatically once a report arrives, but the admin message stays wrong. Consider requiring a minimum history first, e.g. >=N late texts or line age > X days."},
+      {"endpoint": "core.js dlrWatch()", "issue": "When lastCheckOkAt is missing, the text reads 'last delivery check passed never', which contradicts 'The line itself works'. Use different wording when the line has no passed check."},
+      {"endpoint": "core.js dlrWatch()", "issue": "countDocuments({esimId, direction, deliveryStatus:{$ne:null}}) runs without an index on bsMessages.esimId, so it can scan the whole collection for every never-reporting line with new late texts (at most once a minute). Consider an index on {esimId:1, direction:1, deliveryStatus:1}."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/js/tests/test_bulk_dlr_watch.js", "/app/js/tests/test_bulk_dlr_watch_edge.js", "/app/js/tests/test_bulk_check_digest.js", "/app/js/tests/test_bulk_esim_admin_one.js", "/app/js/tests/test_one_tap_upgrade.js", "/app/js/tests/test_bulk_esim_nudge.js", "/app/js/tests/test_bulk_esim_session_loophole.js", "/app/js/tests/test_bulk_esim_dlr.js"],
+  "action_items": [
+    "Optional: avoid labelling brand-new lines as never-reporting after one late text (require minimum history).",
+    "Optional: change the 'last delivery check passed never' wording.",
+    "Optional: add a bsMessages index on esimId for the never-reported lookup."
+  ],
+  "critical_code_review_comments": [
+    "The never-reported lookup has no system:{$ne:true} filter, so a delivery report on a system/check message also makes the line count as normally reporting. That is arguably correct but worth knowing.",
+    "Alerts from adminAlert start with the header '🛰 <b>eSIM BulkSMS</b>\\n'. Tests must use includes(), not startsWith()."
+  ],
+  "updated_files": ["/app/js/tests/test_bulk_dlr_watch_edge.js (new)"],
+  "success_rate": {"backend": "100%", "frontend": "N/A"},
+  "seed_data_creation": "None kept. The tests create TEST_ESIM-* / ESIM-DLR* records and delete them by id. I confirmed afterwards that no leftovers remain.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run from /app/js: node tests/test_bulk_dlr_watch.js && node tests/test_bulk_dlr_watch_edge.js. dlrWatch only runs per-line logic if bsDlr has at least one doc with 'matched' (else the 'dlr:none-yet' path).",
+  "rca of the issue": "ESIM-0983 (KPN NL Wi-Fi-calling SIM on the phone gateway) never receives carrier delivery reports. The old dlrWatch flagged every text with no report after 10 minutes, which spammed the admin with ⏱ alerts. The fix checks whether the line has ever had an outbound message with deliveryStatus set. If not, it sends one deduplicated explanation and leaves the line out of ⏱ alerts. Reproduced with a local simulated copy (TEST_ESIM-0983-*), not production data."
+}

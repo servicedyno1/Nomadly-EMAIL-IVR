@@ -2215,9 +2215,12 @@ async function dlrWatch() {
   const byLine = {}; for (const m of late) (byLine[m.esimId] = byLine[m.esimId] || []).push(m)
   const usual = []
   for (const id of Object.keys(byLine)) {
-    if (await C('bsMessages').countDocuments({ esimId: id, direction: 'out', deliveryStatus: { $ne: null } }, { limit: 1 })) { usual.push(id); continue }
+    // A new line whose first report is just late is not labelled yet: it needs 5+ sent texts with none ever reported.
+    if (await C('bsMessages').countDocuments({ esimId: id, direction: 'out', deliveryStatus: { $ne: null } }, { limit: 1 })
+      || await C('bsMessages').countDocuments({ esimId: id, direction: 'out', sentAt: { $ne: null } }, { limit: 5 }) < 5) { usual.push(id); continue }
     const e = await C('bsEsims').findOne({ _id: id }, { projection: { msisdn: 1, lastCheckOkAt: 1 } })
-    if (await once(`dlr:never:${id}`)) alert(`ℹ️ ${id} ${e?.msisdn || ''}: its carrier does not send delivery reports, so its texts stay "sent" instead of "delivered". The line itself works — last delivery check passed ${ago(e?.lastCheckOkAt)}. No further "no delivery report" alerts for this line.`)
+    const works = e?.lastCheckOkAt ? `The line itself works — last delivery check passed ${ago(e.lastCheckOkAt)}.` : 'It has no passed delivery check yet, so watch its next check.'
+    if (await once(`dlr:never:${id}`)) alert(`ℹ️ ${id} ${e?.msisdn || ''}: its carrier does not send delivery reports, so its texts stay "sent" instead of "delivered". ${works} No further "no delivery report" alerts for this line.`)
   }
   if (!usual.length) return
   const n = usual.reduce((a, id) => a + byLine[id].length, 0)
