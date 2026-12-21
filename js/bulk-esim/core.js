@@ -21,6 +21,7 @@ const DEFAULTS = {
   esimDailyLimit: 400, warmupDays: 0, warmupStart: 50, leadDays: 1, reserveBooking: false, demandDays: 14, providerSmsCost: 0.01, creditWarnDays: 3, renewalWindowDays: 30, autoReplace: true, reorderProviderFails: false, maxReplacesPerDay: 3, cancelDeadAfterDays: 3, checkEveryTexts: 50, checkEveryTextsNoDlr: 10, warmStaleMin: 60, warmLeadMin: 15, apiFailsToReplace: 3, planHoldHours: 48, orderRebuyMax: 2, platformPerMinAuto: true,
   phoneDailyLimit: 500, phonePerMin: 6, // phone gateway (/bulkphones on): texts per phone line per day, per line per minute
   phoneDeviceDailyLimit: 1000, // texts per phone per day, all its lines together
+  reconnectSettleSec: 90, reconnectCheckMin: 4, // phone back online: let the radio settle before its check; quicker retry if a text is lost
   phoneLineBudget: 500, phoneLineWarnAt: 400, spentRemind: true, spentRemindMin: 10, // phone eSIM: lifetime campaign texts, then it's swapped (admin reminded every N min)
   lineFailPause: 5, lineNoServicePause: 3, lineRecheckMin: 30, // phone line pauses after N failed texts in a row (or M 'no service'), re-checked every K min
   phoneSmsLimit: 10000, // Android texting limit pushed to phones that unlocked it once (Shizuku) — /bulkset phoneSmsLimit N
@@ -792,7 +793,7 @@ async function warmBookings(c) {
 async function checkTimeouts(c) {
   // No inbound text at all for 6 h means texts aren't reaching us (webhook), not that every line is dead: void the checks instead of
   // retiring lines and buying new ones in a loop; re-register the webhook and tell the admin.
-  const due = await C('bsTests').find({ type: 'check', result: 'pending', at: { $lt: new Date(Date.now() - 10 * MIN) } }).toArray()
+  const due = await C('bsTests').find({ type: 'check', result: 'pending', $or: [{ at: { $lt: new Date(Date.now() - 10 * MIN) } }, { kind: 'reconnect', at: { $lt: new Date(Date.now() - (c.reconnectCheckMin ?? 4) * MIN) } }] }).toArray()
   if (due.length && !(await C('bsWebhooks').countDocuments({ at: { $gt: new Date(Date.now() - 6 * HOUR) } }, { limit: 1 }))) {
     await C('bsTests').updateMany({ _id: { $in: due.map(t => t._id) } }, { $set: { result: 'inbound_down', voided: true } })
     if (await once(`inbounddown:${new Date().toISOString().slice(0, 13)}`)) {
@@ -804,6 +805,8 @@ async function checkTimeouts(c) {
   for (const t of due) {
     const result = t.legs?.out ? 'no_return' : 'no_delivery'
     await C('bsTests').updateOne({ _id: t._id }, { $set: { result } })
+    // Reconnect check missed: the line is already held back (awaitCheck) and awaitRetry checks it again — no suspect/retire, no miss count.
+    if (t.kind === 'reconnect') { const e = await C('bsEsims').findOne({ _id: t.esimId }); incident('check_failed', { esimId: t.esimId, peer: t.peer, kind: t.kind, result }); if (e) await checkAlert(e, t, result); continue }
     await C('bsEsims').updateOne({ _id: t.esimId }, { $inc: t.legs?.out ? { recvMiss: 1 } : { sendMiss: 1 } }); const e = await C('bsEsims').findOne({ _id: t.esimId })
     incident('check_failed', { esimId: t.esimId, peer: t.peer, kind: t.kind, result })
     // Silent death guard: the check text never left this line → stop sending from it now (texts move to other lines) and re-check at once.
@@ -2075,13 +2078,14 @@ async function freshSenders(c) {
 const phoneLines = (devId) => C('bsEsims').find({ account: GW.ID, status: { $in: USABLE }, msisdn: { $ne: null }, iccid: { $regex: `^gw-${String(devId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-` } }).toArray()
 async function phoneBack(d) {
   for (const e of await phoneLines(d._id)) {
+    // Checks start after reconnectSettleSec (awaitRetry): a text sent the moment the phone is back is often lost while the radio re-registers.
     await C('bsEsims').updateOne({ _id: e._id }, { $set: { awaitCheck: true, awaitSince: new Date() } })
-    if (await startCheck({ ...e, awaitCheck: true }, 'reconnect') === 'no_peer') await C('bsEsims').updateOne({ _id: e._id }, { $set: { awaitCheck: null } }) // nothing to check against: don't block it
   }
 }
 // A reconnect check that missed or was voided is simply re-run while the line still waits.
 async function awaitRetry(c) {
-  for (const e of await C('bsEsims').find({ account: GW.ID, awaitCheck: true, status: { $in: USABLE } }).toArray()) {
+  const settled = new Date(Date.now() - (c.reconnectSettleSec ?? 90) * 1000)
+  for (const e of await C('bsEsims').find({ account: GW.ID, awaitCheck: true, status: { $in: USABLE }, $or: [{ awaitSince: { $lte: settled } }, { awaitSince: null }] }).toArray()) {
     if (await C('bsTests').findOne({ esimId: e._id, type: 'check', result: 'pending' })) continue
     if (!(await onlinePhones()).has(devOf(e))) continue
     if (await startCheck(e, 'reconnect') === 'no_peer') await C('bsEsims').updateOne({ _id: e._id }, { $set: { awaitCheck: null } })

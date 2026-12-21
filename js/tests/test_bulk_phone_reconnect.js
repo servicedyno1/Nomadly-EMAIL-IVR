@@ -23,8 +23,22 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     // Reconnect with checks left pending (manual mode): lines wait, nothing sends, customers told it's coming back.
     process.env.BULK_ESIM_FAKE_CHECKS = 'manual'
     await B.phoneBack({ _id: DEV })
+    ok((await C('bsEsims').findOne({ _id: A })).awaitCheck === true && !(await C('bsTests').findOne({ esimId: A, type: 'check', kind: 'reconnect' })), 'reconnected phone: line held, check NOT sent while the radio settles')
+    await B.awaitRetry(c)
+    ok(!(await C('bsTests').findOne({ esimId: A, type: 'check', kind: 'reconnect' })), 'no check within the 90 s settle time')
+    await C('bsEsims').updateMany({ _id: { $in: [A, T] } }, { $set: { awaitSince: new Date(Date.now() - 2 * 60e3) } })
+    await B.awaitRetry(c)
     const a = await C('bsEsims').findOne({ _id: A })
-    ok(a.awaitCheck === true && !!(await C('bsTests').findOne({ esimId: A, type: 'check', kind: 'reconnect', result: 'pending' })), 'reconnected phone: line waits for a reconnect check (check started)')
+    ok(a.awaitCheck === true && !!(await C('bsTests').findOne({ esimId: A, type: 'check', kind: 'reconnect', result: 'pending' })) && !!(await C('bsTests').findOne({ esimId: T, type: 'check', kind: 'reconnect', result: 'pending' })), 'after settling, BOTH lines get their reconnect check')
+    // A lost reconnect text (4 min, no arrival) → re-checked; the line is NOT marked suspect or counted as a miss.
+    await C('bsTests').updateMany({ esimId: { $in: [A, T] }, result: 'pending' }, { $set: { at: new Date(Date.now() - 5 * 60e3) } })
+    await C('bsWebhooks').insertOne({ _id: `rc-wh-${R}`, at: new Date() })
+    await B.checkTimeouts(c); await C('bsWebhooks').deleteOne({ _id: `rc-wh-${R}` })
+    const am = await C('bsEsims').findOne({ _id: A })
+    ok((await C('bsTests').findOne({ esimId: A, kind: 'reconnect' }, { sort: { at: 1 } })).result === 'no_delivery' && am.health === 'healthy' && !am.sendMiss, 'missed reconnect check times out after 4 min without suspect/miss count', JSON.stringify({ h: am.health, m: am.sendMiss }))
+    await B.awaitRetry(c)
+    ok(!!(await C('bsTests').findOne({ esimId: A, type: 'check', kind: 'reconnect', result: 'pending' })), 'missed reconnect check is retried')
+    await C('bsTests').updateMany({ esimId: { $in: [A, T] }, result: 'pending' }, { $set: { result: 'void' } })
     const p = await B.pickEsim({ cid: `Nomadly:rc${R}`, to: '+12125550120', campaignId: `cp_rc${R}` }, c)
     ok(!p, 'no campaign text is sent before the check passes', p?._id)
     const one = await B.pickEsim({ cid: `Nomadly:rc${R}`, to: '+12125550121' }, c)

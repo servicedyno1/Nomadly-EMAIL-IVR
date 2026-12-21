@@ -38,14 +38,14 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     // 2. phoneBack with no peer → wait cleared (nothing to check against)
     await C('bsEsims').insertOne(line(A, 'service', D1, '71'))
     process.env.BULK_ESIM_FAKE_CHECKS = 'manual'
-    await B.phoneBack({ _id: D1 })
+    await B.phoneBack({ _id: D1 }); await C('bsEsims').updateMany({ awaitCheck: true }, { $set: { awaitSince: new Date(Date.now() - 2 * 60e3) } }); await B.awaitRetry(await B.cfg()) // after the settle time
     const a0 = await C('bsEsims').findOne({ _id: A })
     ok(!a0.awaitCheck, 'phoneBack: only line, no peer → awaitCheck cleared', JSON.stringify({ w: a0.awaitCheck }))
 
     // 3. Peer selection: line X on offline phone D2 is a candidate partner?
     await C('bsEsims').insertOne(line(X, 'service', D2, '73'))
     await C('bsGwDevices').updateOne({ _id: D2 }, { $set: { lastSeen: new Date(Date.now() - 60 * 60e3) } })
-    await B.phoneBack({ _id: D1 })
+    await B.phoneBack({ _id: D1 }); await C('bsEsims').updateMany({ awaitCheck: true }, { $set: { awaitSince: new Date(Date.now() - 2 * 60e3) } }); await B.awaitRetry(await B.cfg()) // after the settle time
     const chk = await C('bsTests').findOne({ esimId: A, type: 'check', kind: 'reconnect', result: 'pending' })
     ok((!chk || chk.peer !== X) && !(await C('bsEsims').findOne({ _id: A })).awaitCheck, 'reconnect check does not use a line on an OFFLINE phone as its partner', `peer=${chk?.peer}`)
     await C('bsTests').updateMany({ esimId: A, result: 'pending' }, { $set: { result: 'void' } })
