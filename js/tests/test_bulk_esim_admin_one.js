@@ -12,7 +12,7 @@ const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log(`${
 ;(async () => {
   const cl = await MongoClient.connect(process.env.MONGO_URL), db = cl.db(process.env.DB_NAME)
   for (const c of COLS) await db.collection(c).deleteMany({})
-  await B.init({ db, log: () => {}, notifyAdmin: () => {} })
+  await bot.init({ db, log: () => {}, notifyAdmin: () => {} })
   await B.setConfig({ quietStart: 0, quietEnd: 24 }, 'test'); await B.bootstrap(); await B.healthCheck()
   const L = btn('en'), ADMIN = 770077, USER = 880022
   const mk = (chatId) => { const st = { action: 'none', userLanguage: 'en' }; let last = null
