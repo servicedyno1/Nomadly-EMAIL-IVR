@@ -14,6 +14,7 @@ const TABS = [['campaigns', 'Campaigns'], ['new', 'New campaign'], ['single', 'S
 export default function BulkSms() {
   const { data, error, loading, reload } = useApi('/bulksms');
   const [tab, setTab] = useState(null);
+  const [start, setStart] = useState(null);
   if (loading && !data) return <Spinner />;
   if (error?.code === 'closed' && !data) return (
     <div className="civr-rise" data-testid="bulksms-page">
@@ -29,6 +30,7 @@ export default function BulkSms() {
       <PageHeader title="Bulk SMS" sub={camps ? `Text up to ${p.maxVolume.toLocaleString()} USA & Canada mobiles from real mobile numbers — ${money(p.plain)} a text, ${p.discountPct}% off when booked ${p.discountHours} h ahead.` : `Text USA & Canada mobiles from real mobile numbers — single texts ${money(data.single?.price || 1)} each.`} testid="bulksms-header">
         <span className="civr-pill" data-testid="bulksms-balance"><Wallet className="w-3.5 h-3.5" />{money(data.balance)}</span>
       </PageHeader>
+      {camps && <p className="text-sm text-[var(--c-muted)] -mt-2 mb-4" data-testid="bulksms-two-way">↩️ <b className="text-[var(--c-text)]">Two-way</b>: people can text you back — the first reply to each campaign is free to see, all replies {money(p.replyFee)} a campaign.</p>}
       {!camps && <Note icon={MessageSquareText} testid="bulksms-campaigns-closed">Bulk campaigns are coming back soon. Single texts are open now — {money(data.single?.price || 1)} a text.<Waitlist on={data.waitlisted} onDone={reload} /></Note>}
       {down && <Note icon={AlertTriangle} testid="bulksms-pool-down">Sending is paused for a moment — you can still prepare and schedule a campaign.</Note>}
       {quiet && <Note icon={Moon} testid="bulksms-quiet">Quiet hours: texts go out {String(p.quietEnd).padStart(2, '0')}:00–{String(p.quietStart).padStart(2, '0')}:00 recipient time. "Send now" starts at the next open hour.</Note>}
@@ -36,8 +38,8 @@ export default function BulkSms() {
       <TabStrip active={active} className="mb-6" testid="bulksms-tabs">
         {TABS.filter(([id]) => camps || id !== 'new').map(([id, name]) => <button key={id} role="tab" aria-selected={active === id} onClick={() => setTab(id)} data-testid={`bulksms-tab-${id}`} className={`px-4 py-3 text-sm font-medium border-b-2 -mb-px transition-colors shrink-0 ${active === id ? 'border-[#818cf8] text-[#818cf8]' : 'border-transparent text-[#a1a1aa] hover:text-white'}`}>{name}</button>)}
       </TabStrip>
-      {active === 'campaigns' && <CampaignList campaigns={data.campaigns} onNew={() => setTab(camps ? 'new' : 'single')} newLabel={camps ? null : 'Send a single text'} onChange={reload} />}
-      {active === 'new' && camps && <Wizard data={data} onDone={() => { reload(); setTab('campaigns'); }} />}
+      {active === 'campaigns' && <CampaignList campaigns={data.campaigns} replyFee={p.replyFee} camps={camps} onNew={() => setTab(camps ? 'new' : 'single')} newLabel={camps ? null : 'Send a single text'} onChange={reload} onAgain={(r) => { setStart(r); setTab('new'); }} />}
+      {active === 'new' && camps && <Wizard key={start?.campaign?.id || 'new'} data={data} start={start} onDone={() => { setStart(null); reload(); setTab('campaigns'); }} />}
       {active === 'single' && <SingleText data={data} onSent={reload} hasReview={!!data.reviews?.length} />}
       {active === 'inbox' && <Inbox />}
       <p className="text-xs text-[var(--c-muted)] mt-10 flex items-center gap-2"><MessageSquareText className="w-3.5 h-3.5" />Every number must have agreed to get your texts. Scam, phishing or prize messages are blocked automatically.</p>

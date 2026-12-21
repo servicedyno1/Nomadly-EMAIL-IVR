@@ -6886,7 +6886,7 @@ bot?.on('callback_query', async (query) => {
       await bot.sendMessage(chatId, esimBot.tx(_lang).askBody(from), { parse_mode: 'HTML', reply_markup: { keyboard: [['↩️ Back']], resize_keyboard: true } }).catch(() => {})
       return
     }
-    if (data.startsWith('bse-reply:') || data.startsWith('bse-rv:') || data.startsWith('bg:') || data.startsWith('gwd:') || data === 'bse-wl') { bot.answerCallbackQuery(query.id).catch(() => {}); await bulkEsimBot.onCallback(query, { set, state, saveInfo: (k, v) => set(state, chatId, k, v), send: (id, t, o) => bot.sendMessage(id, t, o), lang: (await get(state, chatId))?.userLanguage || 'en' }); return }
+    if (data.startsWith('bse-reply:') || data.startsWith('bse-unlock:') || data.startsWith('bse-again:') || data.startsWith('bse-fu:') || data.startsWith('bse-rv:') || data.startsWith('bg:') || data.startsWith('gwd:') || data === 'bse-wl') { bot.answerCallbackQuery(query.id).catch(() => {}); await bulkEsimBot.onCallback(query, { set, state, saveInfo: (k, v) => set(state, chatId, k, v), send: (id, t, o) => bot.sendMessage(id, t, o), lang: (await get(state, chatId))?.userLanguage || 'en' }); return }
     try { setChatLang(chatId, (await get(state, chatId))?.userLanguage || 'en') } catch { /* non-fatal */ }
 
     // ── 💼 Reseller application: service toggles, Continue, admin Approve/Reject ──

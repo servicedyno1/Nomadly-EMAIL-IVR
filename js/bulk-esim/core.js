@@ -1440,13 +1440,13 @@ async function linkSweep() {
 // Every uploaded number is billed; numbers in `skip` (failed the number check) are billed but never texted.
 // Lists that went through paid validation may be smaller (validatedMinVolume).
 // validate: numbers are validated after the one checkout (fee added to the booking, unused texting refunded to the wallet).
-async function createCampaign(cid, { name, content, contacts, withLinks, optOut = true, replies = false, consent = false, uploadId = null, skip = [], linksUnchecked = false, validated = false, validate = false }) {
+async function createCampaign(cid, { name, content, contacts, withLinks, optOut = true, replies = false, consent = false, uploadId = null, skip = [], linksUnchecked = false, validated = false, validate = false, followUp = false }) {
   if (await campaignsClosed()) return E('campaigns_closed')
   const c = await cfg(), k = checkContent(content, withLinks, optOut); if (k.error) return k
   if (!consent) return E('err_consent')
   let total = 0, n = 0
   for (; n < contacts.length; n++) { const s = k.segs[n % k.parts.length]; if (total + s > c.maxVolume) break; total += s }
-  const min = validated ? c.validatedMinVolume ?? 100 : c.minVolume
+  const min = followUp ? 1 : validated ? c.validatedMinVolume ?? 100 : c.minVolume // a follow-up to the people who replied has no minimum
   if (total < min) return E('err_few', min, total)
   const kept = contacts.slice(0, n), sk = new Set(skip), send = kept.filter(p => !sk.has(p)), skipped = kept.filter(p => sk.has(p))
   if (!send.length) return E('err_no_mobile')
@@ -2154,7 +2154,7 @@ async function finishCampaigns() {
         }
       }
     }
-    if (started && !open) { await C('bsCampaigns').updateOne({ _id: cp._id }, { $set: { status: 'completed', completedAt: new Date() } }); await setBooking(cp.bookingId, 'completed'); await orders.rest(cp._id, await cfg()); const refunded = await refundUnsent(cp), r = await report(cp._id); const sb = await skipBreakdown((await C('bsCampaigns').findOne({ _id: cp._id }, { projection: { skipped: 1 } }))?.skipped || []), allReplies = r.replies + (r.kept || 0); if (cp.valRemoved) await notify(cp.cid, 'campaign', 'n_saved', [cp.valRemoved, cp.valSaved || 0, cp.valFee || 0], { campaignId: cp._id }); await notify(cp.cid, 'campaign', 'n_done', [cp.name, r.sent, r.failed, r.rejected + (r.blocked || 0), allReplies, r.skipped, refunded || 0, sb.landline], { campaignId: cp._id }); alert(`✅ <b>Campaign completed</b>\n👤 ${await userTag(cp.cid)} (${cp.cid})\n📋 ${cp.name}\n🆔 <code>${cp._id}</code>\n📥 ${r.sent + r.failed + r.rejected + (r.blocked || 0) + r.skipped} numbers${r.skipped ? ` · 🚫 ${r.skipped} skipped (${[['landline', 'landlines'], ['voip', 'VoIP'], ['invalid', 'invalid'], ['other', 'other']].filter(([k]) => sb[k]).map(([k, l]) => `${sb[k]} ${l}`).join(', ')})` : ''}\n📊 ${r.sent} sent · ${r.failed} failed · ${allReplies} replies${r.kept ? ` (${r.kept} not forwarded — replies off)` : ''} · ⛔ ${r.optOuts} opt-outs${cp.valRemoved ? `\n✅ validation removed ${cp.valRemoved} numbers · saved the customer $${cp.valSaved || 0}` : ''}\n💵 cost $${r.cost}${r.costPerReply != null ? ` · $${r.costPerReply}/reply` : ''}${refunded ? `\n↩️ $${refunded} refunded` : ''}`); const total = r.sent + r.failed + r.rejected + (r.blocked || 0); if (!(cp.blockedVersions || []).length && !r.blocked && total && r.sent / total >= CHANNEL_MIN_RATE) await C('bsNotify').insertOne({ brand: 'Nomadly', type: 'channel_campaign', campaign: { id: String(cp._id), sent: r.sent, total: r.sent + r.failed + r.rejected + (r.blocked || 0), replies: allReplies, minutes: cp.startedAt ? (Date.now() - new Date(cp.startedAt).getTime()) / MIN : null }, sent: false, at: new Date() }).catch(() => {}); await C('bsReviews').insertOne({ _id: `cpr_${cp._id}`, kind: 'campaign', cid: cp.cid, campaignId: cp._id, name: cp.name, status: 'waiting', at: new Date(), dueAt: new Date() }).catch(() => {}) }
+    if (started && !open) { await C('bsCampaigns').updateOne({ _id: cp._id }, { $set: { status: 'completed', completedAt: new Date() } }); await setBooking(cp.bookingId, 'completed'); await orders.rest(cp._id, await cfg()); const refunded = await refundUnsent(cp), r = await report(cp._id); const sb = await skipBreakdown((await C('bsCampaigns').findOne({ _id: cp._id }, { projection: { skipped: 1 } }))?.skipped || []), allReplies = r.replies + (r.kept || 0); if (cp.valRemoved) await notify(cp.cid, 'campaign', 'n_saved', [cp.valRemoved, cp.valSaved || 0, cp.valFee || 0], { campaignId: cp._id }); await notify(cp.cid, 'campaign', 'n_done', [cp.name, r.sent, r.failed, r.rejected + (r.blocked || 0), allReplies, r.skipped, refunded || 0, sb.landline], { campaignId: cp._id }); await nextSteps(cp); alert(`✅ <b>Campaign completed</b>\n👤 ${await userTag(cp.cid)} (${cp.cid})\n📋 ${cp.name}\n🆔 <code>${cp._id}</code>\n📥 ${r.sent + r.failed + r.rejected + (r.blocked || 0) + r.skipped} numbers${r.skipped ? ` · 🚫 ${r.skipped} skipped (${[['landline', 'landlines'], ['voip', 'VoIP'], ['invalid', 'invalid'], ['other', 'other']].filter(([k]) => sb[k]).map(([k, l]) => `${sb[k]} ${l}`).join(', ')})` : ''}\n📊 ${r.sent} sent · ${r.failed} failed · ${allReplies} replies${r.kept ? ` (${r.kept} not forwarded — replies off)` : ''} · ⛔ ${r.optOuts} opt-outs${cp.valRemoved ? `\n✅ validation removed ${cp.valRemoved} numbers · saved the customer $${cp.valSaved || 0}` : ''}\n💵 cost $${r.cost}${r.costPerReply != null ? ` · $${r.costPerReply}/reply` : ''}${refunded ? `\n↩️ $${refunded} refunded` : ''}`); const total = r.sent + r.failed + r.rejected + (r.blocked || 0); if (!(cp.blockedVersions || []).length && !r.blocked && total && r.sent / total >= CHANNEL_MIN_RATE) await C('bsNotify').insertOne({ brand: 'Nomadly', type: 'channel_campaign', campaign: { id: String(cp._id), sent: r.sent, total: r.sent + r.failed + r.rejected + (r.blocked || 0), replies: allReplies, minutes: cp.startedAt ? (Date.now() - new Date(cp.startedAt).getTime()) / MIN : null }, sent: false, at: new Date() }).catch(() => {}); await C('bsReviews').insertOne({ _id: `cpr_${cp._id}`, kind: 'campaign', cid: cp.cid, campaignId: cp._id, name: cp.name, status: 'waiting', at: new Date(), dueAt: new Date() }).catch(() => {}) }
   }
 }
 // Spenza tells each account's real SMS limit in X-RateLimit-* headers: adopt a changed limit as that account's rate (so capacity,
@@ -2272,15 +2272,19 @@ async function onWebhook(raw, headers, body, { verified = false } = {}) {
   await C('bsSessions').updateOne({ _id: s._id }, { $set: { lastActivityAt: new Date() } })
   const outQ = { cid, to: x.from, direction: 'out', system: { $ne: true }, status: { $in: ['sent', 'delivered', 'submitted'] } }
   const last = (await C('bsMessages').findOne({ ...outQ, esimId: e._id }, { sort: { submittedAt: -1 } })) || (await C('bsMessages').findOne(outQ, { sort: { submittedAt: -1 } }))
-  const lastCp = last?.campaignId ? await C('bsCampaigns').findOne({ _id: last.campaignId }, { projection: { replies: 1 } }) : null, forward = !lastCp || lastCp.replies === true
-  await C('bsMessages').insertOne({ _id: id('m'), cid, brand: cid.split(':')[0], sessionId: s._id, esimId: e._id, from: x.from, to: x.to, body: x.text, direction: 'in', status: forward ? 'received' : 'kept', forwarded: forward, campaignId: last?.campaignId || null, providerMessageId: x.providerId, createdAt: new Date() })
+  const lastCp = last?.campaignId ? await C('bsCampaigns').findOne({ _id: last.campaignId }, { projection: { replies: 1 } }) : null
+  let forward = !lastCp || lastCp.replies === true, sample = false
+  // Campaign without the replies add-on: its first reply is shown free (proves it's two-way), the rest wait to be unlocked.
+  if (!forward && !isStop && (await C('bsCampaigns').updateOne({ _id: lastCp._id, sampleShown: { $ne: true } }, { $set: { sampleShown: true, sampleAt: new Date() } })).modifiedCount) forward = sample = true
+  await C('bsMessages').insertOne({ _id: id('m'), cid, brand: cid.split(':')[0], sessionId: s._id, esimId: e._id, from: x.from, to: x.to, body: x.text, direction: 'in', status: forward ? 'received' : 'kept', forwarded: forward, ...(sample ? { sample: true } : {}), campaignId: last?.campaignId || null, providerMessageId: x.providerId, createdAt: new Date() })
   if (last?.campaignId) await C('bsCampaigns').updateOne({ _id: last.campaignId }, { $inc: { 'stats.replies': 1 } })
   if (isStop) {
     await C('bsSuppression').updateOne({ cid: '*', phone: x.from }, { $set: { by: cid } })
     if (last?.campaignId) await C('bsCampaigns').updateOne({ _id: last.campaignId }, { $inc: { 'stats.optOuts': 1 } })
     await optOutWatch(cid)
   }
-  if (forward) await notify(cid, 'inbound', isStop ? 'n_inbound_stop' : 'n_inbound', [x.from, x.text], { sessionId: s._id, from: x.from, canReply: !isStop && (!lastCp || lastCp.replies === true) })
+  if (sample) await notify(cid, 'inbound', 'n_inbound_sample', [x.from, x.text, (await cfg()).replyFee], { sessionId: s._id, from: x.from, canReply: false, campaignId: lastCp._id, buttons: [[{ k: 'unlock_btn', a: [(await cfg()).replyFee], d: `bse-unlock:${lastCp._id}` }]] })
+  else if (forward) await notify(cid, 'inbound', isStop ? 'n_inbound_stop' : 'n_inbound', [x.from, x.text], { sessionId: s._id, from: x.from, canReply: !isStop && (!lastCp || lastCp.replies === true) })
   await C('bsWebhooks').updateOne({ _id: key }, { $set: { status: forward ? 'routed' : 'kept', cid } }); return { status: 200 }
 }
 // Many opt-outs in a day → admin alert (suspension stays a human decision).
@@ -2373,6 +2377,56 @@ async function skipBreakdown(skipped = []) {
   }
   out.other += Math.max(0, skipped.length - Object.values(out).reduce((a, b) => a + b, 0))
   return out
+}
+// ---------- return usage: locked replies, send again, text those who replied, 7-day follow-up ----------
+const sentTo = async (campaignId) => {
+  const nums = await C('bsMessages').distinct('to', { campaignId, direction: 'out', test: { $ne: true }, system: { $ne: true }, status: { $in: ['sent', 'delivered', 'submitted'] } })
+  const sup = new Set(await C('bsSuppression').distinct('phone', { phone: { $in: nums } })); return nums.filter(n => !sup.has(n))
+}
+const repliersOf = async (campaignId) => {
+  const ins = await C('bsMessages').find({ campaignId, direction: 'in' }, { projection: { from: 1, body: 1 } }).toArray()
+  const sup = new Set(await C('bsSuppression').distinct('phone', { phone: { $in: ins.map(m => m.from) } }))
+  return [...new Set(ins.filter(m => !STOP.test(kw(m.body)) && !sup.has(m.from)).map(m => m.from))]
+}
+const keptOf = (campaignId) => C('bsMessages').countDocuments({ campaignId, direction: 'in', status: 'kept' })
+async function nextSteps(cp) {
+  const c = await cfg(), kept = cp.replies ? 0 : await keptOf(cp._id), rp = (await repliersOf(cp._id)).length
+  if (kept) await notify(cp.cid, 'campaign', 'n_replies_locked', [kept, c.replyFee], { campaignId: cp._id, buttons: [[{ k: 'unlock_btn', a: [c.replyFee], d: `bse-unlock:${cp._id}` }]] })
+  if (!cp.cid.startsWith('CloudIVR:')) await notify(cp.cid, 'campaign', 'n_next', [cp.name], // web shows these as buttons on the campaign card
+    { campaignId: cp._id, buttons: [[{ k: 'again_btn', d: `bse-again:${cp._id}` }], ...(rp ? [[{ k: 'fu_btn', a: [rp], d: `bse-fu:${cp._id}` }]] : [])] })
+}
+// Unlock = the replies add-on bought after the fact (caller charged replyFee): held replies are delivered, new ones flow.
+async function unlockReplies(cid, campaignId) {
+  const r = await C('bsCampaigns').updateOne({ _id: campaignId, cid, replies: { $ne: true } }, { $set: { replies: true, repliesUnlockedAt: new Date() } })
+  if (!r.matchedCount) return E((await C('bsCampaigns').findOne({ _id: campaignId, cid })) ? 'err_unlock_done' : 'not_found')
+  const held = await C('bsMessages').find({ campaignId, cid, direction: 'in', status: 'kept' }).sort({ createdAt: 1 }).toArray()
+  await C('bsMessages').updateMany({ _id: { $in: held.map(m => m._id) } }, { $set: { status: 'received', forwarded: true, unlockedAt: new Date() } })
+  await notify(cid, 'campaign', 'n_unlocked', [held.length], { campaignId })
+  for (const m of held.slice(0, 30)) await notify(cid, 'inbound', 'n_inbound', [m.from, m.body], { sessionId: m.sessionId, from: m.from, canReply: !STOP.test(kw(m.body)) })
+  if (held.length > 30) await notify(cid, 'campaign', 'n_unlocked_more', [held.length - 30], { campaignId })
+  audit('replies_unlocked', { cid, campaignId, n: held.length }); return { ok: true, n: held.length }
+}
+async function unlockQuote(cid, campaignId) {
+  const cp = await C('bsCampaigns').findOne({ _id: campaignId, cid }); if (!cp) return E('not_found'); if (cp.replies) return E('err_unlock_done')
+  return { ok: true, fee: (await cfg()).replyFee, kept: await keptOf(campaignId) }
+}
+// Send again / text those who replied: the numbers + text to start a new campaign from (the wizard then tests, schedules, pays).
+async function againFrom(cid, campaignId, kind = 'again') {
+  const cp = campaignId ? await C('bsCampaigns').findOne({ _id: campaignId, cid }) : await C('bsCampaigns').findOne({ cid, status: 'completed' }, { sort: { completedAt: -1 } })
+  if (!cp) return E(campaignId ? 'not_found' : 'err_no_last')
+  const contacts = kind === 'repliers' ? await repliersOf(cp._id) : await sentTo(cp._id)
+  if (!contacts.length) return E(kind === 'repliers' ? 'err_no_repliers' : 'err_no_last')
+  return { ok: true, campaign: cp, contacts, content: cp.content, optOut: cp.optOut !== false, followUp: kind === 'repliers' }
+}
+// A week after a customer's last campaign finished (and nothing newer): one reminder with its results and "Send again".
+async function followUps() {
+  const from = new Date(Date.now() - 8 * DAY), to = new Date(Date.now() - 7 * DAY)
+  for (const cp of await C('bsCampaigns').find({ status: 'completed', completedAt: { $gt: from, $lte: to }, followUpAt: null }).toArray()) {
+    if (!(await C('bsCampaigns').updateOne({ _id: cp._id, followUpAt: null }, { $set: { followUpAt: new Date() } })).modifiedCount) continue
+    if (await C('bsCampaigns').findOne({ cid: cp.cid, createdAt: { $gt: cp.createdAt }, status: { $ne: 'draft' } }, { projection: { _id: 1 } })) continue
+    const r = await report(cp._id)
+    await notify(cp.cid, 'campaign', 'n_followup', [cp.name, r.sent, r.replies + (r.kept || 0)], { campaignId: cp._id, buttons: [[{ k: 'again_btn', d: `bse-again:${cp._id}` }]] })
+  }
 }
 async function report(campaignId) {
   const rows = await C('bsMessages').aggregate([{ $match: { campaignId, test: { $ne: true } } }, { $group: { _id: { d: '$direction', s: '$status' }, n: { $sum: 1 } } }]).toArray()
@@ -2531,7 +2585,7 @@ function init({ db, log = console.log, notifyAdmin }) {
     bootstrap().catch(e => log(`[BulkESIM] bootstrap: ${e.message}`))
     ensureStatusWebhook().catch(e => log(`[BulkESIM] status webhook: ${e.message}`))
     setInterval(tick, 2000)
-    every(2 * MIN, creditWatch, 'credit'); every(5 * MIN, syncInventory, 'sync'); every(MIN, async () => { await finishCampaigns(); await expireHolds(); const c = await cfg(); await checkTimeouts(c); await finishRound(); await holdSpent(c); await spentRemind(c); await dlrWatch(); await volumeChecks(c); await warmBookings(c); if (c.route === 'phones') { await GW.watch(alert, once, phoneBack); await awaitRetry(c) } }, 'campaigns')
+    every(2 * MIN, creditWatch, 'credit'); every(HOUR, followUps, 'followups'); every(5 * MIN, syncInventory, 'sync'); every(MIN, async () => { await finishCampaigns(); await expireHolds(); const c = await cfg(); await checkTimeouts(c); await finishRound(); await holdSpent(c); await spentRemind(c); await dlrWatch(); await volumeChecks(c); await warmBookings(c); if (c.route === 'phones') { await GW.watch(alert, once, phoneBack); await awaitRetry(c) } }, 'campaigns')
     every(10 * MIN, healthCheck, 'health'); every(30 * MIN, async () => checkDigest(await cfg()), 'checkDigest'); every(MIN, async () => recheckPaused(await cfg()), 'recheckPaused'); every(2 * MIN, provisionCheck, 'provisionCheck'); every(5 * MIN, dailyTesterRenumber, 'testerRenumber'); every(2 * MIN, processLineQueue, 'lineQueue'); every(30 * MIN, autoscale, 'autoscale'); every(HOUR, async () => cancelDead(await cfg()), 'cancelDead'); every(10 * MIN, async () => { const c = await cfg(); if (c.perOrderSims) await ensureRoles(c, { monitor: false }); await orders.sweep(c) }, 'orders'); every(10 * MIN, linkSweep, 'linkSweep')
     log(`[BulkESIM] engine ready (${P.dry() ? 'simulated provider' : 'live Spenza'}${url ? ', shared DB' : ''})`)
   })
@@ -2541,4 +2595,4 @@ const db = () => S.db
 // Live (non-simulated) use needs the shared database so all bots use one pool and one Spenza rate limit.
 const configured = () => P.configured() && (P.dry() || !!process.env.BULK_ESIM_MONGO_URL)
 orders = require('./orders').createOrders({ C, P, DAY, HOUR, GONE, USABLE, lock, unlock, setEsim, setBooking, provisionOne, cancelBooking, notify, alert, audit, esc, userTag, planCost: () => planCost(), log: (m) => (S?.log || console.log)(m) })
-module.exports = { checkNewLines, reconcilePhoneTester, segs, lineFailed, recheckPaused, campaignsClosed, setCampaignsClosed, joinWaitlist, onWaitlist, waitlistCount, notifyWaitlist, phoneToday, recordStatus, setRoute, gateway: GW, REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, checkDigest, checkRound, finishRound, spendLine, spentLines, spentRemind, holdSpent, pickEsim, syncAccount, freshSenders, phoneBack, awaitRetry, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
+module.exports = { keptOf, unlockReplies, unlockQuote, againFrom, followUps, nextSteps, repliersOf, checkNewLines, reconcilePhoneTester, segs, lineFailed, recheckPaused, campaignsClosed, setCampaignsClosed, joinWaitlist, onWaitlist, waitlistCount, notifyWaitlist, phoneToday, recordStatus, setRoute, gateway: GW, REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, checkDigest, checkRound, finishRound, spendLine, spentLines, spentRemind, holdSpent, pickEsim, syncAccount, freshSenders, phoneBack, awaitRetry, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }

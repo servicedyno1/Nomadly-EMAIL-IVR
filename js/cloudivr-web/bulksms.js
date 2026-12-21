@@ -77,7 +77,7 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
       const c = await B.cfg(), cps = await B.db().collection('bsCampaigns').find({ cid, status: { $ne: 'draft' } }).sort({ createdAt: -1 }).limit(20).toArray()
       const bookings = await B.db().collection('bsBookings').find({ cid }).sort({ createdAt: -1 }).limit(20).toArray()
       const campaigns = []
-      for (const cp of cps) { const b = bookings.find(x => x.campaignId === cp._id); campaigns.push({ ...pub(cp), report: await B.report(cp._id).catch(() => null), booking: b ? { id: b._id, code: b._id.slice(-6), status: b.status, date: B.etParts(b.startAt).date, hour: B.etParts(b.startAt).hour, startsAt: b.startAt, mode: b.mode, price: b.price, end: b.estimatedCompletion } : null }) }
+      for (const cp of cps) { const b = bookings.find(x => x.campaignId === cp._id); campaigns.push({ ...pub(cp), kept: cp.replies ? 0 : await B.keptOf(cp._id).catch(() => 0), repliers: cp.status === 'completed' ? (await B.repliersOf(cp._id).catch(() => [])).length : 0, report: await B.report(cp._id).catch(() => null), booking: b ? { id: b._id, code: b._id.slice(-6), status: b.status, date: B.etParts(b.startAt).date, hour: B.etParts(b.startAt).hour, startsAt: b.startAt, mode: b.mode, price: b.price, end: b.estimatedCompletion } : null }) }
       const bill = await B.singleTextMode(cid).catch(() => ({ paid: false }))
       res.json({ campaignsClosed: await B.campaignsClosed().catch(() => false), waitlisted: await B.onWaitlist(cid).catch(() => false), ready: await B.ready(), window: await B.sendWindow(), usage: await B.usage(cid), balance: r2(await w.balance(req.webChatId).catch(() => 0)),
         prices: { plain: c.pricePlain, link: c.priceLink, minVolume: c.minVolume, maxVolume: c.maxVolume, replyFee: c.replyFee, discountPct: c.scheduleDiscountPct, discountHours: c.scheduleMinHours, quietStart: c.quietStart, quietEnd: c.quietEnd, sessionHours: c.sessionHours },
@@ -123,6 +123,28 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
       const cr = await B.createCampaign(cid, { name: String(b.name || k.parts[0]).slice(0, 40), content: k.parts, contacts: d.contacts, skip: d.skip || [], linksUnchecked: !!sc.unchecked, optOut, consent: true })
       if (cr.error) return fail(res, cr)
       await drafts().deleteOne({ _id: cid })
+      const c = await B.cfg(), o = await B.testOffer(cid)
+      res.json({ ok: true, campaign: { ...pub(cr.campaign), price: await price(cr.campaign), unit: unit(c, cr.campaign.withLinks) }, test: { free: o.free, barred: !!o.barred, perDay: c.testsPerDay, on: !!(await B.ready()).test } })
+    }))
+    // Finished campaign → unlock held replies (replyFee from the wallet), send again, or text the people who replied.
+    r.post('/bulksms/campaigns/:id/unlock-replies', h(async (req, res) => {
+      const cid = cidOf(req), q = await B.unlockQuote(cid, req.params.id); if (q.error) return fail(res, q)
+      const bal = r2(await w.balance(req.webChatId).catch(() => 0))
+      if (bal < q.fee || !(await debit(req.webChatId, q.fee))) return res.status(402).json({ error: 'low_balance', message: `Unlocking replies costs ${'$'}${q.fee}; your wallet has ${'$'}${bal}.` })
+      const u = await B.unlockReplies(cid, req.params.id); if (u.error) { await credit(req.webChatId, q.fee).catch(() => {}); return fail(res, u) }
+      res.json({ ok: true, unlocked: u.n })
+    }))
+    r.post('/bulksms/campaigns/:id/again', noCamp, h(async (req, res) => {
+      const cid = cidOf(req), b = req.body || {}, kind = b.kind === 'repliers' ? 'repliers' : 'again', a = await B.againFrom(cid, req.params.id, kind); if (a.error) return fail(res, a)
+      let content = a.content
+      if (kind === 'repliers') {
+        const k = B.checkContent(String(b.text || ''), undefined, a.optOut); if (k.error) return fail(res, k)
+        const scam = scamOf(k.parts); if (scam) return res.status(400).json(scam)
+        const sc = await B.screenContent(cid, k.parts); if (sc.error) return fail(res, sc)
+        content = k.parts
+      }
+      const cr = await B.createCampaign(cid, { name: String(content[0]).slice(0, 40), content, contacts: a.contacts, optOut: a.optOut, consent: true, validated: true, followUp: a.followUp })
+      if (cr.error) return fail(res, cr)
       const c = await B.cfg(), o = await B.testOffer(cid)
       res.json({ ok: true, campaign: { ...pub(cr.campaign), price: await price(cr.campaign), unit: unit(c, cr.campaign.withLinks) }, test: { free: o.free, barred: !!o.barred, perDay: c.testsPerDay, on: !!(await B.ready()).test } })
     }))
