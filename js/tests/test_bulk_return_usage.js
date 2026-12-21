@@ -39,7 +39,12 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     ok(cr.campaign && cr.campaign.volume >= 2, 'follow-up campaign below the minimum is allowed', JSON.stringify(cr.error || cr.campaign?.volume))
     const cr2 = await B.createCampaign(cid, { name: 'x', content: ['Hello'], contacts: f.contacts, consent: true, validated: true })
     ok(cr2.error === 'err_few', 'normal campaign still needs the minimum', cr2.error)
-    if (cr.campaign) await C('bsCampaigns').deleteOne({ _id: cr.campaign._id })
+    const cr3 = await B.createCampaign(cid, { name: 'fu2', content: ['Thanks again'], contacts: f.contacts, consent: true, validated: true, followUp: true })
+    const old = await C('bsCampaigns').findOne({ _id: cr.campaign._id })
+    ok(old.status === 'cancelled' && old.cancelReason === 'superseded' && cr3.campaign?.fromAgain, 'a new Send again replaces the earlier unbooked draft', old.status)
+    await C('bsCampaigns').deleteMany({ _id: { $in: [cr.campaign._id, cr3.campaign._id] } })
+    await C('bsCampaigns').updateOne({ _id: cp }, { $set: { completedAt: new Date(Date.now() - 12 * 864e5) } }) // worker was down: still caught up
+    await C('bsCampaigns').insertOne({ _id: `${cp}x`, cid, name: 'Cancelled one', status: 'cancelled', createdAt: new Date(), content: ['x'] })
     await B.followUps(); await B.followUps()
     ok((await C('bsNotify').countDocuments({ chatId: `ru${R}`, key: 'n_followup' })) === 1, '7-day follow-up sent exactly once')
   } catch (e) { fail++; console.log('❌ crashed', e.stack) } finally {
