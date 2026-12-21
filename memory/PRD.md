@@ -1368,3 +1368,5 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - 7-day follow-up (followUps hourly): one reminder with results + Send again, if no newer campaign.
 - Testing agent fixed: distinct() not allowed on strict Mongo client (distinctOf aggregate), bot TDZ (unitOf/testKb).
 - Open: drafts from repeated Send again clicks not cleaned; window.prompt for repliers text; header wallet chip not refreshed after unlock; follow-up skipped if worker down >1 day; old distinct() in claim().
+- 2026-12-21 "Fix all": web RepliersDialog (styled, char count, opt-out preview, resets per campaign), styled unlock confirm + header balance refresh, card shows "N replies (M locked)", superseded Send-again drafts stay hidden drafts (superseded:true), followUps catch-up 7–30 days but only for campaigns finished after first run (bsConfig followUpsSince, no first-deploy burst).
+- Open (design): wizard "Change the text" after Send again starts with an empty text box.

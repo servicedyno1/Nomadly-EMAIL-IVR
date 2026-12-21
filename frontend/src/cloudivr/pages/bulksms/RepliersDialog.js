@@ -9,7 +9,7 @@ export function RepliersDialog({ campaign, onClose, onSend, busy }) {
   const opt = campaign?.optOut !== false, max = opt ? 160 - OPT.length - 1 : 160, left = max - text.length;
   return (
     <Dialog open={!!campaign} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent data-testid="bulksms-repliers-dialog">
+      <DialogContent className="civr !min-h-0 content-start max-w-lg" data-testid="bulksms-repliers-dialog">
         <DialogHeader>
           <DialogTitle>Text the {campaign?.repliers} who replied</DialogTitle>
           <DialogDescription>They answered “{campaign?.name}”. Keep it short and personal.</DialogDescription>

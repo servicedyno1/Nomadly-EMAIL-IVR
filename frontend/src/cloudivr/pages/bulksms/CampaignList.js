@@ -48,7 +48,7 @@ export function CampaignList({ campaigns, onNew, onChange, newLabel, onAgain, re
           </div>
         );
       })}
-      <RepliersDialog campaign={compose} busy={!!busy} onClose={() => setCompose(null)} onSend={(text) => again(compose, 'repliers', text)} />
+      <RepliersDialog key={compose?.id || 'none'} campaign={compose} busy={!!busy} onClose={() => setCompose(null)} onSend={(text) => again(compose, 'repliers', text)} />
     </div>
   );
 }

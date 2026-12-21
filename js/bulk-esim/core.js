@@ -1452,10 +1452,10 @@ async function createCampaign(cid, { name, content, contacts, withLinks, optOut 
   if (!send.length) return E('err_no_mobile')
   const doc = { _id: id('cp'), cid, name: String(name || 'Campaign').slice(0, 60), content: k.parts, withLinks: k.withLinks, optOut: k.optOut, replies: !!replies, consentAt: new Date(), validated: !!validated, ...(validate && !validated ? { validate: true, valFee: Math.round(n * VAL_RATE() * 100) / 100 } : {}), contacts: send, skipped, linksUnchecked: !!(linksUnchecked && k.withLinks), dropped: contacts.length - n, parts: total, uploadId, volume: n, status: 'draft', testsUsed: 0, stats: { queued: 0, sent: 0, failed: 0, rejected: 0, replies: 0, optOuts: 0, skipped: skipped.length }, createdAt: new Date() }
   if (followUp) { // a new Send again / Text repliers replaces the customer's earlier unbooked one, so taps don't pile up drafts
-    const old = await C('bsCampaigns').find({ cid, status: 'draft', fromAgain: true }, { projection: { _id: 1 } }).toArray()
+    const old = await C('bsCampaigns').find({ cid, status: 'draft', fromAgain: true, superseded: { $ne: true } }, { projection: { _id: 1 } }).toArray()
     const booked = new Set((await C('bsBookings').find({ campaignId: { $in: old.map(o => o._id) } }, { projection: { campaignId: 1 } }).toArray()).map(b => b.campaignId))
     const drop = old.map(o => o._id).filter(x => !booked.has(x))
-    if (drop.length) await C('bsCampaigns').updateMany({ _id: { $in: drop }, status: 'draft' }, { $set: { status: 'cancelled', cancelReason: 'superseded', cancelledAt: new Date() } })
+    if (drop.length) await C('bsCampaigns').updateMany({ _id: { $in: drop }, status: 'draft' }, { $set: { superseded: true, supersededAt: new Date() } }) // stays a hidden draft: no extra cards in campaign lists
     doc.fromAgain = true
   }
   await C('bsCampaigns').insertOne(doc); return { campaign: doc }
@@ -2430,7 +2430,10 @@ async function againFrom(cid, campaignId, kind = 'again') {
 }
 // A week after a customer's last campaign finished (and nothing newer): one reminder with its results and "Send again".
 async function followUps() {
-  const from = new Date(Date.now() - 30 * DAY), to = new Date(Date.now() - 7 * DAY) // catches up after downtime (up to 30 days)
+  // Catches up after downtime (up to 30 days) — but only for campaigns finished after the feature went live (no first-deploy burst).
+  const since = (await C('bsConfig').findOneAndUpdate({ _id: 'followUpsSince' }, { $setOnInsert: { at: new Date() } }, { upsert: true, returnDocument: 'after' }))
+  const sinceAt = (since && since.ok !== undefined ? since.value : since)?.at || new Date()
+  const from = new Date(Math.max(Date.now() - 30 * DAY, +new Date(sinceAt))), to = new Date(Date.now() - 7 * DAY)
   for (const cp of await C('bsCampaigns').find({ status: 'completed', completedAt: { $gt: from, $lte: to }, followUpAt: null }).toArray()) {
     if (!(await C('bsCampaigns').updateOne({ _id: cp._id, followUpAt: null }, { $set: { followUpAt: new Date() } })).modifiedCount) continue
     if (await C('bsCampaigns').findOne({ cid: cp.cid, createdAt: { $gt: cp.createdAt }, status: { $nin: ['draft', 'cancelled'] } }, { projection: { _id: 1 } })) continue

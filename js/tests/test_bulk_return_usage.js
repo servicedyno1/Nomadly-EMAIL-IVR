@@ -41,11 +41,13 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     ok(cr2.error === 'err_few', 'normal campaign still needs the minimum', cr2.error)
     const cr3 = await B.createCampaign(cid, { name: 'fu2', content: ['Thanks again'], contacts: f.contacts, consent: true, validated: true, followUp: true })
     const old = await C('bsCampaigns').findOne({ _id: cr.campaign._id })
-    ok(old.status === 'cancelled' && old.cancelReason === 'superseded' && cr3.campaign?.fromAgain, 'a new Send again replaces the earlier unbooked draft', old.status)
+    ok(old.status === 'draft' && old.superseded && cr3.campaign?.fromAgain, 'a new Send again replaces the earlier unbooked draft', old.status)
     await C('bsCampaigns').deleteMany({ _id: { $in: [cr.campaign._id, cr3.campaign._id] } })
     await C('bsCampaigns').updateOne({ _id: cp }, { $set: { completedAt: new Date(Date.now() - 12 * 864e5) } }) // worker was down: still caught up
     await C('bsCampaigns').insertOne({ _id: `${cp}x`, cid, name: 'Cancelled one', status: 'cancelled', createdAt: new Date(), content: ['x'] })
+    const prevSince = await C('bsConfig').findOne({ _id: 'followUpsSince' }); await C('bsConfig').updateOne({ _id: 'followUpsSince' }, { $set: { at: new Date(Date.now() - 40 * 864e5) } }, { upsert: true })
     await B.followUps(); await B.followUps()
+    if (prevSince) await C('bsConfig').replaceOne({ _id: 'followUpsSince' }, prevSince); else await C('bsConfig').deleteOne({ _id: 'followUpsSince' })
     ok((await C('bsNotify').countDocuments({ chatId: `ru${R}`, key: 'n_followup' })) === 1, '7-day follow-up sent exactly once')
   } catch (e) { fail++; console.log('❌ crashed', e.stack) } finally {
     await C('bsMessages').deleteMany({ cid }); await C('bsSessions').deleteMany({ cid }); await C('bsCampaigns').deleteMany({ cid }); await C('bsNotify').deleteMany({ chatId: `ru${R}` })

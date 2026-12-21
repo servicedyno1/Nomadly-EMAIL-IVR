@@ -1,0 +1,38 @@
+{
+  "summary": "Retested the BulkSMS 'Fix all' round on the local DB only (core, bot, CloudIVR web API and UI). Everything requested works. The new repliers dialog was showing unstyled, and T1 fixed it. One new defect is still open: superseded drafts show up as 'cancelled' cards. Results: core 16/16, bot 15/15, previous web pytest 9/9, new core fixes test 11/12, new web pytest 4/5. Both failures are the same defect. Web UI checks: repliers dialog (count 138 when empty, 160 minus the 22-character opt-out line; over-limit message; preview with 'Reply STOP to opt out'; Cancel; Continue opens the wizard at Test with 3 numbers / $0.30). Unlock now uses the styled confirm (no native window.confirm) and the header balance goes from $64.63 to $44.63 within 1.5 s. The card shows '3 replies (2 locked)' and then '3 replies' after unlock. 'Change the text' after Send again keeps the 120 numbers. Supersede works: unbooked earlier fromAgain drafts are cancelled with reason superseded; booked drafts, normal drafts and other customers' drafts are left alone. followUps() catches up campaigns finished 20 days ago exactly once, skips 35-day-old and 5-day-old ones, and newer draft/cancelled campaigns no longer block it while a newer completed one does. Before testing, the nodejs supervisor process was running stale code (core.js mtime was later than the process start; campaigns were created without fromAgain). T1 restarted nodejs.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/cloudivr-web/bulksms (campaign list) + bot 'Progress' (bot.js:129, limit 5) + admin list (bot.js:644) + ai-support.js:1742", "issue": "Superseded fromAgain drafts are now status 'cancelled'. These lists only filter status != 'draft', so every extra Send again / Text repliers / 'Change the text' tap adds a 'cancelled · 0 sent · N waiting' card. Reproduced on web: two taps put a cancelled card above the real campaign. In the bot's 5-item Progress list this can push real campaigns out of view. Fix: also exclude cancelReason:'superseded', e.g. find({ cid, status: { $ne: 'draft' }, cancelReason: { $ne: 'superseded' } })."},
+      {"endpoint": "followUps() 30-day window", "issue": "On the first deploy, every customer whose latest campaign finished 7–30 days ago and has followUpAt null gets a reminder in the same hourly tick (a one-time burst). This is probably fine, but be aware of it before going live, or backfill followUpAt for campaigns completed before the deploy."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "RepliersDialog", "issue": "FIXED by T1. DialogContent is portaled outside the .civr root and had no 'civr' class. The civr-btn and civr-input styles did not apply: Cancel/Continue showed as plain text, the textarea had no padding, and card content showed through. Added className='civr !min-h-0 content-start max-w-lg', the same as CallerIdPick/AudioAdd. Verified styled: primary button rgb(30,64,175).", "selector": "[data-testid=bulksms-repliers-dialog]", "priority": "MEDIUM"},
+      {"component": "CampaignList", "issue": "Superseded drafts show as 'cancelled' cards with 'N waiting'. Root cause is the backend list filter (see backend minor).", "selector": "[data-testid^=bulksms-campaign-report-]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "RepliersDialog", "issues": ["The text you typed stays after Cancel and reopen, even for a different campaign, because the dialog stays mounted and useState persists. Consider resetting it on open (key={campaign?.id})."]},
+      {"screen": "Wizard Message step after 'Change the text'", "issues": ["The textarea is empty: the previous text is not filled in. It shows '22 characters · 0 texts per number · ≈ $0.00' while empty. Consider filling in the previous text."]}
+    ]
+  },
+  "test_report_links": ["/app/js/tests/test_bulk_return_usage.js", "/app/js/tests/test_bulk_return_usage_bot.js", "/app/js/tests/test_bulk_return_usage_fixes.js", "/app/backend/tests/test_cloudivr_bulksms_return_usage.py", "/app/backend/tests/test_cloudivr_bulksms_fixall.py", "/app/test_reports/pytest/pytest_fixall.xml", "/app/test_reports/pytest/pytest_return_usage.xml"],
+  "action_items": [
+    "Hide superseded drafts in every campaign list: web GET /bulksms (js/cloudivr-web/bulksms.js:77), bot Progress (js/bulk-esim/bot.js:129), admin list (bot.js:644) and ai-support.js:1742. Add cancelReason: { $ne: 'superseded' }.",
+    "Optional: reset the RepliersDialog text on open; fill in the previous text in the wizard after 'Change the text'; decide whether to backfill followUpAt to avoid the first-deploy reminder burst.",
+    "Restart the nodejs supervisor program after any js/ change (no hot reload). The stale process made the supersede fix look broken until restart.",
+    "The test account civr.uxtest wallet is down to $44.63 (each seed + unlock costs $20). Top it up before the next rounds."
+  ],
+  "critical_code_review_comments": [
+    "createCampaign supersede: the booking lookup and updateMany are not atomic with createBooking. A booking created at the same moment for an old draft could have its campaign cancelled underneath it. The race is low-risk, but filtering by 'no booking' inside the update or re-checking would be safer.",
+    "core.js is 2600+ lines and bot/web list queries are duplicated. A shared visibleCampaigns(cid) helper would have avoided the supersede-visibility miss."
+  ],
+  "updated_files": ["/app/frontend/src/cloudivr/pages/bulksms/RepliersDialog.js", "/app/js/tests/test_bulk_return_usage_fixes.js", "/app/backend/tests/test_cloudivr_bulksms_fixall.py"],
+  "success_rate": {"backend": "95% (55/56 node+pytest checks; 1 defect seen in 2 tests)", "frontend": "92% (all requested flows pass; superseded card visible)"},
+  "seed_data_creation": "Re-seeded with node js/tests/seed_web_return_usage.js (cp_TEST_t1web: 1 sample + 2 locked replies), so it is in its fresh locked state. Deleted the again/repliers campaigns and bsDrafts that T1 created for CloudIVR:5000000000000077. The node tests clean up their own random cids.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run order: restart nodejs if js/ changed → node js/tests/seed_web_return_usage.js → pytest backend/tests/test_cloudivr_bulksms_fixall.py (needs a fresh seed; the unlock is one-time) → re-seed → pytest test_cloudivr_bulksms_return_usage.py. The fixall test test_superseded_not_shown_in_list should pass once the list filter is fixed; test_bulk_return_usage_fixes.js check 6 is the same. The seed deletes only names /^TEST_/; campaigns made by /again are named after the text ('TEST winter…'), so delete them by cid + createdAt after the test. The web UI route is /cloudivr/app/bulk-sms; the styled confirm OK button is [data-testid=confirm-dialog-ok]."
+}
