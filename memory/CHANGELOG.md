@@ -4370,3 +4370,10 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - Fix (core.js recentlyLive): now requires a REAL received reply (direction:'in') within liveProofMin — outbound 'sent' no longer counts as proof. So a line whose checks stop passing AND gets no replies is suspected + paused + swap-eSIM alert (the dead-line path), even while it keeps sending outbound. A line still RECEIVING replies gets a brief grace + quiet re-check. Green alert reworded.
 - Test updated → 20/20. Worker restarted to load it; campaign cp_e6ec8258ade2 still sending (236/506), 0983 healthy.
 - Caveat: both lines are 2 SIMs in ONE phone, so the loopback check is inherently flaky. Trustworthy checks need a second phone/line (backlog: Cross-Phone Checks / Second Service SIM).
+
+## 2026-12-21 (cont 3) — Campaign completion notifications audit
+- Checked prod: DURING (n_started/n_progress at 25/50/75%) and POST (n_done + nextSteps) notices to the customer are delivering fine (sent:true; last completions Dec15-16 all fired). Current running campaigns show n_started/n_progress delivered.
+- BUG found: CHANNEL posts have NEVER landed — reviewPosts collection is empty (0 docs ever), for both review posts and campaign_done posts, despite many channel_campaign notices marked sent:true. Cause: notice dispatcher (bot.js startNotices) claims sent:true BEFORE posting, then runs post/postCampaign fire-and-forget with only console.log on error — so a failing channel send (almost certainly the bot not being an admin of the target channel, default @Hostbay; REVIEW_POST_CHANNEL unset) is silently dropped with no retry/alert.
+- Fix (bot.js): channel + channel_campaign now retry up to 5x on failure (reset sent:false until give-up) and, on give-up, alert the admin with the exact Telegram error + hint to make the bot a channel admin / set REVIEW_POST_CHANNEL. Dedup in review-post prevents double posts on retry.
+- Test: tests/test_bulk_channel_post.js 11/11. Worker restarted.
+- OUTSTANDING (user action): confirm the posting channel handle and make the bot an ADMIN of it — code can't grant that.
