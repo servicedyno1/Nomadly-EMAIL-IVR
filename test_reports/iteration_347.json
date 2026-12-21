@@ -1,0 +1,47 @@
+{
+  "summary": "Tested BulkSMS return usage: free first reply then held replies, unlock for $20, finish report next steps, Send again / Text the people who replied, Repeat last campaign, 7-day follow-up. Covered the core, the Telegram bot (new strict-client test), the CloudIVR web API (new pytest over the public URL) and the CloudIVR web UI (Playwright). Found and fixed 2 critical bugs: (1) production Mongo uses serverApi strict, which rejects distinct(), so every POST /bulksms/campaigns/:id/again returned 500, web cards always showed repliers=0, and nextSteps() would throw inside finishCampaigns; (2) Telegram Send again and Repeat last campaign crashed with a TDZ ReferenceError (unitOf/testKb used before they were declared). After the fixes: core 15/15, bot 15/15, web API 9/9, the UI flows work, and all requested regressions pass.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/cloudivr-web/bulksms/campaigns/:id/again + GET /bulksms (repliers) + core nextSteps/sentTo/repliersOf", "issue": "FIXED by T1. The new code called collection.distinct(), which the app's Mongo client rejects (serverApi strict:true, 'distinct is not in API Version 1'). The again route returned 500. Campaign cards showed repliers=0 because .catch hid the error, so 'Text the N who replied' never appeared. nextSteps() threw at campaign finish, after n_done but before the admin alert, channel post and review insert. Replaced with an aggregate-based distinctOf() helper in core.js.", "priority": "CRITICAL"},
+      {"endpoint": "Telegram bot bse-home: '__again' / 'Repeat last campaign' -> finalize()", "issue": "FIXED by T1. finalize() used const unitOf and testKb, which were declared further down in flow() (around line 157/160). Coming from the home branch threw 'Cannot access unitOf before initialization'. The draft campaign was created but the user got no reply. Moved both declarations to just after RD/HK.", "priority": "CRITICAL"}
+    ],
+    "minor": [
+      {"endpoint": "POST /bulksms/campaigns/:id/again (web) and bot __again", "issue": "Every click creates a new draft campaign and nothing cleans these up. Three clicks gave three drafts."},
+      {"endpoint": "core.js tick claim()", "issue": "Older code still calls C('bsMessages').distinct('campaignId', ...) around line 2191. This is fine only if the worker never runs on a strict client; check this."},
+      {"endpoint": "bot __again path", "issue": "If the numbers that were actually sent minus STOP fall below validatedMinVolume (100), 'Send again' says 'Only N SMS — a campaign needs at least 100' and drops the user on Step 1 Numbers. This is confusing for a one-tap Send again."},
+      {"endpoint": "followUps()", "issue": "It only sends inside a 7–8 day window (checked hourly). If the worker is down for more than a day, the reminder is skipped for good. Cancelled campaigns also count as 'newer' and suppress the reminder."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Wizard (started from Send again / Text the N who replied)", "issue": "On Step 3, 'Change the text' calls restart(). list is null, so the user lands on Step 1 Numbers with an empty list and loses the previous campaign's numbers. The /again route also never writes bsDrafts, so Step 2 would have no numbers either.", "selector": "Wizard StepTest onEdit/restart", "priority": "HIGH"},
+      {"component": "Header wallet chip", "issue": "After an unlock, the page balance shows $104.63 but the top header still shows $124.63 until the page reloads.", "selector": "header balance", "priority": "LOW"},
+      {"component": "CampaignList card", "issue": "Before the unlock, the card shows no 'replies' stat even though one free reply was received and two are held. After the unlock it shows '3 replies'.", "selector": "campaign card stats", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Bulk SMS campaigns", "issues": ["Unlock uses the browser's window.confirm and 'Text the N who replied' uses window.prompt instead of a styled dialog. A one-line prompt is poor for writing an SMS: no character count, no opt-out preview."]}
+    ]
+  },
+  "test_report_links": ["/app/js/tests/test_bulk_return_usage.js", "/app/js/tests/test_bulk_return_usage_bot.js", "/app/js/tests/seed_web_return_usage.js", "/app/backend/tests/test_cloudivr_bulksms_return_usage.py", "/app/test_reports/pytest/pytest_return_usage.xml"],
+  "action_items": [
+    "Review T1's fixes in core.js (distinctOf replaces distinct in sentTo/repliersOf) and bot.js (unitOf/testKb moved up), and keep them",
+    "Never use .distinct() in BulkSMS code paths (prod is serverApi strict). Check the older distinct at core.js about line 2191",
+    "Wizard: when started from 'again', keep the numbers. Have /again write bsDrafts (contacts) and set list in the Wizard so 'Change the text' goes to Step 2 rather than an empty Step 1",
+    "Clean up or reuse draft campaigns created by repeated Send again clicks",
+    "Refresh the header wallet after an unlock; show the replies count (sample + held) on cards before the unlock",
+    "Replace window.prompt/confirm with app dialogs for unlock and the repliers text"
+  ],
+  "critical_code_review_comments": [
+    "Tests passed while prod paths broke because the test MongoClient was not strict. test_bulk_return_usage(.js/_bot.js) now connect with serverApi strict so this is caught.",
+    "The web /again route sets consent:true for the 'again' kind without asking the user again. This is acceptable because they consented before, but should be a deliberate choice.",
+    "The requested regressions test_bulk_esim_replies_variants and test_bulk_esim_admin_one run deleteMany({}) on the bs* collections of the shared local DB. They wipe all local BulkSMS state, including seeded web data."
+  ],
+  "updated_files": ["/app/js/bulk-esim/core.js", "/app/js/bulk-esim/bot.js", "/app/js/tests/test_bulk_return_usage.js (strict client)", "/app/js/tests/test_bulk_return_usage_bot.js (new)", "/app/js/tests/seed_web_return_usage.js (new)", "/app/backend/tests/test_cloudivr_bulksms_return_usage.py (new)"],
+  "success_rate": {"backend": "100% after T1 fixes (core 15/15, bot 15/15, web API 9/9, regressions all pass); 2 critical bugs found before the fixes", "frontend": "90% (Two-way line, unlock/again/repliers buttons, Send again to Step 3 and unlock all work; 'Change the text' after Send again loses the numbers)"},
+  "seed_data_creation": "Temporary seed cp_TEST_t1web for CloudIVR:5000000000000077 (node js/tests/seed_web_return_usage.js; 'clean' arg removes it). Removed after testing, along with the again drafts, notices and webNotifications it produced. The test user's wallet was restored to $124.63 (+$60 usdIn to offset three $20 unlock debits). transactions/receipt billing records from those debits may remain.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Web BulkSMS route is /cloudivr/app/bulk-sms; the API base is /api/cloudivr-web (cookie auth via /auth/login). Dismiss the 'What's new' modal (Got it). To test cards: node js/tests/seed_web_return_usage.js, then run pytest. The pytest needs a fresh seed each run because the unlock is one-time. Restart the nodejs supervisor program after changing js/ (no hot reload). The local test MongoClient must use serverApi strict to mirror prod.",
+  "rca of the issue": "(1) distinct(): _index.js creates the MongoClient with serverApi {version:'1', strict:true}, and distinct is not in Stable API v1. The new helpers sentTo/repliersOf used distinct, so they threw. Repro: POST /bulksms/campaigns/:id/again returns 500, with 'Provided apiStrict:true, but the command distinct is not in API Version 1' in nodejs.out.log. Fix: an aggregate $group helper (db.js already has the same pattern, distinctValues). (2) TDZ: in bot.js flow(), the bse-home branch (around line 102) returns finalize(), which reads const unitOf/testKb declared later in the same function scope. Repro: bot.onCallback('bse-again:<cp>') gives ReferenceError: Cannot access 'unitOf' before initialization. Fix: declare them before the branch."
+}

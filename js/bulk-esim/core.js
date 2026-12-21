@@ -2379,13 +2379,15 @@ async function skipBreakdown(skipped = []) {
   return out
 }
 // ---------- return usage: locked replies, send again, text those who replied, 7-day follow-up ----------
+// distinct() is rejected by the app's Mongo client (serverApi strict:true, not in Stable API v1) — same result via aggregate.
+const distinctOf = async (col, field, filter) => (await C(col).aggregate([{ $match: filter }, { $group: { _id: `$${field}` } }]).toArray()).map(r => r._id).filter(v => v != null)
 const sentTo = async (campaignId) => {
-  const nums = await C('bsMessages').distinct('to', { campaignId, direction: 'out', test: { $ne: true }, system: { $ne: true }, status: { $in: ['sent', 'delivered', 'submitted'] } })
-  const sup = new Set(await C('bsSuppression').distinct('phone', { phone: { $in: nums } })); return nums.filter(n => !sup.has(n))
+  const nums = await distinctOf('bsMessages', 'to', { campaignId, direction: 'out', test: { $ne: true }, system: { $ne: true }, status: { $in: ['sent', 'delivered', 'submitted'] } })
+  const sup = new Set(await distinctOf('bsSuppression', 'phone', { phone: { $in: nums } })); return nums.filter(n => !sup.has(n))
 }
 const repliersOf = async (campaignId) => {
   const ins = await C('bsMessages').find({ campaignId, direction: 'in' }, { projection: { from: 1, body: 1 } }).toArray()
-  const sup = new Set(await C('bsSuppression').distinct('phone', { phone: { $in: ins.map(m => m.from) } }))
+  const sup = new Set(await distinctOf('bsSuppression', 'phone', { phone: { $in: ins.map(m => m.from) } }))
   return [...new Set(ins.filter(m => !STOP.test(kw(m.body)) && !sup.has(m.from)).map(m => m.from))]
 }
 const keptOf = (campaignId) => C('bsMessages').countDocuments({ campaignId, direction: 'in', status: 'kept' })
@@ -2416,7 +2418,8 @@ async function againFrom(cid, campaignId, kind = 'again') {
   if (!cp) return E(campaignId ? 'not_found' : 'err_no_last')
   const contacts = kind === 'repliers' ? await repliersOf(cp._id) : await sentTo(cp._id)
   if (!contacts.length) return E(kind === 'repliers' ? 'err_no_repliers' : 'err_no_last')
-  return { ok: true, campaign: cp, contacts, content: cp.content, optOut: cp.optOut !== false, followUp: kind === 'repliers' }
+  // Both go to numbers that already took a text from us: no campaign minimum (a one-tap re-send must never bounce on it).
+  return { ok: true, campaign: cp, contacts, content: cp.content, optOut: cp.optOut !== false, followUp: true }
 }
 // A week after a customer's last campaign finished (and nothing newer): one reminder with its results and "Send again".
 async function followUps() {

@@ -8,7 +8,7 @@ const B = require('../bulk-esim/core')
 let pass = 0, fail = 0
 const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '❌'} ${m}${c ? '' : ` — ${x}`}`) }
 ;(async () => {
-  const cli = await MongoClient.connect(process.env.MONGO_URL), db = cli.db(process.env.DB_NAME)
+  const cli = await MongoClient.connect(process.env.MONGO_URL, { serverApi: { version: '1', strict: true, deprecationErrors: true } }), db = cli.db(process.env.DB_NAME)
   await B.init({ db, log: () => {}, notifyAdmin: () => {} })
   const C = (n) => db.collection(n), R = String(1000 + Math.floor(Math.random() * 8999)), cid = `Nomadly:ru${R}`, cp = `cp_ru${R}`, E1 = `ESIM-RU-${R}`
   const nums = Array.from({ length: 6 }, (_, i) => `+1212555${R.slice(0, 2)}${String(i).padStart(2, '0')}`)

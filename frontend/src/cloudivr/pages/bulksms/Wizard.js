@@ -10,7 +10,7 @@ const STEPS = ['Numbers', 'Message', 'Test', 'Send & pay'];
 // 4 steps, like the bot: numbers → message → optional test → when + pay. The campaign exists from step 3 on.
 export function Wizard({ data, onDone, start }) {
   const [step, setStep] = useState(start ? 2 : 0);
-  const [list, setList] = useState(null);
+  const [list, setList] = useState(start?.list || null);
   const [campaign, setCampaign] = useState(start?.campaign || null);
   const [test, setTest] = useState(start?.test || null);
   const restart = () => { setCampaign(null); setStep(list ? 1 : 0); };

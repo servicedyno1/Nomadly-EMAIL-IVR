@@ -97,7 +97,7 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
       if (p.contacts.length < c.minVolume) return bad(res, 'too_few', `Found ${p.contacts.length} USA/Canada mobile numbers — a campaign needs at least ${c.minVolume}.`)
       const list = p.contacts.slice(0, c.maxVolume), k = await B.checkNumbers(cid, list)
       if (!k.sendable) return bad(res, 'no_mobile', msgOf({ error: 'err_no_mobile' }))
-      await drafts().updateOne({ _id: cid }, { $set: { contacts: list, skip: k.skip, file: null, validated: false, validate: false, at: new Date() } }, { upsert: true })
+      await drafts().updateOne({ _id: cid }, { $set: { contacts: list, skip: k.skip, file: null, validated: false, validate: false, followUp: false, at: new Date() } }, { upsert: true })
       if (b.saveAs) await B.saveList(cid, list, 'web', String(b.saveAs).slice(0, 40))
       res.json({ ok: true, n: list.length, dropped: p.contacts.length - list.length, sendable: k.sendable, skipped: k.skip.length, counts: k.counts, invalid: p.invalid, duplicates: p.duplicates, optedOut: p.optedOut, fixed: p.fixed || 0, noCode: b.skipNoCode ? p.noCode : 0 })
     }))
@@ -120,7 +120,7 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
       if (k.error) return fail(res, k)
       const scam = scamOf(k.parts); if (scam) { B.adminAlert(`🚫 Web Bulk SMS scam text refused — ${cidOf(req)}: “${k.parts[0].slice(0, 160)}”`); return res.status(400).json(scam) }
       const sc = await B.screenContent(cid, k.parts); if (sc.error) return fail(res, sc)
-      const cr = await B.createCampaign(cid, { name: String(b.name || k.parts[0]).slice(0, 40), content: k.parts, contacts: d.contacts, skip: d.skip || [], linksUnchecked: !!sc.unchecked, optOut, consent: true })
+      const cr = await B.createCampaign(cid, { name: String(b.name || k.parts[0]).slice(0, 40), content: k.parts, contacts: d.contacts, skip: d.skip || [], linksUnchecked: !!sc.unchecked, optOut, consent: true, followUp: !!d.followUp })
       if (cr.error) return fail(res, cr)
       await drafts().deleteOne({ _id: cid })
       const c = await B.cfg(), o = await B.testOffer(cid)
@@ -145,8 +145,10 @@ function createBulkSms({ db, h, walletOps, log = console.log }) {
       }
       const cr = await B.createCampaign(cid, { name: String(content[0]).slice(0, 40), content, contacts: a.contacts, optOut: a.optOut, consent: true, validated: true, followUp: a.followUp })
       if (cr.error) return fail(res, cr)
+      // Keep the numbers as the draft so "Change the text" in the wizard reuses them.
+      await drafts().updateOne({ _id: cid }, { $set: { contacts: a.contacts, skip: [], followUp: true, at: new Date() } }, { upsert: true })
       const c = await B.cfg(), o = await B.testOffer(cid)
-      res.json({ ok: true, campaign: { ...pub(cr.campaign), price: await price(cr.campaign), unit: unit(c, cr.campaign.withLinks) }, test: { free: o.free, barred: !!o.barred, perDay: c.testsPerDay, on: !!(await B.ready()).test } })
+      res.json({ ok: true, list: { ok: true, n: a.contacts.length, sendable: a.contacts.length, skipped: 0, dropped: 0 }, campaign: { ...pub(cr.campaign), price: await price(cr.campaign), unit: unit(c, cr.campaign.withLinks) }, test: { free: o.free, barred: !!o.barred, perDay: c.testsPerDay, on: !!(await B.ready()).test } })
     }))
     r.get('/bulksms/campaigns/:id', h(async (req, res) => {
       const cp = await campaignOf(cidOf(req), req.params.id); if (!cp) return bad(res, 'not_found', 'Campaign not found.', 404)

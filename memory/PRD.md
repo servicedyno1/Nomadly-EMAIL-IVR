@@ -1359,3 +1359,12 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Campaigns still closed in prod (state.campaignsClosed=true, reasons []). Admin must send /bulkon after deploy (opens all 4 bots + CloudIVR web, shared state; notifies 1 waitlisted customer).
 - Open (minor): awaitRetry has no back-off/alert for lines that keep missing reconnect checks; onlinePhones() read per waiting line.
 - 2026-12-21 08:42 UTC: BulkSMS campaigns turned ON in production (state.campaignsClosed=false, reasons [], audit by agent on user request; 1 waitlisted customer notified via bsNotify). "Coming back soon" text was the campaigns_closed notice, not an outage.
+
+## 2026-12-21 — BulkSMS return usage (all 4 bots + CloudIVR web)
+- Campaign replies without the add-on: first reply shown free (sample, n_inbound_sample + unlock button), rest held ('kept'); unlock for replyFee ($20) delivers held replies (bot bse-unlock, web POST /bulksms/campaigns/:id/unlock-replies).
+- Home: "Two-way" line in all 10 home templates (5 langs × 2 sets) + web line (bulksms-two-way).
+- Finish: n_replies_locked + n_next buttons (Send again, Text the N who replied; STOP excluded). Repeat last campaign button on home (only after a completed campaign). Web cards: unlock/again/repliers buttons; Send again opens wizard at Test step, draft kept for "Change the text".
+- Send again / Text repliers: no campaign minimum (followUp flag on draft/createCampaign).
+- 7-day follow-up (followUps hourly): one reminder with results + Send again, if no newer campaign.
+- Testing agent fixed: distinct() not allowed on strict Mongo client (distinctOf aggregate), bot TDZ (unitOf/testKb).
+- Open: drafts from repeated Send again clicks not cleaned; window.prompt for repliers text; header wallet chip not refreshed after unlock; follow-up skipped if worker down >1 day; old distinct() in claim().

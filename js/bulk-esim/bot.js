@@ -75,6 +75,9 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
     return emailStep({ chatId, cid, message, action, go, send, say, lang, L })
   }
   const RD = { ...(await B.ready()), oneLeft: await oneLeftFor(chatId), repeat: await repeatLabel(chatId, lang) }, HK = homeKb(L, RD)
+  // Used by finalize(), which the home branch (Send again / Repeat) can reach — declared here to avoid a TDZ ReferenceError.
+  const testKb = (barred) => kb([...(RD.test && !barred ? [[L.test], [L.test_skip]] : [[L.cont]]), [L.back]])
+  const unitOf = (c, links) => (links ? c.priceLink : c.pricePlain)
   const askContacts = async (pre = '') => { const c = await B.cfg(), lists = (await B.savedLists(cid)).length; return send(chatId, `${pre}${say('contacts_q', { min: c.minVolume, max: c.maxVolume })}\n\n${say('val_tip', { sms: c.pricePlain.toFixed(2), val: valRate().toFixed(3) })}`, kb([...(lists ? [[L.lists]] : []), [L.validate_first], [L.back]])) }
   // Validated numbers (hand-off or a saved list) → Step 1 done, straight to the consent screen.
   const useList = async (numbers, pref = 'now') => {
@@ -83,7 +86,7 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
     await send(chatId, say('checking', list.length))
     const k = await B.checkNumbers(cid, list)
     if (!k.sendable) { await go('bse-home'); return send(chatId, `⚠️ ${say('err_no_mobile')}`, HK) }
-    await drafts().updateOne({ _id: cid }, { $set: { contacts: list, skip: k.skip, file: null, validated: true, validate: false, at: new Date() } }, { upsert: true })
+    await drafts().updateOne({ _id: cid }, { $set: { contacts: list, skip: k.skip, file: null, validated: true, validate: false, followUp: false, at: new Date() } }, { upsert: true })
     await put('bseWhenPref', pref); await put('bseValFirst', null); await go('bse-consent')
     return send(chatId, `${say('ho_validated')}\n${say('list_ok', { n: list.length, max: c.maxVolume, dropped: r.contacts.length - list.length, send: k.sendable, skipped: k.skip.length, counts: k.counts, invalid: r.invalid, duplicates: r.duplicates, optedOut: r.optedOut })}`, kb([[L.agree], [L.back]]))
   }
@@ -104,7 +107,7 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
       if (await B.campaignsClosed()) return send(chatId, say('campaigns_closed'), HK)
       const fu = message === '__fu', a = await B.againFrom(cid, message === RD.repeat ? null : info.bseFrom, fu ? 'repliers' : 'again')
       if (a.error) return send(chatId, say(a.error), HK)
-      await drafts().updateOne({ _id: cid }, { $set: { contacts: a.contacts, skip: [], validated: true, validate: false, followUp: fu, file: null, at: new Date() } }, { upsert: true })
+      await drafts().updateOne({ _id: cid }, { $set: { contacts: a.contacts, skip: [], validated: true, validate: false, followUp: true, file: null, at: new Date() } }, { upsert: true })
       await put('bseOptOut', a.optOut); await put('bseLinksUnchecked', false)
       if (fu) { await go('bse-content'); return send(chatId, say('fu_content_q', a.contacts.length), kb([[L.back]])) }
       info.bseContent = a.content; await put('bseContent', a.content); return finalize([])
@@ -154,10 +157,8 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
     return useList(h.numbers, message === L.ho_later ? 'later' : 'now')
   }
   if (action === 'bse-cancel') { const b = await B.db().collection('bsBookings').findOne({ cid, _id: new RegExp(`${String(message).trim().replace(/\W/g, '')}$`) }); const r = b ? await B.cancelBooking(b._id, { cid }) : { error: 'err_not_found' }; await go('bse-home'); return send(chatId, r.error ? `⚠️ ${errText(lang, r)}` : say('cancelled', r.refunded), HK) }
-  const testKb = (barred) => kb([...(RD.test && !barred ? [[L.test], [L.test_skip]] : [[L.cont]]), [L.back]])
   const arrivedKb = () => kb([[L.arrived_yes], [L.arrived_spam], [L.arrived_no], [L.back]])
   const askTestTo = async (free) => { await go('bse-test-to'); return send(chatId, say('test_to_q', free), kb([...(info.bseTestTo ? [[info.bseTestTo]] : []), [L.test_skip], [L.back]])) }
-  const unitOf = (c, links) => (links ? c.priceLink : c.pricePlain)
   const contentAsk = async (key = 'content_q') => { const c = await B.cfg(), optOut = info.bseOptOut !== false; return send(chatId, `${say(key, { max: optOut ? 160 - B.OPT.length : 160, optOut, plain: per500(c.pricePlain), link: per500(c.priceLink) })}\n${say('rotate_how')}`, kb([[optOut ? L.optout_no : L.optout_yes], [L.back]])) }
   // Step 1 — numbers: parsed, capped at maxVolume, checked (Telnyx carrier lookup, free); every kept number is billed, only mobiles are texted.
   if (action === 'bse-contacts') {
@@ -185,7 +186,7 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
     await send(chatId, say('checking', list.length))
     const k = await B.checkNumbers(cid, list)
     if (!k.sendable) return send(chatId, `⚠️ ${say('err_no_mobile')}`)
-    await drafts().updateOne({ _id: cid }, { $set: { contacts: list, skip: k.skip, file: fileName ? { name: fileName, raw } : null, validated: false, validate: false, at: new Date() } }, { upsert: true })
+    await drafts().updateOne({ _id: cid }, { $set: { contacts: list, skip: k.skip, file: fileName ? { name: fileName, raw } : null, validated: false, validate: false, followUp: false, at: new Date() } }, { upsert: true })
     await go('bse-consent')
     // Skipped numbers are still billed → show what validating first would save.
     const waste = Math.round(k.skip.length * c.pricePlain * 100) / 100, valCost = Math.round(list.length * valRate() * 100) / 100
