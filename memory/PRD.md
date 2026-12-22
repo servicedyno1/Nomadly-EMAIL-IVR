@@ -1386,3 +1386,7 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Multi-device future: each new phone's 2 eSIMs join as service lines with their own 250 budget; they check each other and all send campaigns, load spreads across phones automatically.
 
 **Tests:** new `test_bulk_force_budget.js` (9/9). Updated for new behavior: `test_bulk_spent_line_edge` (11/11), `test_bulk_live_proof_pause` (20/20). Regression green: fresh_senders 28, spent_line 26, spent_multi_device 25, phone_tester_float 10, phone_reconnect 15, phone_line_pause 16, check_round 10, admin_check 12, esim_admin_menu 45. Pre-existing unrelated failure left as-is: `test_bulk_check_round_edge` (lone-line "no other line" wording, 13/14).
+
+## 2026-12-22 — /bulkcampaigns <id> anomaly report + deployer note
+- The Emergent deployer CANNOT read this app (it runs on Railway via Save-to-GitHub, not Emergent's v3 pipeline). Production log/DB checks must be done through the bot's own admin commands against the shared `bulkesim` DB.
+- Added: `/bulkcampaigns cp_xxxx` (or name) → single-campaign verdict: status + completedAt, sent/total/failed/rejected/**still-queued**, booking refund-for-unsent, cost, and recent incidents (campaigns_on_hold, sim_removed_retired, line_suspect/suspended/paused, monitor_fault, inbound_down, check_failed, stuck_line, line_forced/joined, tester_promoted, outage_end). `/bulkcampaigns` with no arg still lists the 8 most recent. Test: test_bulk_campaign_report.js (9/9).
