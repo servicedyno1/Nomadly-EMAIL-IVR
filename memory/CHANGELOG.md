@@ -4377,3 +4377,10 @@ NOT YET DONE: (1) deploy app code to droplet; (2) LIVE browser test on cloudivr.
 - Fix (bot.js): channel + channel_campaign now retry up to 5x on failure (reset sent:false until give-up) and, on give-up, alert the admin with the exact Telegram error + hint to make the bot a channel admin / set REVIEW_POST_CHANNEL. Dedup in review-post prevents double posts on retry.
 - Test: tests/test_bulk_channel_post.js 11/11. Worker restarted.
 - OUTSTANDING (user action): confirm the posting channel handle and make the bot an ADMIN of it — code can't grant that.
+
+## 2026-12-22 — eSIM spend audit + admin-triggered line check
+- Read-only prod audit (bulkesim DB via droplet SSH): 57 real eSIM lines ever bought excluding +13025141000 (52 unique Spenza ICCIDs + 5 phone-gateway eSIMs) → $456 at $8/eSIM. 93 line rows with a number exist, but 35 are re-registrations/renewals of the same ICCID; ~890 "failed" tester rows have no SIM (provisioning attempts, not purchases).
+- Campaign revenue last 48 h: $125.92 — bk_ad77804ccb0b $70.60 (cp_e6ec8258ade2, 506 SMS, Nomadly:2091927266) + bk_f0d844ca3d6c $55.32 (cp_2462c17db093, 278 SMS, Nomadly:8629219142). One $77.96 booking was cancelled unpaid. 7-day paid revenue $570.42.
+- NEW `/bulkcheck` admin command: runs a delivery-check round on every usable line on demand — suspect lines included and allowed as peers (so an all-suspect pool no longer dead-ends on no_peer), ignoring the normal round spacing. Combined result posts back to the admin ("asked by admin"), within ~12 min.
+- Files: js/bulk-esim/core.js (checkRound 'admin' mode, startCheck opts.anyHealth, finishRound label), js/bulk-esim/bot.js (ADMIN_COMMANDS + handler), js/tests/test_bulk_admin_check.js (12/12 pass). test_bulk_check_round 10/10 pass; test_bulk_check_round_edge has 1 pre-existing failure (unchanged by this work).
+- Pending: push via Save to GitHub so /bulkcheck reaches the production bots (main/wl/voodoo/proshop).

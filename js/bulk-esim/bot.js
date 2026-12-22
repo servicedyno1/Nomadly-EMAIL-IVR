@@ -501,6 +501,7 @@ const ADMIN_COMMANDS = [
   ['bulk', 'BulkSMS overview — sending, credit, lines, capacity'],
   ['bulkcredit', 'Spenza balance, lines bought in 48 h, buying pause'],
   ['bulktest', 'Test line status — is campaign testing on?'],
+  ['bulkcheck', 'Run a delivery check on every line right now — result comes back here'],
   ['bulkremind', 'Stop/start the 10-min "replace eSIM" reminders — /bulkremind off|on'],
   ['bulkprovision', 'Buy 1 line now (≈$10) — /bulkprovision [tester|monitor]'],
   ['bulkreplace', 'Retire a line and buy a new one — /bulkreplace ESIM-0001 reason'],
@@ -570,6 +571,12 @@ async function admin(chatId, message, say) {
       lines.push(`Alcazar: ${ts.lookupAlcazar ? '✅ key set' : '❌ API_ALCAZAR not set'}`)
       lines.push(`Bird/SW/AWS/IB: ${ts.lookupBird ? '✅ available' : '❌ not configured'}`)
       return say(lines.join('\n'))
+    }
+    case '/bulkcheck': {
+      const r = await B.checkRound(await B.cfg(), 'admin')
+      if (!r) return say('🩺 No line with a number is usable right now, so nothing can be checked. /bulk shows the pool · /bulkprovision buys a line.')
+      const sk = Object.entries(r.skipped || {})
+      return say(`🩺 <b>Line check started</b> · ${r.started}/${r.lines} line(s) texting their partner now${sk.length ? `\n⏳ Skipped: ${sk.map(([id, w]) => `${id} (${String(w).replace(/_/g, ' ')})`).join(', ')}` : ''}\nThe combined result (pass/miss per eSIM) arrives here within ~12 min.`)
     }
     case '/bulkreplace': { const r = await B.replaceEsim(a1, rest.join(' ') || 'admin', by); return r.error || r.ok ? ok(r) : say(r.bought ? `⚠️ Spenza could not replace the number — new line ${r.bought} ordered instead.` : `❌ Spenza could not replace the number and ordering a new line failed: ${r.buyError}`) }
     case '/bulklimit': return ok(await B.setCustomer(a1, { dailyLimit: rest[0] }, by))
