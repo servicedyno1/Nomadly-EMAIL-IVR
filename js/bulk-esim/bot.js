@@ -511,7 +511,7 @@ const ADMIN_COMMANDS = [
   ['bulklines', 'Line history, last 14 days'],
   ['bulkplan', 'Capacity plan for the coming days'],
   ['bulkbookings', 'Last 15 bookings'],
-  ['bulkcampaigns', 'Recent campaigns with results'],
+  ['bulkcampaigns', 'Recent campaigns, or one campaign in detail — /bulkcampaigns cp_xxx (or name)'],
   ['bulkreport', 'Sent / failed per day, last 7 days'],
   ['bulkcancel', 'Cancel a booking — /bulkcancel bookingCode'],
   ['bulkguard', 'Single-text guard — flagged customers'],
@@ -655,6 +655,24 @@ async function admin(chatId, message, say) {
       return say(r.ok ? `✅ Backfill done: ${r.updated} updated, ${r.notFound} not found (${r.total} missing total).` : `⚠️ ${r.error}`)
     }
     case '/bulkcampaigns': {
+      if (a1) { // detailed completion + anomaly report for one campaign
+        const esc = a1.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        const cp = await B.db().collection('bsCampaigns').findOne({ $or: [{ _id: a1 }, { _id: new RegExp(esc + '$') }, { name: new RegExp(esc, 'i') }] }, { sort: { createdAt: -1 } })
+        if (!cp) return say(`No campaign matches "${hEsc(a1)}".`)
+        const r = await B.report(cp._id)
+        const b = cp.bookingId ? await B.db().collection('bsBookings').findOne({ _id: cp.bookingId }, { projection: { paymentStatus: 1, price: 1, refundedUnsent: 1, refundedParts: 1 } }) : null
+        const since = new Date((cp.startedAt || cp.createdAt || new Date(Date.now() - 2 * 86400000)))
+        const inc = await B.db().collection('bsIncidents').find({ at: { $gt: since }, type: { $in: ['campaigns_on_hold', 'sim_removed_retired', 'line_suspect', 'line_suspended', 'line_paused', 'monitor_fault', 'inbound_down', 'check_failed', 'stuck_line', 'plan_missing_retired', 'never_activated', 'provision_failed', 'line_forced', 'line_joined', 'tester_promoted', 'outage_end', 'number_synced'] } }).sort({ at: -1 }).limit(12).toArray()
+        const errs = Object.entries(r.errorsByReason || {}).map(([k, v]) => `${k} ${v}`).join(', ')
+        const a = []
+        if (cp.status !== 'completed') a.push(`status is "${cp.status}", not completed`)
+        if (r.queued) a.push(`${r.queued} message(s) still queued/submitted — not finished`)
+        if (r.rejected) a.push(`${r.rejected} rejected/expired`)
+        if (r.failed) a.push(`${r.failed} failed${errs ? ` (${errs})` : ''}`)
+        if (b && b.refundedUnsent) a.push(`$${b.refundedUnsent} refunded for ${b.refundedParts} unsent part(s)`)
+        const incTxt = inc.length ? inc.map(x => `  ${new Date(x.at).toISOString().slice(5, 16).replace('T', ' ')} ${x.type}${x.esimId ? ` ${x.esimId}` : ''}`).join('\n') : '  none in window'
+        return say(`📋 <b>${hEsc(cp.name || cp._id)}</b>\n🆔 <code>${cp._id}</code> · ${cp.cid}\nStatus: <b>${cp.status}</b>${cp.completedAt ? ` · done ${new Date(cp.completedAt).toISOString().slice(0, 16).replace('T', ' ')}` : ''}\n\n📊 ${r.sent}/${r.total} sent (${r.successPct}%) · ${r.failed} failed · ${r.rejected} rejected/expired · ${r.queued} still queued\n💬 ${r.replies} replies · ⛔ ${r.optOuts} opt-outs${r.skipped ? ` · ${r.skipped} skipped` : ''}${r.throttled ? ` · ⏳ throttled ${r.throttled}×` : ''}\n💵 cost $${r.cost}${b ? ` · paid ${b.paymentStatus}${b.refundedUnsent ? ` · ↩️ $${b.refundedUnsent} refunded` : ''}` : ''}\n\n${a.length ? `⚠️ <b>Anomalies</b>\n• ${a.join('\n• ')}` : '✅ No anomalies — completed clean.'}\n\n🧭 <b>Recent incidents</b>\n${incTxt}`)
+      }
       const cps = await B.db().collection('bsCampaigns').find({ status: { $ne: 'draft' } }).sort({ createdAt: -1 }).limit(8).toArray()
       if (!cps.length) return say('No campaigns yet.')
       const lines = []
