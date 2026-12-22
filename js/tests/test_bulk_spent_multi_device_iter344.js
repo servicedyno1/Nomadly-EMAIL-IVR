@@ -93,16 +93,16 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     ok(rb.msisdn === `+1615888${R}` && rb.campaignSent === 0 && rb.spentAt === null && rb.warnedAt === null && rb.prevMsisdn === `+1615240${R}`, 'new number in phone B slot → reset 0, spentAt/warnedAt null', JSON.stringify({ m: rb.msisdn, n: rb.campaignSent, s: rb.spentAt, w: rb.warnedAt }))
     ok(ra.campaignSent === 500, 'phone A line untouched')
     ok(alerts.some(a => /🔢/.test(a) && /starts again at 0\/500/.test(a) && a.includes(Bx)), '🔢 alert says count restarts', alerts.join(' | '))
-    // Tester line wording
+    // Tester line wording: the test line sends campaigns too now, so a new number resets its budget just like a service line.
     await line(T, `gw-${devB}-9`, `+1615241${R}`, 7, { role: 'tester' }); alerts.length = 0
     await B.syncAccount([...sims(`+1615888${R}`, `+1629244${R}`), { iccid: `gw-${devB}-9`, phoneNumber: `+1615999${R}`, status: 'ACTIVE' }], B.gateway.ID, c)
     const tA = alerts.find(a => a.includes(T)) || ''
-    ok(/\(test line\)/.test(tA) && !/starts again/.test(tA), 'tester number change: "(test line)" and no reset wording', tA)
+    ok(/\(test line\)/.test(tA) && /starts again at 0\/500/.test(tA), 'tester number change: "(test line)" and budget reset wording', tA)
     // Fresh B after reset → campaigns go to B again
     const p3 = await B.pickEsim({ cid, to: '+12125550219', campaignId: cp }, c)
     ok(p3 && p3._id === Bx, 'after reset, phone B takes campaign texts again', p3?._id)
   } catch (err) { fail++; console.log('❌ crashed', err.stack) } finally {
-    await B.setConfig({ spentRemind: true, phoneLineBudget: 500, phoneLineWarnAt: 400 }, 'test').catch(() => {})
+    await B.setConfig({ spentRemind: true, phoneLineBudget: 250, phoneLineWarnAt: 200 }, 'test').catch(() => {})
     await C('bsEsims').deleteMany({ _id: { $in: [A, Bx, T] } }); await C('bsGwDevices').deleteMany({ _id: { $in: [devA, devB] } })
     await C('bsMessages').deleteMany({ cid })
     for (const k of keep) await C('bsEsims').updateOne({ _id: k._id }, { $set: { status: k.status } })

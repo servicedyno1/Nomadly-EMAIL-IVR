@@ -91,7 +91,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     await dev(devB); r = await B.ready(); ok(r.send === true && !r.comingBack, 'ready: phone back → send=true', JSON.stringify(r))
     await dev(devB, { paused: true }); r = await B.ready(); ok(r.send === false, 'ready: phone paused → send=false', JSON.stringify(r)); await dev(devB)
   } catch (err) { fail++; console.log('❌ crashed', err.stack) } finally {
-    await B.setConfig({ spentRemind: true, phoneLineBudget: 500, phoneLineWarnAt: 400 }, 'test').catch(() => {})
+    await B.setConfig({ spentRemind: true, phoneLineBudget: 250, phoneLineWarnAt: 200 }, 'test').catch(() => {})
     await C('bsEsims').deleteMany({ _id: { $in: [A, Bx, `ESIM-FSC-${R}`] } }); await C('bsGwDevices').deleteMany({ _id: { $in: [devA, devB] } })
     await C('bsEsimDaily').deleteMany({ _id: { $in: dailyIds } }); await C('bsMessages').deleteMany({ cid })
     for (const k of keep) await C('bsEsims').updateOne({ _id: k._id }, { $set: { status: k.status } })

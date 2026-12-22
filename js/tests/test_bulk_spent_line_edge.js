@@ -48,11 +48,11 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     alerts.length = 0; await C('bsConfig').updateOne({ _id: 'spentRemind' }, { $set: { at: new Date(Date.now() - 11 * 60e3) } }, { upsert: true })
     await B.spentRemind(c); ok(alerts.length === 1 && /2 fresh line\(s\) sending/.test(alerts[0]), 'reminder mentions the fresh lines (service + test line)', alerts.join(' | '))
 
-    // 5. Concurrency: 5 parallel spendLine calls crossing 400 → exactly one warning.
-    await C('bsEsims').updateOne({ _id: FR }, { $set: { campaignSent: 397 } }); alerts.length = 0
+    // 5. Concurrency: 5 parallel spendLine calls crossing the warn mark (200) → exactly one warning.
+    await C('bsEsims').updateOne({ _id: FR }, { $set: { campaignSent: 197, warnedAt: null } }); alerts.length = 0
     const fr = await C('bsEsims').findOne({ _id: FR })
     await Promise.all([1, 2, 3, 4, 5].map(() => B.spendLine(fr, c)))
-    ok(alerts.filter(a => a.includes('🔶')).length === 1 && (await C('bsEsims').findOne({ _id: FR })).campaignSent === 402, 'parallel spends: one 🔶 warning, counter exact', alerts.join(' | '))
+    ok(alerts.filter(a => a.includes('🔶')).length === 1 && (await C('bsEsims').findOne({ _id: FR })).campaignSent === 202, 'parallel spends: one 🔶 warning, counter exact', alerts.join(' | '))
     await C('bsEsims').deleteOne({ _id: FR })
 
     // 6. Reminder throttle doc missing (e.g. budget lowered so a line is over it without the 500 hit) → reminders never fire.
