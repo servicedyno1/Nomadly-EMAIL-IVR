@@ -417,9 +417,14 @@ async function syncAccount(sims, account, c0) {
     // A customer's own eSIM / Texting Number is never taken into the BulkSMS pool.
     if (iccid && await C('esimLines').findOne({ iccid }, { projection: { _id: 1 } })) { console.log(`[BulkSMS] ${iccid} is a customer line — not added to the pool`); continue }
     let e = await C('bsEsims').findOne({ iccid, status: { $ne: 'replaced' } })
-    // Phone line taken out of use: it rests restDays, then comes back as a new line that must pass its delivery check again.
-    // A line taken out only because its SIM was missing (technically failed / removed) comes back at once for a new check.
-    if (!e && P.isGw(account) && await C('bsEsims').findOne({ iccid, status: 'replaced', note: { $not: /technically failed|SIM removed/ }, updatedAt: { $gt: new Date(Date.now() - c0.restDays * DAY) } }, { projection: { _id: 1 } })) continue
+    // Phone lines don't rest: a SIM taken out of use comes back at once as a new line that must pass its delivery check, and keeps
+    // its campaign count (same number = same eSIM). Only a SIM that already sent its phoneLineBudget stays out for good.
+    let carried = 0
+    if (!e && P.isGw(account) && msisdn) {
+      const prev = await C('bsEsims').find({ msisdn, account, status: { $in: GONE } }).project({ campaignSent: 1 }).toArray()
+      carried = prev.reduce((n, x) => n + (x.campaignSent || 0), 0)
+      if (prev.length && carried >= c0.phoneLineBudget) continue
+    }
     // Lines bought with a trackable order get their own SIM from provisionCheck; only untracked ones take the next new SIM.
     // Shared with eSIM sales: only SIMs this engine ordered (matched by ICCID / order transaction) are BulkSMS lines.
     if (!e && P.sharedMain() && !P.isGw(account)) continue // (phone lines are always ours)
@@ -427,7 +432,7 @@ async function syncAccount(sims, account, c0) {
     // A bought line is still waiting for its order's SIM: leave new SIMs to provisionCheck for now (no duplicate line).
     if (!e && await C('bsEsims').findOne({ status: 'provisioning', iccid: null, account, providerRef: /^v3_/, createdAt: { $gt: new Date(Date.now() - DAY) } })) continue
     const rc = (role) => (P.isGw(account) ? C('bsEsims').countDocuments({ role, account, status: { $nin: [...GONE, 'suspended'] } }) : roleCount(role))
-    if (!e) { await addEsim({ iccid, msisdn, imsi: s.imsi || null, account, role: (await rc('tester')) < c0.testerEsims ? 'tester' : (await rc('monitor')) < c0.monitorEsims ? 'monitor' : 'service' }); continue }
+    if (!e) { const n = await addEsim({ iccid, msisdn, imsi: s.imsi || null, account, role: (await rc('tester')) < c0.testerEsims ? 'tester' : (await rc('monitor')) < c0.monitorEsims ? 'monitor' : 'service' }); if (carried) await C('bsEsims').updateOne({ _id: n._id }, { $set: { campaignSent: carried } }); continue }
     const set = { iccid, providerEsimId: iccid, imsi: s.imsi || e.imsi || null, account, hasDevice: !!s.device?.imei }
     if (msisdn && msisdn !== e.msisdn) Object.assign(set, { msisdn, activationDate: new Date() })
     // Number changed at Spenza on a line already in use (renew-number done by hand / outside the engine): adopt it, tell the admin.
