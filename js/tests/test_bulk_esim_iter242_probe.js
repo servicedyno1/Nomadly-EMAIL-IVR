@@ -91,10 +91,10 @@ const nums = (n, from) => Array.from({ length: n }, (_, i) => `+1212555${String(
   await inbound(mA2.to, lnA.msisdn, 'STOP'); await inbound(mB2.to, (await Es.findOne({ _id: mB2.esimId })).msisdn, 'stop')
   const supA = await db.collection('bsSuppression').findOne({ cid: '*', phone: mA2.to }), supB = await db.collection('bsSuppression').findOne({ cid: '*', phone: mB2.to })
   ok('(h) STOP global suppression for both campaigns', !!supA && !!supB)
-  ok('(h) STOP on no-replies not forwarded; on paid-replies forwarded as n_inbound_stop', (await db.collection('bsNotify').countDocuments({ type: 'inbound', from: mA2.to })) === 0 && (await db.collection('bsNotify').countDocuments({ type: 'inbound', from: mB2.to, key: 'n_inbound_stop' })) === 1)
-  ok('(h) unsubscribe confirmation queued for both', (await M.countDocuments({ cid: 'system:compliance', to: { $in: [mA2.to, mB2.to] } })) === 2)
+  ok('(h) STOP on no-replies not forwarded; on paid-replies forwarded as n_inbound_stop', (await db.collection('bsNotify').countDocuments({ type: 'inbound', from: mA2.to })) === 0 && (await db.collection('bsNotify').countDocuments({ type: 'inbound', from: mB2.to, key: 'n_inbound', canReply: true })) === 1)
+  ok('(h) no unsubscribe confirmation (STOP never blocks)', (await M.countDocuments({ cid: 'system:compliance', to: { $in: [mA2.to, mB2.to] } })) === 0)
   const pr = await B.parseContacts(cid, `${mA2.to}\n${mB2.to}\n+12125559999`)
-  ok('(h) STOP numbers dropped from future uploads', pr.contacts.length === 1 && pr.optedOut === 2, JSON.stringify(pr))
+  ok('(h) STOP numbers stay in future uploads', pr.contacts.length === 3 && pr.optedOut === 0, JSON.stringify(pr))
 
   // (i) replyImpact via replaceEsim
   alerts.length = 0

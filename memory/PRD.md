@@ -1409,3 +1409,10 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Test: tests/test_bulk_lone_line_simtest.js 9/9. Regression all pass (check_round_edge lone-line wording failure is pre-existing).
 - Prod access: `ssh -i /root/.ssh/nomadly_droplet root@146.190.238.190`; release dir /opt/nomadly/releases/app-main/<ts>-<sha>; logs /root/.pm2/logs/app-main-a-out.log; bulk DB via release backend/.env BULK_ESIM_MONGO_URL.
 - 2026-12-22 follow-up (user: "phone eSIMs never rest — each sends 250 and retires"): syncAccount no longer applies restDays to phone lines. A re-inserted phone SIM (same number) comes back at once as a new line under check and CARRIES its campaignSent total; only a SIM whose summed campaignSent ≥ phoneLineBudget stays retired. Spenza rest/reuse unchanged. test_bulk_phone_sim_change.js updated → 20/20. (test_bulk_esim_per_order 1 failure is pre-existing, Spenza path.)
+
+## 2026-12-22 — Replies always allowed; STOP never blocks (user choice: "Remove the STOP block completely", "reply to any reply they can see")
+- core.js: `BLOCKS = { reason: { $ne: 'STOP' } }` added to every bsSuppression block check (parseContacts, sendOne/one-off, processOne, follow-up/again lists). STOP is still recorded in bsSuppression (reason STOP) so opt-out stats / optOutWatch / campaign report keep counting.
+- Inbound STOP: no longer rejects queued texts, no "You are unsubscribed" auto-text; HELP auto-answer unchanged. Notifications always `canReply: true` (key n_inbound); the free sample reply also gets a Reply button next to Unlock.
+- replyRoute: no more `reply_campaign_only` for campaigns without the replies add-on (any visible conversation can be answered, $1 each — bot + CloudIVR web /bulksms inbox use the same route).
+- Note: campaign footer "Reply STOP to opt out" and the HELP text still mention STOP (unchanged).
+- Tests: new tests/test_bulk_reply_after_stop.js 9/9; updated old STOP-blocking assertions in test_bulk_esim_engine (60/60), replies_variants (28/28), return_usage (16/16), stop_upload_iter239 (85/88, 3 pre-existing), iter242_probe (52/53, 1 pre-existing).

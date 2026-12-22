@@ -33,7 +33,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     const u = await B.unlockReplies(cid, cp); ok(u.ok && u.n >= 1, 'unlock delivers held replies', JSON.stringify(u))
     ok(!(await C('bsMessages').countDocuments({ campaignId: cp, status: 'kept' })), 'no replies left held')
     ok((await B.unlockReplies(cid, cp)).error === 'err_unlock_done', 'second unlock refused (no double charge)')
-    const a = await B.againFrom(cid, cp, 'again'); ok(a.ok && a.contacts.length === 5 && a.content[0].includes('sale'), 'send again: same text, numbers minus STOP', JSON.stringify({ n: a.contacts?.length }))
+    const a = await B.againFrom(cid, cp, 'again'); ok(a.ok && a.contacts.length === 6 && a.content[0].includes('sale'), 'send again: same text, same numbers (STOP never blocks)', JSON.stringify({ n: a.contacts?.length }))
     const f = await B.againFrom(cid, cp, 'repliers'); ok(f.ok && f.contacts.length === 2 && f.followUp, 'text repliers: only the 2 who replied', JSON.stringify({ n: f.contacts?.length }))
     const cr = await B.createCampaign(cid, { name: 'fu', content: ['Thanks for replying'], contacts: f.contacts, consent: true, validated: true, followUp: true })
     ok(cr.campaign && cr.campaign.volume >= 2, 'follow-up campaign below the minimum is allowed', JSON.stringify(cr.error || cr.campaign?.volume))

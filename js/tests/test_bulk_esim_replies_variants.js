@@ -84,7 +84,7 @@ const nums = (n, from = 1000) => Array.from({ length: n }, (_, i) => `+1212555${
   const stopper = await M.findOne({ campaignId: cpA._id, status: 'sent', test: false, to: { $ne: sentA.to } })
   await inbound(stopper.to, lineA.msisdn, 'STOP')
   ok('STOP from a no-replies recipient still blocks the number globally (and is not forwarded)', !!(await db.collection('bsSuppression').findOne({ cid: '*', phone: stopper.to })) && (await db.collection('bsNotify').countDocuments({ type: 'inbound', from: stopper.to })) === 0)
-  ok('HELP/STOP auto-answers still queued for no-replies recipients', (await M.countDocuments({ cid: 'system:compliance', to: stopper.to })) === 1)
+  ok('STOP gets no auto-answer (STOP never blocks)', (await M.countDocuments({ cid: 'system:compliance', to: stopper.to })) === 0)
 
   // ---- a line with paid replies loses its number → admin notice ----
   alerts.length = 0
