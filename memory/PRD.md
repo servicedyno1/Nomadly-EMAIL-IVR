@@ -1397,3 +1397,8 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - **Large campaign (1000+) handling:** verified a campaign bigger than one phone's budget (2×250=500) stays `running` across used-up→swap→resume cycles (held texts keep status `queued`, so `open>0`), queued texts don't expire (holdSpent pushes deadlines), and sending resumes after each swap. Added a **start-time heads-up**: when a campaign exceeds current eSIM budget capacity, the admin is told it'll send N now and pause for ~K eSIM swap(s) — keep spares ready.
 - Warn at 200 / used-up at 250 fire per SIM (incl. test line). All budget-threshold tests rescaled 500/400 → 250/200.
 - Tests (all green): new test_bulk_large_campaign.js (7), test_bulk_force_budget (9), test_bulk_multi_device_budget (10), test_bulk_campaign_report (9); updated spent_line (26), spent_line_edge (11), spent_multi_device_iter344 (25), fresh_senders_iter345 (28), live_proof_pause (20). Plus phone_tester_float/reconnect/line_pause, check_round, admin_check, esim_admin_menu all green.
+
+## 2026-12-22 — /bulk is now live (online state + real delivery check every run)
+- `/bulk` rows for phone lines show 🟢 phone online / 🔴 phone offline (seen HH:MM UTC) from the live gateway check-in (3-min window), not stale DB status.
+- Every `/bulk` also fires a real admin check round (same as /bulkcheck: every usable line incl. suspect) and sends a 2nd message "🩺 Live check fired · n/m lines"; the per-eSIM pass/miss digest follows in seconds (max ~12 min). The ✅ line is the one ready now.
+- Test: tests/test_bulk_live_overview.js (7/7). Regression: admin_check 12, check_round 10, admin_menu 45, force_budget 9, campaign_report 9, multi_device_budget 10 — all pass.
