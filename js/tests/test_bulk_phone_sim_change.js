@@ -78,7 +78,17 @@ const R = String(1000 + Math.floor(Math.random() * 8999)), A = `+1202555${R}`, B
     t(back && back.status === 'testing' && /starting it now/.test(since(n)), 'SIM back after "technically failed" replace → new line under test immediately, no rest', JSON.stringify(back))
     await E.updateOne({ _id: back._id }, { $set: { status: 'replaced', note: 'auto: undelivered', updatedAt: new Date() } })
     await hb(reg.body.token, [L3, L2]); await hb(reg.body.token, [L1, L2]); await B.checkNewLines()
-    t(!(await E.findOne({ msisdn: A, iccid: new RegExp(`^gw-${dev}-`), status: { $ne: 'replaced' } })), 'line replaced for a delivery problem still rests before coming back')
+    const again = await E.findOne({ msisdn: A, iccid: new RegExp(`^gw-${dev}-`), status: { $ne: 'replaced' } })
+    t(again && again.status === 'testing', 'phone line replaced for a delivery problem comes back at once for a new check (phones never rest)', JSON.stringify(again))
+    const budget = (await B.cfg()).phoneLineBudget
+    await E.updateOne({ _id: back._id }, { $set: { campaignSent: 100 } })
+    await E.updateOne({ _id: again._id }, { $set: { status: 'replaced', note: 'auto: undelivered', updatedAt: new Date() } })
+    await hb(reg.body.token, [L3, L2]); await hb(reg.body.token, [L1, L2]); await B.checkNewLines()
+    const third = await E.findOne({ msisdn: A, iccid: new RegExp(`^gw-${dev}-`), status: { $ne: 'replaced' } })
+    t(third && third.campaignSent === 100, 'a returning SIM keeps its campaign count (same eSIM, not a fresh 250)', JSON.stringify(third))
+    await E.updateOne({ _id: third._id }, { $set: { status: 'replaced', note: 'used up', campaignSent: budget - 100, updatedAt: new Date() } })
+    await hb(reg.body.token, [L3, L2]); await hb(reg.body.token, [L1, L2]); await B.checkNewLines()
+    t(!(await E.findOne({ msisdn: A, iccid: new RegExp(`^gw-${dev}-`), status: { $ne: 'replaced' } })), `a SIM that already sent its ${budget} stays retired when put back`)
   } catch (e) { fail++; console.log('❌ crashed', e.stack) } finally {
     await B.setRoute(prevRoute).catch(() => {})
     if (dev) { await C('bsGwDevices').deleteOne({ _id: dev }); const ids = (await C('bsEsims').find({ iccid: new RegExp(`^gw-${dev}-`) }).toArray()).map(x => x._id); await C('bsEsims').deleteMany({ _id: { $in: ids } }); await C('bsTests').deleteMany({ esimId: { $in: ids } }); await C('bsMessages').deleteMany({ esimId: { $in: ids } }) }

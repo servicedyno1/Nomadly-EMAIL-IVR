@@ -173,7 +173,7 @@ const http = {
     const lines = (Array.isArray(b.lines) ? b.lines : []).slice(0, 4).map(l => ({ subId: Number(l.subId), slot: Number(l.slot ?? -1), number: norm(l.number), carrier: String(l.carrier || '').slice(0, 40), signal: Number.isInteger(l.signal) && l.signal >= 0 && l.signal <= 4 ? l.signal : null })).filter(l => Number.isInteger(l.subId))
     const gotSim = simChange(d, lines)
     await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { lines, ...(lines.length ? { lastLines: lines } : {}), lastSeen: new Date(), battery: Number(b.battery ?? -1), charging: !!b.charging, signal: lines.reduce((m, l) => (l.signal != null && (m == null || l.signal > m) ? l.signal : m), null), diag: cleanDiag(b.diag), ...(b.selfTest ? { selfTest: cleanSelfTest(b.selfTest) } : {}), appVersion: String(b.appVersion || '').slice(0, 20), versionCode: Number(b.versionCode) || null, managed: !!b.managed, limitControl: !!b.limitControl, smsLimit: b.smsLimit ?? null }, ...(d.rebootReq || d.selfTestReq ? { $unset: { ...(d.rebootReq ? { rebootReq: 1 } : {}), ...(d.selfTestReq ? { selfTestReq: 1 } : {}) } } : {}) })
-    if (b.selfTest) require('./core').adminAlert(selfTestText({ ...d, lines }, cleanSelfTest(b.selfTest)))
+    if (b.selfTest) { const t = cleanSelfTest(b.selfTest); require('./core').adminAlert(selfTestText({ ...d, lines }, t)); if (d.approved) await require('./core').applySelfTest({ ...d, lines }, t).catch(() => {}) }
     if (gotSim && d.approved) require('./core').checkNewLines()
     // New / returned SIM with another numbered SIM in the phone: the phone texts each way between them right now.
     const pairTest = gotSim && lines.filter(l => l.number).length >= 2
