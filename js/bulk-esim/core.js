@@ -23,7 +23,7 @@ const DEFAULTS = {
   phoneDeviceDailyLimit: 1000, // texts per phone per day, all its lines together
   reconnectSettleSec: 90, reconnectCheckMin: 4, // phone back online: let the radio settle before its check; quicker retry if a text is lost
   liveProofMin: 8, // a line that sent a real text / got a reply in the last N min is NOT paused on a missed loopback check
-  phoneLineBudget: 500, phoneLineWarnAt: 400, spentRemind: true, spentRemindMin: 10, // phone eSIM: lifetime campaign texts, then it's swapped (admin reminded every N min)
+  phoneLineBudget: 250, phoneLineWarnAt: 200, spentRemind: true, spentRemindMin: 10, // phone eSIM: lifetime campaign texts, then it's swapped (admin reminded every N min)
   lineFailPause: 5, lineNoServicePause: 3, lineRecheckMin: 30, // phone line pauses after N failed texts in a row (or M 'no service'), re-checked every K min
   phoneSmsLimit: 10000, // Android texting limit pushed to phones that unlocked it once (Shizuku) — /bulkset phoneSmsLimit N
 }
@@ -581,7 +581,13 @@ async function healthCheck() {
     const apiFails = ['technically_failed', 'plan_missing'].includes(health) ? (e.apiFails || 0) + 1 : 0
     const recent = await C('bsMessages').find({ esimId: e._id, direction: 'out', submittedAt: { $gt: new Date(Date.now() - DAY) } }, { projection: { status: 1 } }).toArray()
     const fails = recent.filter(m => m.status === 'failed').length, rate = recent.length ? fails / recent.length : 0
-    if (health === 'healthy' && ((recent.length >= 20 && rate > 0.3) || ((e.sendMiss || 0) >= 2 && e.status !== 'testing'))) health = 'sending_failure'; else if (health === 'healthy' && (e.sendMiss || 0) >= 1 && e.status !== 'testing') health = 'suspect'; else if (health === 'healthy' && (e.recvMiss || 0) >= 3) health = 'degraded'
+    // Admin forced this phone line to finish its campaign budget: a missed loopback check no longer downgrades it (real send
+    // failures still do, so paid texts are never burned into a line whose actual sends are failing).
+    const forced = e.forceBudget && P.isGw(e.account) && (e.campaignSent || 0) < c.phoneLineBudget
+    if (health === 'healthy' && recent.length >= 20 && rate > 0.3) health = 'sending_failure'
+    else if (health === 'healthy' && !forced && (e.sendMiss || 0) >= 2 && e.status !== 'testing') health = 'sending_failure'
+    else if (health === 'healthy' && !forced && (e.sendMiss || 0) >= 1 && e.status !== 'testing') health = 'suspect'
+    else if (health === 'healthy' && !forced && (e.recvMiss || 0) >= 3) health = 'degraded'
     if (health === 'healthy' && e.failPause) health = 'suspect' // paused after failures in a row: out until its re-check passes
     const score = Math.max(0, Math.round(100 - rate * 100 - (e.recvMiss || 0) * 5 - (health === 'healthy' ? 0 : 30)))
     await C('bsTests').insertOne({ esimId: e._id, type: 'status', result: health, providerResponse: err?.message || null, errorCode: err?.code || null, at: new Date() })
@@ -819,6 +825,11 @@ async function checkTimeouts(c) {
     }
     await C('bsEsims').updateOne({ _id: t.esimId }, { $inc: t.legs?.out ? { recvMiss: 1 } : { sendMiss: 1 } }); const e = await C('bsEsims').findOne({ _id: t.esimId })
     incident('check_failed', { esimId: t.esimId, peer: t.peer, kind: t.kind, result })
+    // Admin forced this line to finish its budget: a missed check neither pauses nor retires it — roll the miss back, keep sending, re-check.
+    if (e && e.forceBudget && P.isGw(e.account) && (e.campaignSent || 0) < c.phoneLineBudget && USABLE.includes(e.status)) {
+      await C('bsEsims').updateOne({ _id: e._id }, { $inc: t.legs?.out ? { recvMiss: -1 } : { sendMiss: -1 }, $set: { health: 'healthy' } })
+      await startCheck(e, 'recheck'); continue
+    }
     // A line that is genuinely two-way-alive (a REAL reply came in within liveProofMin — proof it both delivers and receives) is
     // not retired on a single missed loopback check, common on gateway phones where the two SIMs text each other. Roll the miss
     // back and re-check. Sending texts OUT is NOT accepted as proof: a line can keep firing outbound while its receive path is
@@ -831,7 +842,7 @@ async function checkTimeouts(c) {
     // Silent death guard: the check text never left this line → stop sending from it now (texts move to other lines) and re-check at once.
     else if (result === 'no_delivery' && e && USABLE.includes(e.status) && e.health === 'healthy' && (e.sendMiss || 0) < 2) {
       await C('bsEsims').updateOne({ _id: e._id, health: 'healthy' }, { $set: { health: 'suspect', suspectAt: new Date() } })
-      alert(`🟠 ${e._id} ${e.msisdn || ''}${roleTag(e)}: a check text didn't arrive — paused from sending and re-checking now. A second miss retires and replaces it.`)
+      alert(`🟠 ${e._id} ${e.msisdn || ''}${roleTag(e)}: a check text didn't arrive — paused from sending and re-checking now. A second miss retires and replaces it.${P.isGw(e.account) && (e.campaignSent || 0) < c.phoneLineBudget ? ` To keep it sending the rest of its ${c.phoneLineBudget}: /bulkforce ${e._id}` : ''}`)
       incident('line_suspect', { esimId: e._id, kind: t.kind })
       await startCheck(e, 'recheck')
     } else if (e) await checkAlert(e, t, result)
@@ -1957,7 +1968,10 @@ async function pickEsim(m, c, skipSession = false) {
   // Per-order eSIMs: an order's texts go only from its own lines; other texts never use a line that belongs to an order.
   const ded = c.perOrderSims && m.campaignId && !m.test ? !!(await C('bsEsims').countDocuments({ orderCampaign: m.campaignId }, { limit: 1 })) : false
   if (ded) m._ded = true
-  const pool = await C('bsEsims').find({ ...SERVICE, ...onAcc, ...(ded ? { orderCampaign: m.campaignId } : c.perOrderSims ? { orderCampaign: null } : {}), status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }).sort({ 'stats.submitted': 1 }).toArray(), d = dayKey(Date.now(), c)
+  // Phone gateway: the test line sends campaigns too (both SIMs on a single phone drain the queue instead of one sitting idle).
+  // It still handles customer test sends and acts as the check peer. Other routes keep the dedicated, campaign-barred tester.
+  const rolePool = c.route === 'phones' && m.campaignId && !m.test ? { role: { $ne: 'monitor' } } : SERVICE
+  const pool = await C('bsEsims').find({ ...rolePool, ...onAcc, ...(ded ? { orderCampaign: m.campaignId } : c.perOrderSims ? { orderCampaign: null } : {}), status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }).sort({ 'stats.submitted': 1 }).toArray(), d = dayKey(Date.now(), c)
   const used = Object.fromEntries((await C('bsEsimDaily').find({ _id: { $in: pool.map(e => `${e._id}:${d}`) } }).toArray()).map(x => [x._id, x.n]))
   const lineFits = (e) => (used[`${e._id}:${d}`] || 0) < Math.max(lineCap(c, lineAge(e.activationDate || e.createdAt, d)), e.orderCampaign ? Math.ceil(c.textsPerSim * (1 + c.simOverflowPct / 100)) : 0)
   // Phones: least busy phone first (not sending now, fewest texts today), then its least-used line; each phone has its own daily cap.
@@ -2071,10 +2085,24 @@ async function spendLine(e, c) {
 // Thresholds are crossings (>=), claimed once per eSIM, so a lowered limit still alerts on the next text.
 async function spentCheck(e, c) {
   const n = e.campaignSent || 0
-  if (n >= c.phoneLineBudget) { if ((await C('bsEsims').updateOne({ _id: e._id, spentAt: null }, { $set: { spentAt: new Date() } })).modifiedCount) await spentRemind(c, true); return }
+  if (n >= c.phoneLineBudget) { if ((await C('bsEsims').updateOne({ _id: e._id, spentAt: null }, { $set: { spentAt: new Date() }, $unset: { forceBudget: '' } })).modifiedCount) await spentRemind(c, true); return }
   if (n >= c.phoneLineWarnAt && (await C('bsEsims').updateOne({ _id: e._id, warnedAt: null }, { $set: { warnedAt: new Date() } })).modifiedCount) alert(`🔶 ${await lineWho(e)} has sent ${n}/${c.phoneLineBudget} campaign texts — get its replacement eSIM ready. Campaign sending stops on it at ${c.phoneLineBudget}.`)
 }
 const lineWho = async (e) => { const d = devOf(e) && await C('bsGwDevices').findOne({ _id: devOf(e) }, { projection: { name: 1 } }); return `${e._id} ${e.msisdn || ''}${devOf(e) ? ` on phone ${d?.name || devOf(e)}` : ''}` }
+// Admin override: a phone eSIM that missed its delivery check but still has campaign budget left keeps sending the rest of its
+// budget (missed checks no longer pause it; real send failures still do). It stops on its own at the budget → a fresh eSIM is needed.
+async function forceToBudget(esimId, on = true) {
+  const c = await cfg(), e = await C('bsEsims').findOne({ _id: esimId })
+  if (!e) return { error: `${esimId} not found.` }
+  if (!P.isGw(e.account)) return { error: `${esimId} is not a phone line — the budget override only applies to phone eSIMs.` }
+  if (!on) { await C('bsEsims').updateOne({ _id: esimId }, { $unset: { forceBudget: '' } }); return { ok: true, off: true } }
+  if ((e.campaignSent || 0) >= c.phoneLineBudget) return { error: `${esimId} already sent its ${c.phoneLineBudget} campaign texts — put in a fresh eSIM.` }
+  await C('bsEsims').updateOne({ _id: esimId }, { $set: { forceBudget: true, health: 'healthy', sendMiss: 0, recvMiss: 0, failRun: 0, noSvcRun: 0 }, $unset: { suspectAt: '', suspectReason: '', failPause: '', awaitCheck: '' } })
+  const left = c.phoneLineBudget - (e.campaignSent || 0)
+  alert(`▶️ ${esimId} ${e.msisdn || ''}: forced to keep sending the remaining ${left} of ${c.phoneLineBudget} campaign texts despite its failed check. It stops on its own at ${c.phoneLineBudget} — put in a fresh eSIM then. /bulkforce ${esimId} off cancels.`)
+  incident('line_forced', { esimId, left })
+  return { ok: true, left }
+}
 // Genuine round-trip proof the line is alive in the last liveProofMin: a REAL reply was received on it (someone we texted
 // answered → the line both delivered and received). Sending texts OUT is NOT proof — the gateway accepting a message says
 // nothing about delivery or the receive path, which is exactly what a line check tests. So only a received reply counts.
@@ -2098,9 +2126,10 @@ async function onlineLineQ() {
   return { $or: [{ account: { $ne: GW.ID } }, on.length ? { iccid: { $regex: `^gw-(${on.join('|')})-` } } : { _id: null }] }
 }
 // Lines that can really carry campaign texts now: not used up, healthy, phone online, room left today on the line and its phone.
+// On a phone gateway the test line sends campaigns too (only the monitor is excluded), so a 2-SIM phone uses both SIMs.
 async function freshSenders(c) {
   const on = await onlinePhones(), d = dayKey(Date.now(), c), dev = await phoneToday(d)
-  const lines = (await C('bsEsims').find({ account: GW.ID, ...SERVICE, status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null }, campaignSent: { $not: { $gte: c.phoneLineBudget } }, awaitCheck: { $ne: true } }).toArray()).filter(e => on.has(devOf(e)) && (dev[devOf(e)] || 0) < c.phoneDeviceDailyLimit)
+  const lines = (await C('bsEsims').find({ account: GW.ID, role: { $ne: 'monitor' }, status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null }, campaignSent: { $not: { $gte: c.phoneLineBudget } }, awaitCheck: { $ne: true } }).toArray()).filter(e => on.has(devOf(e)) && (dev[devOf(e)] || 0) < c.phoneDeviceDailyLimit)
   const used = Object.fromEntries((await C('bsEsimDaily').find({ _id: { $in: lines.map(e => `${e._id}:${d}`) } }).toArray()).map(x => [x._id, x.n || 0]))
   return lines.filter(e => (used[`${e._id}:${d}`] || 0) < lineCap(c, lineAge(e.activationDate || e.createdAt, d)))
 }
@@ -2317,6 +2346,8 @@ async function onWebhook(raw, headers, body, { verified = false } = {}) {
           await setEsim(e._id, 'available', { health: 'healthy', lastOkAt: new Date() })
           alert(`✅ ${e._id} ${fresh.msisdn}${AUX.includes(fresh.role) ? ` (${fresh.role} line)` : ''} passed its delivery check and joined the pool${fresh.role === 'tester' ? ' — customer test buttons are back on' : ''}.`)
           incident('line_joined', { esimId: e._id, via: 'instant_preuse' })
+          // No healthy test line left → this freshly-passed line becomes the test line (newest promoted first).
+          await reconcilePhoneTester(await cfg()).catch(() => {})
         }
         break
       }
@@ -2668,4 +2699,4 @@ const db = () => S.db
 // Live (non-simulated) use needs the shared database so all bots use one pool and one Spenza rate limit.
 const configured = () => P.configured() && (P.dry() || !!process.env.BULK_ESIM_MONGO_URL)
 orders = require('./orders').createOrders({ C, P, DAY, HOUR, GONE, USABLE, lock, unlock, setEsim, setBooking, provisionOne, cancelBooking, notify, alert, audit, esc, userTag, planCost: () => planCost(), log: (m) => (S?.log || console.log)(m) })
-module.exports = { keptOf, unlockReplies, unlockQuote, againFrom, followUps, nextSteps, repliersOf, checkNewLines, reconcilePhoneTester, segs, lineFailed, recheckPaused, campaignsClosed, setCampaignsClosed, joinWaitlist, onWaitlist, waitlistCount, notifyWaitlist, phoneToday, recordStatus, setRoute, gateway: GW, REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, checkDigest, checkRound, finishRound, spendLine, spentLines, spentRemind, noSenderRemind, recentlyLive, holdSpent, pickEsim, syncAccount, freshSenders, phoneBack, awaitRetry, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
+module.exports = { keptOf, unlockReplies, unlockQuote, againFrom, followUps, nextSteps, repliersOf, checkNewLines, reconcilePhoneTester, segs, lineFailed, recheckPaused, campaignsClosed, setCampaignsClosed, joinWaitlist, onWaitlist, waitlistCount, notifyWaitlist, phoneToday, recordStatus, setRoute, gateway: GW, REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, checkDigest, checkRound, finishRound, spendLine, spentLines, spentRemind, noSenderRemind, forceToBudget, recentlyLive, holdSpent, pickEsim, syncAccount, freshSenders, phoneBack, awaitRetry, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }

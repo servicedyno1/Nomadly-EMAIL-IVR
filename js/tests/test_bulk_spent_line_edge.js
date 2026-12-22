@@ -24,9 +24,9 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     await C('bsGwDevices').insertMany(DEVS.map(_id => ({ _id, name: `TEST_${_id}`, approved: true, lastSeen: new Date() })))
     await C('bsCustomers').updateOne({ _id: cid }, { $set: { status: 'active', createdAt: new Date() } }, { upsert: true })
 
-    // 1. Tester is never used for campaign texts, even when the only service line is used up.
+    // 1. Phone gateway: the test line carries campaigns too (both SIMs send), so a used-up service line falls back to it.
     const p1 = await B.pickEsim({ cid, to: '+12125550201', campaignId: cp }, c)
-    ok(!p1, 'campaign text: no line (tester not used) when the only service line is used up', p1?._id)
+    ok(p1 && p1._id === TS, 'campaign text: used-up service line → the test line carries the campaign (both SIMs send)', p1?._id)
 
     // 2. Campaign text to a number with an active session on the used-up line.
     await C('bsSessions').insertOne({ _id: `s_spx${R}`, cid, esimId: SP, to: '+12125550202', from: 'x', status: 'active', lastActivityAt: new Date(), expiresAt: new Date(Date.now() + 3600e3) })
@@ -44,9 +44,9 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     // 4. Fresh line present → campaign goes to the fresh line, alert says fresh line(s) sending.
     await C('bsEsims').insertOne(line(FR, { campaignSent: 10 }))
     const p4 = await B.pickEsim({ cid, to: '+12125550203', campaignId: cp }, c)
-    ok(p4 && p4._id === FR, 'campaign text goes to the fresh line', p4?._id)
+    ok(p4 && [FR, TS].includes(p4._id) && p4._id !== SP, 'campaign text goes to a fresh line (service or test line), never the used-up one', p4?._id)
     alerts.length = 0; await C('bsConfig').updateOne({ _id: 'spentRemind' }, { $set: { at: new Date(Date.now() - 11 * 60e3) } }, { upsert: true })
-    await B.spentRemind(c); ok(alerts.length === 1 && /1 fresh line\(s\) sending/.test(alerts[0]), 'reminder mentions the fresh line', alerts.join(' | '))
+    await B.spentRemind(c); ok(alerts.length === 1 && /2 fresh line\(s\) sending/.test(alerts[0]), 'reminder mentions the fresh lines (service + test line)', alerts.join(' | '))
 
     // 5. Concurrency: 5 parallel spendLine calls crossing 400 → exactly one warning.
     await C('bsEsims').updateOne({ _id: FR }, { $set: { campaignSent: 397 } }); alerts.length = 0
@@ -60,6 +60,8 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     await B.spentRemind(c); ok(alerts.length === 1, 'reminder fires even when no previous reminder stamp exists', 'no reminder (updateOne without upsert on missing doc)')
 
     // 7. processOne: a waiting prepaid campaign text that would have passed its deadline during the wait is NOT dropped while a used-up eSIM awaits its swap.
+    // Both SIMs are now used up (the test line carries campaigns too), so there is genuinely no sender and the text must wait.
+    await C('bsEsims').updateOne({ _id: TS }, { $set: { campaignSent: 99999 } })
     await C('bsConfig').updateOne({ _id: 'state' }, { $unset: { outageSince: 1 }, $set: { reasons: [] } }, { upsert: true })
     await C('bsLocks').updateOne({ _id: 'worker' }, { $set: { until: new Date(0) } }, { upsert: true })
     await C('bsMessages').insertOne({ _id: `m_spx${R}`, cid, brand: 'Nomadly', to: '+12125550204', body: 'TEST_ hi', segments: 1, direction: 'out', status: 'queued', campaignId: cp, prepaid: true, attempts: 0, priority: 0, nextAt: new Date(Date.now() - 1000), expireAt: new Date(Date.now() + 30e3), history: [], createdAt: new Date() })

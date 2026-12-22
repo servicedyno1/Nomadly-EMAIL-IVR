@@ -1371,3 +1371,18 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - 2026-12-21 "Fix all": web RepliersDialog (styled, char count, opt-out preview, resets per campaign), styled unlock confirm + header balance refresh, card shows "N replies (M locked)", superseded Send-again drafts stay hidden drafts (superseded:true), followUps catch-up 7–30 days but only for campaigns finished after first run (bsConfig followUpsSince, no first-deploy burst).
 - Open (design): wizard "Change the text" after Send again starts with an empty text box.
 - 2026-12-21 14:18 prod incident: after phone reconnect both reconnect checks fired in the same second; ESIM-0980's check text was lost (radio re-registering). Fix: phoneBack only holds lines; awaitRetry starts checks after reconnectSettleSec=90; reconnect checks time out at 4 min, misses don't suspect/retire/miss-count, don't vote monitor_fault; after 3 misses one 🔴 alert and retries back off to every 15 min (reconnectMiss reset on pass/new hold).
+
+---
+## 2026-12-22 — BulkSMS phone-gateway sender fixes (why a campaign stalls with "active" SIMs)
+
+**Root cause of the stalled campaign:** on the phone route only a `service`-role line could send campaigns; the reserved **test line** was campaign-barred. On a single Pixel with 2 SIMs that left exactly ONE campaign sender, so the queue halted whenever that one line was used-up, offline (phone not seen <3 min, `OFFLINE_MS`), or unhealthy — even though both SIMs looked "active and passed their check". Passing a check only clears health/awaitCheck; it does not make a line a sender (role/online/budget/caps must also hold).
+
+**Changes (js/bulk-esim/core.js + bot.js):**
+- `pickEsim` + `freshSenders`: on the phone route the **test line sends campaigns too** (only `monitor` excluded) → both SIMs on a phone drain the queue. Spenza route unchanged.
+- Per-SIM lifetime campaign budget `phoneLineBudget` 500→**250**, `phoneLineWarnAt` 400→**200** (DEFAULTS). NOTE: if production has a stored override, run `/bulkset phoneLineBudget 250` and `/bulkset phoneLineWarnAt 200` after deploy.
+- New admin `/bulkforce ESIM-XXXX [off]` + `forceToBudget()`: a phone line that missed its delivery check but still has budget keeps sending the rest of its 250 (missed checks no longer pause it; **real send-failures still pause it** so paid texts aren't burned). Clears itself at the budget → used-up → swap reminder. Hint appended to the suspect alert.
+- `onWebhook` instant-join now calls `reconcilePhoneTester` → the newest passed line becomes the test line when the tester is dead.
+- `/bulk` now lists only the **live** pool (capped at 50, "+N more") so the message never exceeds Telegram's 4096-char limit — this is why `/bulk` silently did nothing once many SIMs had accumulated.
+- Multi-device future: each new phone's 2 eSIMs join as service lines with their own 250 budget; they check each other and all send campaigns, load spreads across phones automatically.
+
+**Tests:** new `test_bulk_force_budget.js` (9/9). Updated for new behavior: `test_bulk_spent_line_edge` (11/11), `test_bulk_live_proof_pause` (20/20). Regression green: fresh_senders 28, spent_line 26, spent_multi_device 25, phone_tester_float 10, phone_reconnect 15, phone_line_pause 16, check_round 10, admin_check 12, esim_admin_menu 45. Pre-existing unrelated failure left as-is: `test_bulk_check_round_edge` (lone-line "no other line" wording, 13/14).

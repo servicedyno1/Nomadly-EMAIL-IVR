@@ -1,5 +1,5 @@
 // Service line that is actively delivering is NOT paused on a missed loopback check (liveProofMin); when it truly fails and no
-// fresh line can send, campaigns go on hold with a reminder — and campaigns never use the tester line.
+// fresh line can send, campaigns go on hold with a reminder. On a phone the test line carries campaigns too (both SIMs send).
 // Run: cd /app/js && node tests/test_bulk_live_proof_pause.js
 process.env.BULK_ESIM_WORKER = 'false'
 require('dotenv').config({ path: require('path').join(__dirname, '../../backend/.env') })
@@ -55,10 +55,11 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     ok(sDead.health === 'suspect' && !!sDead.suspectAt, 'with no live traffic the line IS suspected/paused')
     ok(recentAlert(/a check text didn't arrive/), 'admin gets the pause alert when there is no live traffic')
 
-    // --- confirmed failure (sendMiss>=2) + no fresh sender → campaigns on hold reminder ---
+    // --- confirmed failure (sendMiss>=2) + no fresh sender (both SIMs down) → campaigns on hold reminder ---
     await C('bsEsims').updateOne({ _id: S }, { $set: { health: 'sending_failure', status: 'suspended', sendMiss: 2 } })
+    await C('bsEsims').updateOne({ _id: T }, { $set: { health: 'sending_failure', status: 'suspended' } })
     await C('bsMessages').insertOne({ _id: `m_wait_${R}`, cid: CID, campaignId: CP, direction: 'out', status: 'queued', test: false })
-    ok((await B.freshSenders(c)).length === 0, 'no fresh service line can send after the failure')
+    ok((await B.freshSenders(c)).length === 0, 'no fresh line can send after both SIMs fail')
     alerts.length = 0; await B.noSenderRemind(c)
     ok(recentAlert(/Campaign sending on hold/), 'campaigns-on-hold alert fires with a waiting campaign + no sender')
     ok(recentAlert(/swap in a new eSIM/i), 'alert tells admin to add/swap a new eSIM')
@@ -66,10 +67,10 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     alerts.length = 0; await B.noSenderRemind(c)
     ok(!recentAlert(/Campaign sending on hold/), 'reminder is rate-limited (no immediate duplicate)')
 
-    // --- tester line is never used for a campaign send ---
+    // --- the test line carries campaigns too: with the service line still down, a healthy tester sends the campaign (both SIMs send) ---
     await C('bsEsims').updateOne({ _id: T }, { $set: { status: 'available', health: 'healthy' } })
     const picked = await B.pickEsim({ cid: CID, campaignId: CP, to: `+1999${R}`, body: 'x' }, c)
-    ok(!picked || picked.role !== 'tester', 'pickEsim never returns the tester line for a campaign', JSON.stringify(picked && { id: picked._id, role: picked.role }))
+    ok(picked && picked._id === T, 'the test line carries the campaign when the service line is down (both SIMs send)', JSON.stringify(picked && { id: picked._id, role: picked.role }))
 
     // --- hold clears once a fresh service line is back ---
     await C('bsEsims').updateOne({ _id: S }, { $set: { status: 'available', health: 'healthy', sendMiss: 0, campaignSent: 10 }, $unset: { suspectAt: '' } })
