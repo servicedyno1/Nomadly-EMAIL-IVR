@@ -690,12 +690,15 @@ async function dutyTester() {
   return any
 }
 const monitorLine = () => C('bsEsims').findOne({ role: 'monitor', status: { $in: [...USABLE, 'testing'] }, health: { $nin: ['suspended', 'technically_failed', 'provider_restricted', 'plan_missing'] }, msisdn: { $ne: null } })
-async function startCheck(e, kind, round = null) {
+async function startCheck(e, kind, round = null, opts = {}) {
   if (await C('bsTests').findOne({ esimId: e._id, type: 'check', result: 'pending' })) return 'pending'
+  // anyHealth: an admin-ordered check may use a suspect line as the partner too — otherwise, once every line is suspect,
+  // no check can be run at all and the admin cannot find out which line is really alive.
+  const HEALTH = opts.anyHealth ? [...GOOD_HEALTH, 'suspect'] : GOOD_HEALTH
   if ((await cfg()).perOrderSims) {
     // Per-order eSIMs: the customer test line is the check partner (never another customer's eSIM); the test line itself is
     // checked against the monitor or a live order line when there is one.
-    const good = { _id: { $ne: e._id }, status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }
+    const good = { _id: { $ne: e._id }, status: { $in: USABLE }, health: { $in: HEALTH }, msisdn: { $ne: null } }
     const duty = await dutyTester()
     const peer = (duty && duty._id !== e._id ? duty : null) || await C('bsEsims').findOne({ ...good, role: 'tester' }) || await monitorLine() || (e.role === 'tester' && await C('bsEsims').findOne({ ...good, ...SERVICE }))
     return peer && peer._id !== e._id ? startCheckWith(e, kind, peer, round) : 'no_peer'
@@ -705,11 +708,11 @@ async function startCheck(e, kind, round = null) {
   const c1 = await cfg(), ids = acctIds(c1), acc = { account: { $in: ids }, ...(c1.route === 'phones' ? await onlineLineQ() : {}) }
   const onSet = c1.route === 'phones' ? await onlinePhones() : null
   const on = (x) => (x && ids.includes(x.account || ids[0]) && (!onSet || !P.isGw(x.account) || onSet.has(devOf(x))) ? x : null)
-  const mon = on(await monitorLine()), peer = mon && mon._id !== e._id ? mon : await C('bsEsims').findOne({ _id: { $ne: e._id }, ...SERVICE, ...acc, status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } })
+  const mon = on(await monitorLine()), peer = mon && mon._id !== e._id ? mon : await C('bsEsims').findOne({ _id: { $ne: e._id }, ...SERVICE, ...acc, status: { $in: USABLE }, health: { $in: HEALTH }, msisdn: { $ne: null } })
   // Last resort: the tester and the monitor check each other while there is no service line.
   // …then any other line still under test: two new lines prove each other instead of joining unchecked.
-  const aux = peer ? null : await C('bsEsims').findOne({ _id: { $ne: e._id }, ...acc, role: { $in: AUX }, status: { $in: [...USABLE, 'testing'] }, health: { $in: [...GOOD_HEALTH, 'unknown'] }, msisdn: { $ne: null } })
-    || await C('bsEsims').findOne({ _id: { $ne: e._id }, ...acc, status: 'testing', health: { $in: [...GOOD_HEALTH, 'unknown'] }, msisdn: { $ne: null } })
+  const aux = peer ? null : await C('bsEsims').findOne({ _id: { $ne: e._id }, ...acc, role: { $in: AUX }, status: { $in: [...USABLE, 'testing'] }, health: { $in: [...HEALTH, 'unknown'] }, msisdn: { $ne: null } })
+    || await C('bsEsims').findOne({ _id: { $ne: e._id }, ...acc, status: 'testing', health: { $in: [...HEALTH, 'unknown'] }, msisdn: { $ne: null } })
   if (!peer && !aux) return 'no_peer'
   if (!peer) return startCheckWith(e, kind, aux, round)
   return startCheckWith(e, kind, peer, round)
@@ -858,18 +861,21 @@ async function checkAlert(e, t, result) {
 // and the test line is due) and the admin gets ONE combined result, so the whole pool's state is seen at a glance.
 const ROUND_GAP = 10 * MIN, ROUND_WAIT = 12 * MIN
 async function checkRound(c, why) {
-  const lines = await C('bsEsims').find({ ...routeQ(c), status: { $in: USABLE }, health: 'healthy', msisdn: { $ne: null } }).toArray()
+  // why==='admin' → the admin asked for a check from the bot: every usable line is checked right now (suspect ones too, so a
+  // line the engine paused can prove itself), ignoring the normal spacing between rounds.
+  const byAdmin = why === 'admin'
+  const lines = await C('bsEsims').find({ ...routeQ(c), status: { $in: USABLE }, health: byAdmin ? { $in: [...GOOD_HEALTH, 'suspect'] } : 'healthy', msisdn: { $ne: null } }).toArray()
   if (!lines.length) return null
   const id = `r_${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`
   // Rounds are spaced by testEveryHours (scheduled) / warmStaleMin (customer) even when a check didn't pass — misses are
   // followed up by the suspect re-check, so an outage or a lone line never makes every line re-text every 10 min.
-  const gap = Math.max(ROUND_GAP, why === 'scheduled' ? c.testEveryHours * HOUR : c.warmStaleMin * MIN)
+  const gap = byAdmin ? 0 : Math.max(ROUND_GAP, why === 'scheduled' ? c.testEveryHours * HOUR : c.warmStaleMin * MIN)
   try { await C('bsConfig').updateOne({ _id: 'checkRound', $or: [{ at: { $lt: new Date(Date.now() - gap) } }, { at: null }] }, { $set: { id, at: new Date(), why, ids: lines.map(e => e._id), skipped: {}, done: false } }, { upsert: true }) } catch (e) { if (e.code === 11000) return null; throw e }
   const skipped = {}; let started = 0
-  for (const e of lines) { const r = await startCheck(e, why === 'customer' ? 'warmup' : 'periodic', id); if (r === 'pending' && !(await C('bsTests').findOne({ esimId: e._id, round: id }))) skipped[e._id] = 'busy'; else if (r === 'no_peer') skipped[e._id] = 'no_peer'; else started++ }
+  for (const e of lines) { const r = await startCheck(e, why === 'customer' ? 'warmup' : 'periodic', id, { anyHealth: byAdmin }); if (r === 'pending' && !(await C('bsTests').findOne({ esimId: e._id, round: id }))) skipped[e._id] = 'busy'; else if (r === 'no_peer') skipped[e._id] = 'no_peer'; else started++ }
   await C('bsConfig').updateOne({ _id: 'checkRound', id }, { $set: { skipped } })
   await finishRound()
-  return { id, started }
+  return { id, started, lines: lines.length, skipped }
 }
 async function finishRound() {
   const r = await C('bsConfig').findOne({ _id: 'checkRound' }); if (!r || r.done) return
@@ -888,7 +894,7 @@ async function finishRound() {
     else rows.push(`⏸ ${who} · not counted (${String(res || 'not started').replace(/_/g, ' ')})`)
   }
   const ready = await C('bsEsims').countDocuments({ _id: { $in: r.ids }, status: { $in: USABLE }, health: 'healthy' })
-  const head = `🩺 Line check round · ${r.why === 'customer' ? 'customer opened BulkSMS' : `every ${(await cfg()).testEveryHours}h`} · ${pass}/${lines.length} passed`
+  const head = `🩺 Line check round · ${r.why === 'admin' ? 'asked by admin' : r.why === 'customer' ? 'customer opened BulkSMS' : `every ${(await cfg()).testEveryHours}h`} · ${pass}/${lines.length} passed`
   alert(`${head}\n\n${rows.join('\n')}\n\n${miss ? '⚠️' : '✅'} ${ready}/${lines.length} line${lines.length > 1 ? 's' : ''} ready to send now.`)
 }
 async function checkDigest(c) {
