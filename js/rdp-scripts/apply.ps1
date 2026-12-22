@@ -49,6 +49,35 @@ function Get-AgentMetricsQuery {
     try { $c = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'" -ErrorAction Stop; $q += "&disk_total=$([int64]$c.Size)&disk_free=$([int64]$c.FreeSpace)" } catch {}
     return $q
 }
+# ---- RDP health + repair (boot, every agent poll when down, and the rdp_repair command) ----
+function Get-RdpState {
+    $ts = "HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server"
+    $port = 3389; try { $port = [int](Get-ItemProperty "$ts\WinStations\RDP-Tcp" -Name PortNumber -ErrorAction Stop).PortNumber } catch {}
+    $deny = 0; try { $deny = [int](Get-ItemProperty $ts -Name fDenyTSConnections -ErrorAction Stop).fDenyTSConnections } catch {}
+    $svc = 'missing'; try { $svc = [string](Get-Service TermService -ErrorAction Stop).Status } catch {}
+    $listen = $false; try { $listen = [bool](Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction Stop) } catch {}
+    $fw = 'unknown'; try { $fw = ((Get-NetFirewallProfile -ErrorAction Stop | ForEach-Object { "$($_.Name):$($_.Enabled)/$($_.DefaultInboundAction)/$($_.AllowInboundRules)" }) -join ',') } catch {}
+    return @{ port = $port; deny = $deny; svc = $svc; listen = $listen; fw = $fw }
+}
+function Repair-Rdp {
+    $b = Get-RdpState
+    reg add "HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server" /v fDenyTSConnections /t REG_DWORD /d 0 /f | Out-Null
+    reg add "HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp" /v UserAuthentication /t REG_DWORD /d 1 /f | Out-Null
+    netsh advfirewall firewall set rule group="remote desktop" new enable=Yes | Out-Null
+    try { Set-NetFirewallProfile -All -AllowInboundRules True -ErrorAction Stop } catch {}
+    try {
+        Get-NetFirewallRule -DisplayName 'Nomadly RDP' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+        New-NetFirewallRule -DisplayName 'Nomadly RDP' -Direction Inbound -Protocol TCP -LocalPort $b.port -Action Allow -Profile Any -ErrorAction Stop | Out-Null
+    } catch { netsh advfirewall firewall add rule name="Nomadly RDP" dir=in action=allow protocol=TCP localport=$($b.port) | Out-Null }
+    foreach ($n in 'SessionEnv', 'UmRdpService', 'TermService') { try { Set-Service $n -StartupType Automatic -ErrorAction Stop } catch {} }
+    if (-not $b.listen) { try { Restart-Service TermService -Force -ErrorAction Stop } catch { Start-Service TermService }; Start-Sleep -Seconds 6 } else { Start-Service TermService }
+    $a = Get-RdpState
+    $msg = "before: port=$($b.port) deny=$($b.deny) svc=$($b.svc) listen=$($b.listen) fw=$($b.fw) | after: deny=$($a.deny) svc=$($a.svc) listen=$($a.listen) fw=$($a.fw)"
+    Log "rdp repair: $msg"
+    return @{ ok = [bool]$a.listen; msg = $msg; state = $a }
+}
+function Get-RdpQuery { $r = Get-RdpState; return "&rdp=$([int]$r.listen)&rdp_port=$($r.port)&rdp_svc=$($r.svc)&rdp_deny=$($r.deny)" }
+
 # One agent pass: fetch pending commands for this server, execute, report back. Silent when idle.
 function Invoke-AgentPoll($cfg) {
     if (-not $cfg["CALLBACK_URL"] -or -not $cfg["SERVER_ID"] -or -not $cfg["CALLBACK_TOKEN"]) { return }
@@ -56,12 +85,19 @@ function Invoke-AgentPoll($cfg) {
     $resp = $null
     $mq = ''
     try { $mq = [string](Get-AgentMetricsQuery) } catch {}
+    # Self-heal: Remote Desktop not listening → repair (at most every 10 min), then report the live state.
+    try {
+        $st = Get-RdpState; $mark = "C:\cloudinit\rdp_repair.at"
+        if (-not $st.listen -and (-not (Test-Path $mark) -or ((Get-Date) - (Get-Item $mark).LastWriteTime).TotalMinutes -ge 10)) { Set-Content $mark (Get-Date -Format s); Repair-Rdp | Out-Null }
+        $mq += [string](Get-RdpQuery)
+    } catch {}
     try { $resp = Invoke-RestMethod -UseBasicParsing -Uri "$api/commands?server_id=$($cfg['SERVER_ID'])&token=$($cfg['CALLBACK_TOKEN'])$mq" -TimeoutSec 15 } catch { Log "agent: poll failed: $($_.Exception.Message)"; Clear-DnsClientCache; return }
     foreach ($c in @($resp.commands)) {
         if (-not $c -or -not $c.id) { continue }
         $ok = $false; $msg = ''
         if ($c.type -eq 'set_password') { $r = Set-AdminPassword ([string]$c.payload.password); $ok = $r.ok; $msg = $r.msg }
         elseif ($c.type -eq 'reboot') { $ok = $true; $msg = 'rebooting' }
+        elseif ($c.type -eq 'rdp_repair') { $r = Repair-Rdp; $ok = $r.ok; $msg = $r.msg }
         else { $msg = "unknown command type $($c.type)" }
         Log "agent: command $($c.id) $($c.type) -> ok=$ok $msg"
         $body = @{ server_id = $cfg["SERVER_ID"]; token = $cfg["CALLBACK_TOKEN"]; id = $c.id; ok = $ok; message = $msg } | ConvertTo-Json -Compress
@@ -240,10 +276,7 @@ if ($cfg["CALLBACK_URL"] -and -not ($args -contains '-NoRefresh')) {
 }
 
 # ---- 3. RDP, firewall, disk, autologon hygiene ----
-reg add "HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server" /v fDenyTSConnections /t REG_DWORD /d 0 /f | Out-Null
-reg add "HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp" /v UserAuthentication /t REG_DWORD /d 1 /f | Out-Null
-netsh advfirewall firewall set rule group="remote desktop" new enable=Yes | Out-Null
-Set-Service TermService -StartupType Automatic; Start-Service TermService
+try { Repair-Rdp | Out-Null } catch { Log "rdp repair failed: $($_.Exception.Message)" }
 try {
     Update-HostStorageCache
     $part = Get-Partition -DriveLetter C

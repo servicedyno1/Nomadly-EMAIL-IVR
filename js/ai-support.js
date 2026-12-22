@@ -1656,6 +1656,29 @@ async function getUserContext(chatId, userMessage = '') {
       log(`[AI Support] DNS context inject error: ${e.message}`)
     }
 
+    // ── VPS / RDP: the user's real servers + a LIVE Remote Desktop check when they talk about it ──
+    // (prod 2026-12-22 chatId 911434986: RDP port closed inside Windows; AI gave generic tips, admin guessed "expired".)
+    try {
+      const plans = await _db.collection('vpsPlansOf').find({ chatId: String(chatId), status: { $nin: ['DELETED', 'CANCELLED', 'TERMINATED_DELETED'] } }).project({ name: 1, host: 1, isRDP: 1, osType: 1, status: 1, end_time: 1, provider: 1, vpsId: 1, contaboInstanceId: 1 }).limit(10).toArray()
+      const asks = /rdp|vps|server|remote|desktop|windows|log ?in|connect|access|restart|password|not working|down|offline/i.test(userMessage)
+      for (const p of plans) {
+        const rdp = p.isRDP || p.osType === 'Windows'
+        let line = `${rdp ? 'Windows RDP' : 'Linux VPS'} "${p.name}" ${p.host || ''} — status ${p.status}, paid until ${p.end_time ? new Date(p.end_time).toISOString().slice(0, 10) : 'unknown'}${p.end_time && new Date(p.end_time) > new Date() ? ' (NOT expired)' : ''}`
+        if (asks && p.provider === 'digitalocean-rdp') {
+          const svc = require('./digitalocean-rdp-service'), id = p.contaboInstanceId || p.vpsId
+          const live = await svc.rdpLive(id).catch(() => null)
+          if (live?.open) line += ` — LIVE CHECK: Remote Desktop port ${live.port} is OPEN and answering right now. If they still can't log in, it's credentials: tell them to tap 🔐 Show Password (copy it exactly, user Administrator), or 🔑 Reset Password (data kept).`
+          else if (live?.state === 'down') {
+            svc.repairRdp(id, { waitMs: 0 }).catch(() => {})
+            line += ` — LIVE CHECK: Windows is running but Remote Desktop port ${live.port} is CLOSED (not the password, not expiry). An automatic repair was just started (keeps their files). Tell them exactly that, ask them to try again in 2–3 minutes (🔐 Show Password re-checks it live). Do NOT suggest restarting, reinstalling or waiting for activation. If it is still closed after that, escalate.`
+          } else if (live?.state === 'no_agent') line += ` — LIVE CHECK: Remote Desktop port ${live.port} is CLOSED and Windows is not reporting in (may be rebooting or stuck). If it was restarted in the last 3 minutes ask them to wait; otherwise ESCALATE to the technical team.`
+        }
+        context.push(line)
+      }
+    } catch (e) {
+      log(`[AI Support] VPS context inject error: ${e.message}`)
+    }
+
     return context.length > 0 ? `\n\n[USER CONTEXT]\n${context.join('\n')}` : ''
   } catch (e) {
     log(`[AI Support] Context error: ${e.message}`)
