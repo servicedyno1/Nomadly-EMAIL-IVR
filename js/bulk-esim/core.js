@@ -45,6 +45,7 @@ const HELP = /^(help|info)$/
 const kw = (t) => String(t || '').toLowerCase().replace(/[^a-z ]/g, ' ').trim().replace(/\s+/g, ' ')
 // Appended to every first-contact text (campaigns, tests, one-off texts).
 const OPT = '\nReply STOP to opt out'
+const BLOCKS = { reason: { $ne: 'STOP' } } // a recipient's STOP is recorded (stats, opt-out watch) but never blocks texting them
 const LINK = /(https?:\/\/|www\.|\b[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.[a-z]{2,24}\b)/i
 const LINK_G = /(https?:\/\/\S+|www\.\S+|\b[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.[a-z]{2,24}\b\S*)/gi
 const PHONE_G = /\+?\d[\d\s().-]{5,}\d/g
@@ -1089,10 +1090,9 @@ async function replyRoute(cid, sessionId) {
   const ss = await C('bsSessions').findOne({ _id: sessionId, cid }); if (!ss) return E('reply_route_changed')
   const e = await C('bsEsims').findOne({ _id: ss.esimId }, { projection: { status: 1, replacedBy: 1 } })
   if (!e || DEAD.includes(e.status) || e.replacedBy || ss.status !== 'active') return E('reply_route_changed')
-  // Single-text conversations can always be answered; campaign conversations only when the campaign has replies turned on.
+  // Any conversation the customer can see can be answered ($1 a reply), whatever the recipient texted (STOP, HELP, …).
   const last = await C('bsMessages').findOne({ cid, to: ss.to, esimId: ss.esimId, direction: 'out', system: { $ne: true } }, { sort: { createdAt: -1 }, projection: { campaignId: 1 } })
-  const cp = last?.campaignId && await C('bsCampaigns').findOne({ _id: last.campaignId }, { projection: { replies: 1 } })
-  if (!last || (last.campaignId && cp?.replies !== true)) return E('reply_campaign_only')
+  if (!last) return E('reply_campaign_only')
   return (await lineReady(ss.esimId)) ? { ok: true, session: ss } : E('off_reply')
 }
 async function lineReady(esimId) {
@@ -1316,7 +1316,7 @@ async function parseContacts(cid, raw, { plusOne = false } = {}) {
     }
     if (p && validUsCa(p)) { if (seen.has(p)) dup++; seen.add(p) } else if (/\d{7,}/.test(t)) bad++
   }
-  const list = [...seen], sup = new Set((await C('bsSuppression').find({ $or: [{ cid }, { cid: '*' }], phone: { $in: list } }).toArray()).map(s => s.phone))
+  const list = [...seen], sup = new Set((await C('bsSuppression').find({ $or: [{ cid }, { cid: '*' }], phone: { $in: list }, ...BLOCKS }).toArray()).map(s => s.phone))
   return { contacts: list.filter(p => !sup.has(p)), invalid: bad, optedOut: sup.size, duplicates: dup, noCode, fixed }
 }
 // Content rules: each version + the opt-out line (when kept) must fit ONE SMS (160 GSM / 70 unicode chars); the declared link/phone
@@ -1586,7 +1586,7 @@ async function testCheck(cid, campaignId, to, { altFrom = null } = {}) {
   // A retry after "in spam" goes from another healthy line, so it works while the test line gets its new number.
   if (!(await ready()).test && !(altFrom && (await altLine([altFrom])))) return E('off_test')
   if (!validUsCa(p)) return E('err_number')
-  if (await C('bsSuppression').findOne({ $or: [{ cid }, { cid: '*' }], phone: p })) return E('err_opted')
+  if (await C('bsSuppression').findOne({ $or: [{ cid }, { cid: '*' }], phone: p, ...BLOCKS })) return E('err_opted')
   if ((cp.blockedVersions || []).includes(0)) return E('err_link_flagged_all')
   if (cp.linksUnchecked) { const sc = await screenContent(cid, cp.content, 'test'); if (sc.error) return sc; if (sc.unchecked) return E('err_link_unchecked'); await C('bsCampaigns').updateOne({ _id: cp._id }, { $set: { linksUnchecked: false } }) }
   if (!c.testSends) { const g = await oneGuard(cid, p, bodyOf(cp, 0), c, 'test'); return g || { ok: true, free: true, open: true, charge: 0, left: null, to: p } }
@@ -1819,7 +1819,7 @@ async function sendOne(cid, to, text, sessionId, { optOut = true, unlimited = fa
   if (segs(full) > 3) { const bad = badChars(full); return bad.length && full.length <= 3 * 153 ? E('err_special_char', showBad(bad)) : E('err_one_too_long', body.length, 3 * 153 - (full.length - body.length)) }
   if (hasLinkOrPhone(body)) { const sc = await screenContent(cid, [body], 'one-off text'); if (sc.error) return sc }
   if (!unlimited && (await usage(cid)).remaining < segs(full)) return E('err_quota_used')
-  if (await C('bsSuppression').findOne({ $or: [{ cid }, { cid: '*' }], phone: p })) return E('err_opted')
+  if (await C('bsSuppression').findOne({ $or: [{ cid }, { cid: '*' }], phone: p, ...BLOCKS })) return E('err_opted')
   if (counted && !lim) { const g = await oneGuard(cid, p, body, c); if (g) return g }
   const m = msgDoc({ cid, to: p, body: full, sessionId: sessionId || null, priority: 1 }); if (unlimited && !sessionId) m.unlimited = true; if (charge) m.charge = charge; if (!sessionId) { m.fp = oneFp(body); m.cta = oneCta(body) } await C('bsMessages').insertOne(m)
   const seq = counted ? await oneUsed(cid) : 0
@@ -2041,7 +2041,7 @@ async function processOne(m, c) {
     const cu = await C('bsCustomers').findOne({ _id: m.cid })
     const drop = async (status, why) => { if (m.prepaid && m.quotaDay) await unreserve(m.cid, m.quotaDay, c.countSegments ? m.segments : 1); return mark(m, status, { failureReason: why }) }
     if (cu?.status !== 'active') return drop('rejected', 'customer_suspended')
-    if (await C('bsSuppression').findOne({ $or: [{ cid: m.cid }, { cid: '*' }], phone: m.to })) return drop('rejected', 'opted_out')
+    if (await C('bsSuppression').findOne({ $or: [{ cid: m.cid }, { cid: '*' }], phone: m.to, ...BLOCKS })) return drop('rejected', 'opted_out')
     // Spam watch: a campaign is judged once (first text seen); single texts and replies one by one.
     if (!m.test && !P.dry()) {
       const cp = m.campaignId ? await mwCampaign(m.campaignId) : null
@@ -2356,12 +2356,6 @@ async function onWebhook(raw, headers, body, { verified = false } = {}) {
   // STOP blocks the number for every customer, even when the line or the reply can't be matched.
   const lastOut = isStop ? await C('bsMessages').findOne({ to: x.from, direction: 'out', campaignId: { $ne: null } }, { sort: { sentAt: -1 }, projection: { campaignId: 1 } }) : null
   const newStop = isStop && (await C('bsSuppression').updateOne({ cid: '*', phone: x.from }, { $setOnInsert: { reason: 'STOP', source: 'inbound', line: x.to, campaignId: lastOut?.campaignId || null, at: new Date() } }, { upsert: true })).upsertedCount
-  if (isStop) {
-    for (const q of await C('bsMessages').find({ to: x.from, direction: 'out', status: 'queued', system: { $ne: true } }).toArray()) {
-      const r = await C('bsMessages').updateOne({ _id: q._id, status: 'queued' }, { $set: { status: 'rejected', failureReason: 'opted_out' } })
-      if (r.modifiedCount && q.prepaid && q.quotaDay) await unreserve(q.cid, q.quotaDay, q.segments || 1)
-    }
-  }
   const e = await C('bsEsims').findOne({ msisdn: x.to, status: { $ne: 'replaced' } })
   if (!e) { await C('bsWebhooks').updateOne({ _id: key }, { $set: { status: 'unmatched_number' } }); return { status: 200 } }
   const peer = await C('bsEsims').findOne({ msisdn: x.from })
@@ -2397,9 +2391,7 @@ async function onWebhook(raw, headers, body, { verified = false } = {}) {
     await C('bsWebhooks').updateOne({ _id: key }, { $set: { status: handled ? 'health_test' : 'health_noise' } }); return { status: 200 }
   }
   const helpOnce = isHelp && (await C('bsConfig').updateOne({ _id: `help:${x.from}:${new Date().toISOString().slice(0, 10)}` }, { $setOnInsert: { at: new Date() } }, { upsert: true })).upsertedCount
-  if (newStop) {
-    await C('bsMessages').insertOne(msgDoc({ cid: 'system:compliance', to: x.from, body: 'You are unsubscribed and will not get more texts from this number. Reply HELP for help.', esimId: e._id, priority: 2, system: true }))
-  } else if (helpOnce) await C('bsMessages').insertOne(msgDoc({ cid: 'system:compliance', to: x.from, body: 'Business text messages sent via CloudIVR. Reply STOP to opt out. Msg & data rates may apply.', esimId: e._id, priority: 2, system: true }))
+  if (helpOnce && !newStop) await C('bsMessages').insertOne(msgDoc({ cid: 'system:compliance', to: x.from, body: 'Business text messages sent via CloudIVR. Reply STOP to opt out. Msg & data rates may apply.', esimId: e._id, priority: 2, system: true }))
   const sess = await C('bsSessions').find({ esimId: e._id, to: x.from, status: 'active', expiresAt: { $gt: new Date() } }).sort({ lastActivityAt: -1 }).toArray()
   const owners = [...new Set(sess.map(s => s.cid))]
   if (owners.length !== 1) { await C('bsMessages').insertOne({ _id: id('m'), cid: null, esimId: e._id, from: x.from, to: x.to, body: x.text, direction: 'in', status: owners.length ? 'review' : 'unrouted', providerMessageId: x.providerId, createdAt: new Date() }); if (owners.length) { incident('ambiguous_inbound', { esimId: e._id, from: x.from, owners }); alert(`❓ Reply from ${x.from} to ${e._id} ${e.msisdn || ''} matches ${owners.length} customers (${owners.join(', ')}) — held for review, not forwarded.\nText: “${String(x.text || '').slice(0, 300)}”`) } await C('bsWebhooks').updateOne({ _id: key }, { $set: { status: owners.length ? 'review' : 'unrouted' } }); return { status: 200 } }
@@ -2419,8 +2411,8 @@ async function onWebhook(raw, headers, body, { verified = false } = {}) {
     if (last?.campaignId) await C('bsCampaigns').updateOne({ _id: last.campaignId }, { $inc: { 'stats.optOuts': 1 } })
     await optOutWatch(cid)
   }
-  if (sample) await notify(cid, 'inbound', 'n_inbound_sample', [x.from, x.text, (await cfg()).replyFee], { sessionId: s._id, from: x.from, canReply: false, campaignId: lastCp._id, buttons: [[{ k: 'unlock_btn', a: [(await cfg()).replyFee], d: `bse-unlock:${lastCp._id}` }]] })
-  else if (forward) await notify(cid, 'inbound', isStop ? 'n_inbound_stop' : 'n_inbound', [x.from, x.text], { sessionId: s._id, from: x.from, canReply: !isStop && (!lastCp || lastCp.replies === true) })
+  if (sample) await notify(cid, 'inbound', 'n_inbound_sample', [x.from, x.text, (await cfg()).replyFee], { sessionId: s._id, from: x.from, canReply: false, campaignId: lastCp._id, buttons: [[{ k: 'unlock_btn', a: [(await cfg()).replyFee], d: `bse-unlock:${lastCp._id}` }], [{ k: 'reply_btn', d: `bse-reply:${s._id}` }]] })
+  else if (forward) await notify(cid, 'inbound', 'n_inbound', [x.from, x.text], { sessionId: s._id, from: x.from, canReply: true })
   await C('bsWebhooks').updateOne({ _id: key }, { $set: { status: forward ? 'routed' : 'kept', cid } }); return { status: 200 }
 }
 // Many opt-outs in a day → admin alert (suspension stays a human decision).
@@ -2519,11 +2511,11 @@ async function skipBreakdown(skipped = []) {
 const distinctOf = async (col, field, filter) => (await C(col).aggregate([{ $match: filter }, { $group: { _id: `$${field}` } }]).toArray()).map(r => r._id).filter(v => v != null)
 const sentTo = async (campaignId) => {
   const nums = await distinctOf('bsMessages', 'to', { campaignId, direction: 'out', test: { $ne: true }, system: { $ne: true }, status: { $in: ['sent', 'delivered', 'submitted'] } })
-  const sup = new Set(await distinctOf('bsSuppression', 'phone', { phone: { $in: nums } })); return nums.filter(n => !sup.has(n))
+  const sup = new Set(await distinctOf('bsSuppression', 'phone', { phone: { $in: nums }, ...BLOCKS })); return nums.filter(n => !sup.has(n))
 }
 const repliersOf = async (campaignId) => {
   const ins = await C('bsMessages').find({ campaignId, direction: 'in' }, { projection: { from: 1, body: 1 } }).toArray()
-  const sup = new Set(await distinctOf('bsSuppression', 'phone', { phone: { $in: ins.map(m => m.from) } }))
+  const sup = new Set(await distinctOf('bsSuppression', 'phone', { phone: { $in: ins.map(m => m.from) }, ...BLOCKS }))
   return [...new Set(ins.filter(m => !STOP.test(kw(m.body)) && !sup.has(m.from)).map(m => m.from))]
 }
 const keptOf = (campaignId) => C('bsMessages').countDocuments({ campaignId, direction: 'in', status: 'kept' })
@@ -2540,7 +2532,7 @@ async function unlockReplies(cid, campaignId) {
   const held = await C('bsMessages').find({ campaignId, cid, direction: 'in', status: 'kept' }).sort({ createdAt: 1 }).toArray()
   await C('bsMessages').updateMany({ _id: { $in: held.map(m => m._id) } }, { $set: { status: 'received', forwarded: true, unlockedAt: new Date() } })
   await notify(cid, 'campaign', 'n_unlocked', [held.length], { campaignId })
-  for (const m of held.slice(0, 30)) await notify(cid, 'inbound', 'n_inbound', [m.from, m.body], { sessionId: m.sessionId, from: m.from, canReply: !STOP.test(kw(m.body)) })
+  for (const m of held.slice(0, 30)) await notify(cid, 'inbound', 'n_inbound', [m.from, m.body], { sessionId: m.sessionId, from: m.from, canReply: true })
   if (held.length > 30) await notify(cid, 'campaign', 'n_unlocked_more', [held.length - 30], { campaignId })
   audit('replies_unlocked', { cid, campaignId, n: held.length }); return { ok: true, n: held.length }
 }

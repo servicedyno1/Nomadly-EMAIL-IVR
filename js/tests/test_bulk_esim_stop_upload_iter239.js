@@ -118,14 +118,14 @@ const openHour = async (date, need = 1) => (await B.availability(date)).slots.fi
     const sup = await db.collection('bsSuppression').findOne({ cid: '*', phone: ph })
     const m1 = await db.collection('bsMessages').findOne({ _id: q1.messageId }), m2 = await db.collection('bsMessages').findOne({ _id: q2.messageId })
     const conf = await db.collection('bsMessages').countDocuments({ to: ph, system: true, body: /unsubscribed/ })
-    ok(`STOP variant ${JSON.stringify(variants[i])} → block + queued rejected + one confirmation`, !!sup && m1.status === 'rejected' && m2.status === 'rejected' && m1.failureReason === 'opted_out' && conf === 1)
+    ok(`STOP variant ${JSON.stringify(variants[i])} → recorded, queued texts kept, no confirmation`, !!sup && [m1, m2].every(m => !m || m.status !== 'rejected') && conf === 0)
   }
   const ph0 = '+14155551000'
-  ok('sendOne blocked for other brands too (err_opted)', (await B.sendOne(cC, ph0, 'x')).error === 'err_opted' && (await B.sendOne(cA, ph0, 'x')).error === 'err_opted')
-  ok('parseContacts drops it for all customers', !(await B.parseContacts(cA, `${ph0}`)).contacts.length)
+  ok('STOP never blocks: other brands can still text it', (await B.sendOne(cC, ph0, 'x')).error !== 'err_opted' && (await B.sendOne(cA, ph0, 'x')).error !== 'err_opted')
+  ok('parseContacts keeps STOP numbers', (await B.parseContacts(cA, `${ph0}`)).contacts.length === 1)
   // second STOP from same number (new Message_ID) → no second confirmation
   await B.onWebhook('', {}, { data: { From: ph0, Owner: eSim, Message_Body: 'stop', Message_ID: 'stop-again' } })
-  ok('repeat STOP → still one confirmation', (await db.collection('bsMessages').countDocuments({ to: ph0, system: true, body: /unsubscribed/ })) === 1)
+  ok('repeat STOP → still no confirmation', (await db.collection('bsMessages').countDocuments({ to: ph0, system: true, body: /unsubscribed/ })) === 0)
   // processOne: message already claimed when STOP arrives → rejected by worker
   const ph9 = '+14155552222'
   const qa = await B.sendOne(cA, ph9, 'race')
@@ -136,10 +136,10 @@ const openHour = async (date, need = 1) => (await B.availability(date)).slots.fi
   await db.collection('bsMessages').updateMany({ system: true }, { $set: { nextAt: new Date(Date.now() + 3600000) } })
   for (let i = 0; i < 3; i++) await B.claimWorker(); await B.tick()
   const qam = await db.collection('bsMessages').findOne({ _id: qa.messageId })
-  ok('send worker (processOne) rejects opted-out number', qam.status === 'rejected' && qam.failureReason === 'opted_out', qam.status)
+  ok('send worker (processOne) sends to a STOP number', qam.failureReason !== 'opted_out', qam.status)
   await db.collection('bsMessages').updateMany({ system: true }, { $set: { nextAt: new Date(Date.now() - 1000) } })
   for (let i = 0; i < 5; i++) await B.claimWorker(); await B.tick()
-  ok('STOP confirmation actually sent (system texts skip suppression + quiet hours)', !!(await db.collection('bsMessages').findOne({ to: ph9, system: true, status: 'sent' })))
+  ok('no STOP confirmation is sent', !(await db.collection('bsMessages').findOne({ to: ph9, system: true, body: /unsubscribed/ })))
   const phA = '+14155553333', exp = new Date(Date.now() + 3600000)
   for (const cid of [cA, cB]) await db.collection('bsSessions').insertOne({ _id: `s_${cid}`, cid, esimId: e1._id, to: phA, status: 'active', lastActivityAt: new Date(), expiresAt: exp })
   await B.onWebhook('', {}, { data: { From: phA, Owner: eSim, Message_Body: 'STOP', Message_ID: 'amb1' } })
@@ -147,7 +147,7 @@ const openHour = async (date, need = 1) => (await B.availability(date)).slots.fi
   const phR = '+14155554444'
   await db.collection('bsSessions').insertOne({ _id: 's_r', cid: cA, esimId: e1._id, to: phR, status: 'active', lastActivityAt: new Date(), expiresAt: exp })
   await B.onWebhook('', {}, { data: { From: phR, Owner: eSim, Message_Body: 'Stop', Message_ID: 'r1' } })
-  ok('routed STOP → suppression.by=cid + owner notified (n_inbound_stop)', (await db.collection('bsSuppression').findOne({ cid: '*', phone: phR }))?.by === cA && !!(await db.collection('bsNotify').findOne({ type: 'inbound', from: phR, key: 'n_inbound_stop' })))
+  ok('routed STOP → suppression.by=cid + owner notified with a Reply button', (await db.collection('bsSuppression').findOne({ cid: '*', phone: phR }))?.by === cA && !!(await db.collection('bsNotify').findOne({ type: 'inbound', from: phR, key: 'n_inbound', canReply: true })))
   await B.onWebhook('', {}, { data: { From: '+14155555555', Owner: eSim, Message_Body: 'please stop by tomorrow', Message_ID: 'ns1' } })
   ok('sentence containing "stop" does not block', !(await db.collection('bsSuppression').findOne({ phone: '+14155555555' })))
   for (const [i, id] of ['h1', 'h2'].entries()) await B.onWebhook('', {}, { data: { From: '+14155557777', Owner: eSim, Message_Body: i ? 'HELP' : 'help', Message_ID: id } })
@@ -236,13 +236,13 @@ const openHour = async (date, need = 1) => (await B.availability(date)).slots.fi
   r = mkCtx('9100', { document: { file_id: 'x', file_name: 'big.csv', file_size: 3e6 } }, st); await BOT.handle(r.ctx)
   ok('upload >2MB rejected', /under 2 MB/.test(r.sent[0] || '') && st.action === 'bse-contacts')
   r = mkCtx('9100', { document: { file_id: 'x', file_name: 'Contacts.CSV', file_size: 9000 } }, st); await BOT.handle(r.ctx)
-  ok('.CSV parsed → consent step, list in bsDrafts, nothing stored yet', st.action === 'bse-consent' && (await db.collection('bsDrafts').findOne({ _id: 'Nomadly:9100' }))?.contacts?.length === 505 && (await db.collection('bsUploads').countDocuments()) === 0 && /505<\/b> numbers/.test(r.sent[1] || '') && /opted out/.test(r.sent[1] || ''), r.sent[1]?.slice(0, 90))
+  ok('.CSV parsed → consent step, list in bsDrafts, nothing stored yet', st.action === 'bse-consent' && (await db.collection('bsDrafts').findOne({ _id: 'Nomadly:9100' }))?.contacts?.length === 506 && (await db.collection('bsUploads').countDocuments()) === 0 && /506<\/b> numbers/.test(r.sent[1] || ''), r.sent[1]?.slice(0, 90))
   r = mkCtx('9100', { text: 'yes' }, st); await BOT.handle(r.ctx)
   ok('consent step needs the button', st.action === 'bse-consent' && /pick one/.test(r.sent[0] || ''))
   await agree('9100', st)
   const cp = await db.collection('bsCampaigns').findOne({ _id: st.bseCampaign })
   const up = cp?.uploadId && await db.collection('bsUploads').findOne({ _id: cp.uploadId })
-  ok('consent → campaign (opted-out skipped, consentAt set, draft removed)', st.action === 'bse-test' && cp?.volume === 505 && !!cp.consentAt && cp.contacts.length === 505 && !(await db.collection('bsDrafts').findOne({ _id: 'Nomadly:9100' })), JSON.stringify([st.action, cp?.volume]))
+  ok('consent → campaign (STOP numbers kept, consentAt set, draft removed)', st.action === 'bse-test' && cp?.volume === 506 && !!cp.consentAt && cp.contacts.length === 506 && !(await db.collection('bsDrafts').findOne({ _id: 'Nomadly:9100' })), JSON.stringify([st.action, cp?.volume]))
   ok('upload copy stored after consent (bsUploads + campaign.uploadId)', !!up && !!up.storagePath && up.originalName === 'Contacts.CSV' && up.contentType === 'text/csv')
   if (up) ok('stored object readable from Object Storage', (await storage.get(up.storagePath)).toString().includes('555-3000'))
   // too few → never stored
@@ -257,7 +257,7 @@ const openHour = async (date, need = 1) => (await B.availability(date)).slots.fi
   st = { action: 'bse-contacts', bseName: 'TEST_upload2', bseContent: ['Hi'] }
   r = mkCtx('9101', { document: { file_id: 'x', file_name: 'list.txt', file_size: 9000 } }, st); await BOT.handle(r.ctx); await agree('9101', st)
   const cp2 = await db.collection('bsCampaigns').findOne({ _id: st.bseCampaign })
-  ok('storage failure → campaign still proceeds (uploadId null)', st.action === 'bse-test' && cp2?.volume === 505 && !cp2.uploadId)
+  ok('storage failure → campaign still proceeds (uploadId null)', st.action === 'bse-test' && cp2?.volume === 506 && !cp2.uploadId)
   if (realProxy === undefined) delete process.env.INTEGRATION_PROXY_URL; else process.env.INTEGRATION_PROXY_URL = realProxy
   await storage.init(true).catch(() => {})
   st = { action: 'bse-contacts', bseName: 'TEST_upload3', bseContent: ['Hi'] }
