@@ -1402,3 +1402,9 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - `/bulk` rows for phone lines show 🟢 phone online / 🔴 phone offline (seen HH:MM UTC) from the live gateway check-in (3-min window), not stale DB status.
 - Every `/bulk` also fires a real admin check round (same as /bulkcheck: every usable line incl. suspect) and sends a 2nd message "🩺 Live check fired · n/m lines"; the per-eSIM pass/miss digest follows in seconds (max ~12 min). The ✅ line is the one ready now.
 - Test: tests/test_bulk_live_overview.js (7/7). Regression: admin_check 12, check_round 10, admin_menu 45, force_budget 9, campaign_report 9, multi_device_budget 10 — all pass.
+
+## 2026-12-22 — /bulk lone-line fix (prod RCA via DO droplet ssh, pm2 app-main-a logs + bulkesim DB)
+- RCA: /bulk at 04:18:01 fired a round with only ESIM-0985 (suspect tester) → no partner (no_peer) → round closed instantly "0/1 passed", no text sent. Partner SIM +15022489518 (ESIM-0987) was retired 03:15 for sending failure and is resting (restDays) so the re-inserted SIM was ignored; the phone's own two-way SIM test passed at 04:11 but was only alerted, never applied.
+- Fix: checkRound marks no_peer phone lines `sim_test` and sets `selfTestReq` on the phone (≥2 numbered SIMs) → phone runs its two-way SIM test on next check-in. New `applySelfTest(d, t)` (called from gateway heartbeat): a line whose text arrived AND got the other SIM's text back = passed check → suspect → healthy / testing → available; resting/retired lines stay out. /bulk and /bulkcheck messages say "phone SIM test requested on GW-…".
+- Test: tests/test_bulk_lone_line_simtest.js 9/9. Regression all pass (check_round_edge lone-line wording failure is pre-existing).
+- Prod access: `ssh -i /root/.ssh/nomadly_droplet root@146.190.238.190`; release dir /opt/nomadly/releases/app-main/<ts>-<sha>; logs /root/.pm2/logs/app-main-a-out.log; bulk DB via release backend/.env BULK_ESIM_MONGO_URL.
