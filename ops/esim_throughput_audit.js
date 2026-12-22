@@ -1,0 +1,26 @@
+require('dotenv').config({ path: '/opt/nomadly/shared/app-main/backend.env' })
+const { MongoClient } = require('mongodb')
+;(async () => {
+  const c = await MongoClient.connect(process.env.BULK_ESIM_MONGO_URL)
+  const db = c.db(process.env.BULK_ESIM_DB || 'bulkesim')
+  const C = (n) => db.collection(n)
+  const es = await C('bsEsims').find({ $or: [{ iccid: { $ne: null } }, { msisdn: { $ne: null } }] }).project({ msisdn: 1, account: 1, role: 1, status: 1, health: 1, stats: 1, campaignSent: 1, createdAt: 1, activationDate: 1, updatedAt: 1, note: 1 }).sort({ createdAt: 1 }).toArray()
+  const rows = []
+  for (const e of es) {
+    const sent = await C('bsMessages').countDocuments({ esimId: e._id, direction: 'out', status: { $in: ['sent', 'delivered'] } })
+    const del = await C('bsMessages').countDocuments({ esimId: e._id, direction: 'out', deliveryStatus: 'delivered' })
+    const failed = await C('bsMessages').countDocuments({ esimId: e._id, direction: 'out', status: 'failed' })
+    rows.push({ id: e._id, msisdn: e.msisdn, acct: e.account, role: e.role, status: e.status, health: e.health, sent, del, failed, statSent: e.stats?.sent || 0, campaignSent: e.campaignSent || 0, life: e.activationDate ? Math.round((new Date(e.updatedAt || Date.now()) - new Date(e.activationDate)) / 86400000 * 10) / 10 : null, note: e.note })
+  }
+  const live = rows.filter(r => r.sent > 0)
+  for (const r of live) console.log([r.id, r.msisdn || '-', r.acct, r.role, r.status + '/' + r.health, 'sent ' + r.sent, 'deliv ' + r.del, 'failed ' + r.failed, 'camp ' + r.campaignSent, 'life ' + r.life + 'd', (r.note || '').slice(0, 40)].join(' | '))
+  const tot = live.reduce((s, r) => s + r.sent, 0)
+  console.log('\nlines that ever sent:', live.length, 'total sent', tot, 'avg/line', Math.round(tot / live.length))
+  const phones = live.filter(r => r.acct === 'phones'), spenza = live.filter(r => r.acct !== 'phones')
+  const avg = (a) => (a.length ? Math.round(a.reduce((s, r) => s + r.sent, 0) / a.length) : 0)
+  console.log('phone-gateway lines:', phones.length, 'total', phones.reduce((s, r) => s + r.sent, 0), 'avg', avg(phones))
+  console.log('spenza lines:', spenza.length, 'total', spenza.reduce((s, r) => s + r.sent, 0), 'avg', avg(spenza))
+  const cfg = await C('bsConfig').findOne({ _id: 'config' })
+  console.log('\nconfig esimDailyLimit', cfg?.esimDailyLimit, 'phoneLineBudget', cfg?.phoneLineBudget, 'warmupDays', cfg?.warmupDays, 'route', cfg?.route)
+  await c.close()
+})().catch(e => { console.log('ERR', e.message); process.exit(1) })
