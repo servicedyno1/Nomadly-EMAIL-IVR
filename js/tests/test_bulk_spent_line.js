@@ -1,4 +1,4 @@
-// Phone eSIM lifetime budget: warn at 400, used up at 500 (campaigns stop on it, singles still go), reminders every
+// Phone eSIM lifetime budget: warn at 200, used up at 250 (campaigns stop on it, singles still go), reminders every
 // 10 min until muted, queued campaign texts don't expire while waiting for the swap.
 // Run: cd /app/js && node tests/test_bulk_spent_line.js
 process.env.BULK_ESIM_WORKER = 'false'
@@ -19,18 +19,18 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     await B.setRoute('phones'); const c = await B.cfg()
     const devs = ['sp', `phone2${R}`]
     await C('bsGwDevices').insertMany(devs.map(d => ({ _id: d, name: d === 'sp' ? 'sp' : `Phone2-${R}`, approved: true, lastSeen: new Date(), lines: [] }))).catch(() => {})
-    ok(c.phoneLineBudget === 500 && c.phoneLineWarnAt === 400 && c.spentRemindMin === 10, 'defaults: budget 500, warn 400, remind every 10 min')
-    await C('bsEsims').insertOne({ _id: L, role: 'service', status: 'available', health: 'healthy', msisdn: `+1629243${R}`, account: B.gateway.ID, iccid: `gw-sp-${R}`, replacedBy: null, campaignSent: 398, stats: { submitted: 0 }, createdAt: new Date(), activationDate: new Date() })
+    ok(c.phoneLineBudget === 250 && c.phoneLineWarnAt === 200 && c.spentRemindMin === 10, 'defaults: budget 250, warn 200, remind every 10 min')
+    await C('bsEsims').insertOne({ _id: L, role: 'service', status: 'available', health: 'healthy', msisdn: `+1629243${R}`, account: B.gateway.ID, iccid: `gw-sp-${R}`, replacedBy: null, campaignSent: 198, stats: { submitted: 0 }, createdAt: new Date(), activationDate: new Date() })
     const e = await C('bsEsims').findOne({ _id: L })
     alerts.length = 0
-    await B.spendLine(e, c); ok(!alerts.length, 'no alert at 399')
-    await B.spendLine(e, c); ok(alerts.length === 1 && /400\/500/.test(alerts[0]) && alerts[0].includes(L), 'early warning at 400', alerts.join(' | '))
+    await B.spendLine(e, c); ok(!alerts.length, 'no alert at 199')
+    await B.spendLine(e, c); ok(alerts.length === 1 && /200\/250/.test(alerts[0]) && alerts[0].includes(L), 'early warning at 200', alerts.join(' | '))
     await B.spendLine(e, c); ok(alerts.length === 1, 'warning sent only once')
-    await C('bsEsims').updateOne({ _id: L }, { $set: { campaignSent: 499 } }); alerts.length = 0
+    await C('bsEsims').updateOne({ _id: L }, { $set: { campaignSent: 249 } }); alerts.length = 0
     await C('bsMessages').insertOne({ _id: `m_sp${R}`, cid: `Nomadly:sp${R}`, to: '+12125550111', direction: 'out', status: 'queued', campaignId: cp, prepaid: true, expireAt: new Date(Date.now() - 60e3), createdAt: new Date() })
     await B.spendLine(e, c)
     const used = await C('bsEsims').findOne({ _id: L })
-    ok(used.campaignSent === 500 && used.spentAt, 'used up at 500 (spentAt stamped)')
+    ok(used.campaignSent === 250 && used.spentAt, 'used up at 250 (spentAt stamped)')
     ok(alerts.length === 1 && /Replace eSIM/.test(alerts[0]) && /1 campaign text\(s\) waiting/.test(alerts[0]) && /campaigns are on hold/.test(alerts[0]), 'admin alerted at 500 with the waiting count', alerts.join(' | '))
 
     // Campaign texts skip the used-up line; single texts still use it.
@@ -70,10 +70,10 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     await B.spentRemind(c); ok(alerts.length === 1 && /1 fresh line\(s\) sending/.test(alerts[0]) && /on phone sp/.test(alerts[0]), 'reminder names the phone and counts fresh lines on other phones', alerts.join(' | '))
 
     // Lowered limit: a line already over it gets the 🛑 alert on the next minute pass (even without a reminder stamp).
-    await C('bsEsims').updateOne({ _id: F }, { $set: { campaignSent: 450 } }); await C('bsConfig').deleteOne({ _id: 'spentRemind' }); alerts.length = 0
-    await B.setConfig({ phoneLineBudget: 400 }, 'test'); await B.spentRemind(await B.cfg())
+    await C('bsEsims').updateOne({ _id: F }, { $set: { campaignSent: 230 } }); await C('bsConfig').deleteOne({ _id: 'spentRemind' }); alerts.length = 0
+    await B.setConfig({ phoneLineBudget: 200 }, 'test'); await B.spentRemind(await B.cfg())
     ok(alerts.length === 1 && /🛑 Replace eSIM/.test(alerts[0]) && alerts[0].includes(F) && (await C('bsEsims').findOne({ _id: F })).spentAt, 'lowering the limit below a line\'s count alerts at once', alerts.join(' | '))
-    await B.setConfig({ phoneLineBudget: 500 }, 'test')
+    await B.setConfig({ phoneLineBudget: 250 }, 'test')
 
     // Same phone slot, new number (new eSIM): the count starts again.
     await B.syncAccount([{ iccid: `gw-phone2${R}-3`, phoneNumber: `+1615777${R}`, status: 'ACTIVE' }, { iccid: `gw-sp-${R}`, phoneNumber: `+1629243${R}`, status: 'ACTIVE' }], B.gateway.ID, await B.cfg())
@@ -108,7 +108,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     await C('bsEsims').updateOne({ _id: L }, { $set: { status: 'replaced' } }); await C('bsConfig').updateOne({ _id: 'spentRemind' }, { $set: { at: new Date(Date.now() - 11 * 60e3) } }); alerts.length = 0
     await B.spentRemind(await B.cfg()); ok(!alerts.length, 'no reminder once the eSIM is swapped out')
   } catch (err) { fail++; console.log('❌ crashed', err.stack) } finally {
-    await B.setConfig({ spentRemind: true, phoneLineBudget: 500 }, 'test').catch(() => {}); await C('bsEsims').deleteMany({ _id: `ESIM-SPF-${R}` })
+    await B.setConfig({ spentRemind: true, phoneLineBudget: 250 }, 'test').catch(() => {}); await C('bsEsims').deleteMany({ _id: `ESIM-SPF-${R}` })
     for (const k of keep) await C('bsEsims').updateOne({ _id: k._id }, { $set: { status: k.status } })
     await B.setRoute(prevRoute).catch(() => {})
     await C('bsEsims').deleteMany({ _id: L }); await C('bsGwDevices').deleteMany({ _id: { $in: ['sp', `phone2${R}`] } }); await C('bsMessages').deleteMany({ cid: `Nomadly:sp${R}` })

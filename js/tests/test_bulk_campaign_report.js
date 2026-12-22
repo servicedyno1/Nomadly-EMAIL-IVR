@@ -18,7 +18,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     await C('bsBookings').insertOne({ _id: BK, campaignId: CP, cid: CID, paymentStatus: 'paid', price: 55.32, volume: 278, unitPrice: 0.2, refundedUnsent: 1.6, refundedParts: 8 })
     await C('bsMessages').insertMany([...mk('sent', 6), ...mk('delivered', 4), ...mk('failed', 3), ...mk('rejected', 1), ...mk('queued', 2), ...mk('received', 5, 'in')])
     await C('bsReputation').insertMany([{ _id: `rp1_${R}`, campaignId: CP, deliveryStatus: 'failed', providerKind: 'rate', incidentType: 'rate_limited' }, { _id: `rp2_${R}`, campaignId: CP, deliveryStatus: 'failed', providerKind: 'unknown', incidentType: 'invalid_recipient' }])
-    await C('bsIncidents').insertMany([{ _id: `in1_${R}`, type: 'campaigns_on_hold', at: new Date(Date.now() - 1800e3) }, { _id: `in2_${R}`, type: 'line_joined', esimId: 'ESIM-0986', at: new Date(Date.now() - 1200e3) }, { _id: `in3_${R}`, type: 'sim_removed_retired', esimId: 'ESIM-0982', at: new Date(Date.now() - 600e3) }])
+    await C('bsIncidents').insertMany([{ _id: `in1_${R}`, type: 'campaigns_on_hold', at: new Date(Date.now() - 3000) }, { _id: `in2_${R}`, type: 'line_joined', esimId: 'ESIM-0986', at: new Date(Date.now() - 2000) }, { _id: `in3_${R}`, type: 'sim_removed_retired', esimId: 'ESIM-0982', at: new Date(Date.now() - 1000) }])
 
     out = ''; await bot.admin(process.env.TELEGRAM_ADMIN_CHAT_ID || '1', `/bulkcampaigns ${CP}`, say)
     ok(/Chase Zelle TEST/.test(out), 'shows the campaign name', out.slice(0, 80))

@@ -433,8 +433,8 @@ async function syncAccount(sims, account, c0) {
     // Number changed at Spenza on a line already in use (renew-number done by hand / outside the engine): adopt it, tell the admin.
     if (msisdn && e.msisdn && msisdn !== e.msisdn && e.status !== 'provisioning') {
       Object.assign(set, { prevMsisdn: e.msisdn, numberChangedAt: new Date(), recvMiss: 0, sendMiss: 0 })
-      if (P.isGw(account)) Object.assign(set, { campaignSent: 0, spentAt: null, warnedAt: null }) // new number in the same phone slot = a new eSIM: fresh 500
-      alert(`🔢 ${e._id}${e.role === 'tester' ? ' (test line)' : ''}: ${P.isGw(account) ? 'the phone' : 'Spenza'} now reports ${msisdn} (was ${e.msisdn}). Number updated; sending continues from the new number.${P.isGw(account) && e.role !== 'tester' ? ` Treated as a new eSIM: its campaign count starts again at 0/${c0.phoneLineBudget}.` : ''}`)
+      if (P.isGw(account)) Object.assign(set, { campaignSent: 0, spentAt: null, warnedAt: null }) // new number in the same phone slot = a new eSIM: fresh campaign budget
+      alert(`🔢 ${e._id}${e.role === 'tester' ? ' (test line)' : ''}: ${P.isGw(account) ? 'the phone' : 'Spenza'} now reports ${msisdn} (was ${e.msisdn}). Number updated; sending continues from the new number.${P.isGw(account) ? ` Treated as a new eSIM: its campaign count starts again at 0/${c0.phoneLineBudget}.` : ''}`)
       incident('number_synced', { esimId: e._id, from: e.msisdn, to: msisdn })
     }
     const st = String(s.status || '').toUpperCase()
@@ -2112,9 +2112,10 @@ async function recentlyLive(e, c) {
   return !!(await C('bsMessages').findOne({ esimId: e._id, direction: 'in', createdAt: { $gt: since } }, { projection: { _id: 1 } }))
 }
 // Used-up phone eSIMs still in the phone (they keep single texts + replies), with the campaign texts waiting for a fresh line.
+// The test line sends campaigns too now, so it is included here (only a monitor line is excluded) — a used-up test line must also raise the swap reminder.
 async function spentLines(c) {
   if (c.route !== 'phones') return []
-  return C('bsEsims').find({ account: GW.ID, ...SERVICE, status: { $in: USABLE }, campaignSent: { $gte: c.phoneLineBudget } }).toArray()
+  return C('bsEsims').find({ account: GW.ID, role: { $ne: 'monitor' }, status: { $in: USABLE }, campaignSent: { $gte: c.phoneLineBudget } }).toArray()
 }
 // While no phone line can carry campaign texts (eSIM used up, phone offline, all full today), their deadlines move forward by the waiting time (like an outage), so nothing
 // expires during the wait or right after the new eSIM joins.
@@ -2186,16 +2187,16 @@ async function noSenderRemind(c) {
     if (st?.at) {
       await C('bsConfig').updateOne({ _id: 'noSenderRemind' }, { $unset: { at: 1 } })
       // Campaigns were on hold and a line can send again: tell the admin it is ongoing and how much is left.
-      if (fresh && waiting) { const camps = await C('bsCampaigns').countDocuments({ status: 'running' }); alert(`▶️ BulkSMS sending resumed — ${fresh} service line(s) sending. ${waiting} campaign text(s) still to go${camps ? ` across ${camps} running campaign(s)` : ''}. The texts continue where they stopped.`) }
+      if (fresh && waiting) { const camps = await C('bsCampaigns').countDocuments({ status: 'running' }); alert(`▶️ BulkSMS sending resumed — ${fresh} line(s) sending. ${waiting} campaign text(s) still to go${camps ? ` across ${camps} running campaign(s)` : ''}. The texts continue where they stopped.`) }
     }
     return
   }
   const first = !(await C('bsConfig').findOne({ _id: 'noSenderRemind', at: { $ne: null } }))
   if (!first && !c.spentRemind) return // reminders off: only the first alert of an incident
   try { const r = await C('bsConfig').updateOne({ _id: 'noSenderRemind', $or: [{ at: { $lt: new Date(Date.now() - c.spentRemindMin * MIN) } }, { at: null }] }, { $set: { at: new Date() } }, { upsert: true }); if (!r.modifiedCount && !r.upsertedCount) return } catch (err) { if (err.code === 11000) return; throw err }
-  const svc = await C('bsEsims').find({ account: GW.ID, ...SERVICE, status: { $in: USABLE }, msisdn: { $ne: null } }).toArray()
-  const why = svc.length ? 'the service line stopped passing its delivery check (unhealthy or its phone is offline)' : 'no service line is available'
-  alert(`🛑 Campaign sending on hold — ${why}. ${waiting} campaign text(s) waiting. Single texts and replies still work.\nAdd or swap in a new eSIM on the phone (keep the test line as-is): it is delivery-checked and joins automatically, and the waiting texts resume where they stopped.${c.spentRemind ? `\nReminder every ${c.spentRemindMin} min · /bulkremind off to stop.` : ''}`)
+  const svc = await C('bsEsims').find({ account: GW.ID, role: { $ne: 'monitor' }, status: { $in: USABLE }, msisdn: { $ne: null } }).toArray()
+  const why = svc.length ? 'the sending line stopped passing its delivery check (unhealthy or its phone is offline)' : 'no sending line is available'
+  alert(`🛑 Campaign sending on hold — ${why}. ${waiting} campaign text(s) waiting. Single texts and replies still work.\nAdd or swap in a new eSIM on the phone: it is delivery-checked and joins automatically, and the waiting texts resume where they stopped.${c.spentRemind ? `\nReminder every ${c.spentRemindMin} min · /bulkremind off to stop.` : ''}`)
   incident('campaigns_on_hold', { waiting, service: svc.map(e => e._id) })
 }
 async function expireStale(c) {
@@ -2228,12 +2229,16 @@ async function healBookings() {
   }
 }
 async function finishCampaigns() {
-  await expireStale(await cfg())
+  const c0 = await cfg()
+  await expireStale(c0)
   await healBookings()
   for (const cp of await C('bsCampaigns').find({ status: { $in: ['scheduled', 'running'] } }).toArray()) {
     const open = await C('bsMessages').countDocuments({ campaignId: cp._id, test: false, status: { $in: ['queued', 'processing', 'submitted'] } })
     const started = await C('bsMessages').countDocuments({ campaignId: cp._id, test: false, status: { $ne: 'queued' } })
-    if (cp.status === 'scheduled' && started) { await C('bsCampaigns').updateOne({ _id: cp._id }, { $set: { status: 'running', startedAt: new Date() } }); await setBooking(cp.bookingId, 'processing'); await notify(cp.cid, 'campaign', 'n_started', [cp.name, new Date().toISOString()], { campaignId: cp._id }); alert(`📣 <b>Campaign started</b>\n👤 ${await userTag(cp.cid)} (${cp.cid})\n📋 ${cp.name}\n🆔 <code>${cp._id}</code>\n📊 ${cp.total || cp.parts || '?'} SMS`) }
+    if (cp.status === 'scheduled' && started) { await C('bsCampaigns').updateOne({ _id: cp._id }, { $set: { status: 'running', startedAt: new Date() } }); await setBooking(cp.bookingId, 'processing'); await notify(cp.cid, 'campaign', 'n_started', [cp.name, new Date().toISOString()], { campaignId: cp._id }); alert(`📣 <b>Campaign started</b>\n👤 ${await userTag(cp.cid)} (${cp.cid})\n📋 ${cp.name}\n🆔 <code>${cp._id}</code>\n📊 ${cp.total || cp.parts || '?'} SMS`)
+      // Large campaign vs phone-eSIM budget: warn the admin up front how many eSIM swaps it will take (each SIM sends phoneLineBudget, then is swapped).
+      if (c0.route === 'phones') { const ls = await C('bsEsims').find({ account: GW.ID, role: { $ne: 'monitor' }, status: { $in: USABLE }, msisdn: { $ne: null } }).toArray(); const left = ls.reduce((s, e) => s + Math.max(0, c0.phoneLineBudget - (e.campaignSent || 0)), 0); const size = cp.total || cp.parts || cp.stats?.queued || open; if (size > left) alert(`📦 Heads-up: “${cp.name}” [${cp._id}] is ${size} SMS, but the eSIMs now in the phones can send ${left} more before hitting their ${c0.phoneLineBudget}-text budgets. It will send ${left}, then pause for about ${Math.ceil((size - left) / c0.phoneLineBudget)} fresh eSIM swap(s) — keep spares ready. Waiting texts don't expire; sending resumes automatically after each swap. /bulk shows every line's budget.`) }
+    }
     if (open && !cp.lateNotified && cp.scheduledAt && Date.now() - new Date(cp.scheduledAt).getTime() > 2 * HOUR && started < (cp.stats?.queued || 0) / 2) { const r = await C('bsCampaigns').updateOne({ _id: cp._id, lateNotified: { $ne: true } }, { $set: { lateNotified: true } }); if (r.modifiedCount) alert(`⏳ ${cp.cid} “${cp.name}” [${cp._id}] is running behind: ${cp.stats?.sent || 0} of ${cp.stats?.queued || 0} texts out 2 h after its start. Check lines / balance (/bulk).`) }
     // Progress milestones to the customer at 25/50/75% with an ETA (once each; completion is handled below).
     if (started && open) {
