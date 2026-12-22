@@ -1416,3 +1416,12 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - replyRoute: no more `reply_campaign_only` for campaigns without the replies add-on (any visible conversation can be answered, $1 each — bot + CloudIVR web /bulksms inbox use the same route).
 - Note: campaign footer "Reply STOP to opt out" and the HELP text still mention STOP (unchanged).
 - Tests: new tests/test_bulk_reply_after_stop.js 9/9; updated old STOP-blocking assertions in test_bulk_esim_engine (60/60), replies_variants (28/28), return_usage (16/16), stop_upload_iter239 (85/88, 3 pre-existing), iter242_probe (52/53, 1 pre-existing).
+
+## 2026-12-22 — RDP "active but can't log in" (prod RCA: @Loaded4 chatId 911434986, nomadly-kmnmhg, DO droplet 612947956, 142.93.205.104)
+- RCA: droplet active, paid to 2027-01-15, Windows agent polling (CPU 1%) but TCP 3389 TIMEOUT from everywhere; no DO cloud firewall → RDP off/blocked inside Windows. Bot "Restart" said success instantly (DO action accepted only), Show Password "rdp=confirmed" = stored flag, AI support gave generic tips, admin replied "expired" (wrong).
+- apply.ps1: Get-RdpState / Repair-Rdp (fDeny=0, RDP firewall group + explicit "Nomadly RDP" rule on the real PortNumber, AllowInboundRules, TermService/SessionEnv/UmRdpService auto + restart when not listening). Runs at every boot (replaces old section 3), self-heals in every agent poll when not listening (max every 10 min), new agent command `rdp_repair`, poll reports &rdp=&rdp_port=&rdp_svc=&rdp_deny=. Parsed with pwsh 7.4 (PARSE OK).
+- digitalocean-rdp-service.js: parseAgentRdp → `agent_rdp` on doRdpServers; `rdpLive(id)` (ok/down/no_agent/unknown via real TCP); `repairRdp(id,{waitMs})`.
+- New rdp-live-text.js (en/fr/zh/hi/fa) + rdp-restart-watch.js `watchRdp`: Restart on DO RDP → "restart sent, checking…" then "back" only when port answers; else auto-repair → fixed / still down + admin alert. Show Password appends live line (🟢 answering / ⚠️ not answering → repair).
+- ai-support.js getUserContext: lists user's VPS/RDP with paid-until + "(NOT expired)"; when message is about RDP/login, live check; down → queue repair + tell AI exact script; open → point to credentials.
+- Tests: tests/test_rdp_live_repair.js 14/14; regressions do_rdp_golden 93, rdp_lifecycle 52, rdp_password_truth 40, ai_support plan_context/extras/phase1 pass.
+- PENDING: after deploy, reboot droplet 612947956 (boot refresh pulls new apply.ps1 → Repair-Rdp) and verify 3389 open; tell the customer.

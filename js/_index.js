@@ -13977,14 +13977,23 @@ Enter new value:`), bc)
             return goto.getVPSDetails()
           }
           if (rdpPw?.state === 'boot' && rdpPw.password) Object.assign(res, { status: 'ok', password: rdpPw.password, source: 'boot' })
+          try { rdpPw.live = await require('./digitalocean-rdp-service').rdpLive(record.contaboInstanceId || record.instanceId || record.vpsId || record._id) } catch (_) {}
         }
 
         if (res.status === 'ok' && res.password) {
           console.log(`[VPS] Password revealed - ChatId: ${chatId}, Instance: ${record.vpsId || record._id}, source=${res.source}, recovered=${res.recovered}, verification=${res.verification?.status || 'n/a'}${rdpPw ? `, rdp=${rdpPw.state}` : ''}`)
-          send(chatId, vp.revealPasswordSuccess(
+          await send(chatId, vp.revealPasswordSuccess(
             record.name, record.host, username, res.password,
             { isRDP, verification: res.verification, recovered: res.recovered, rdpState: rdpPw?.state, etaMinutes: rdpPw?.etaMinutes }
           ))
+          // Live check: say plainly whether Remote Desktop answers right now; if Windows is up but RDP is closed, repair it.
+          const live = rdpPw?.live, rt = require('./rdp-live-text').rdpText(info?.userLanguage || 'en')
+          if (live?.open) send(chatId, rt.up(live.ip, live.port))
+          else if (live && live.state !== 'unknown') {
+            console.log(`[VPS] RDP closed on reveal - ChatId: ${chatId}, Instance: ${record.vpsId || record._id}, agent=${live.agentUp ? 'up' : 'down'} → repair`)
+            send(chatId, rt.down)
+            require('./rdp-restart-watch').watchRdp({ instanceId: record.contaboInstanceId || record.vpsId || record._id, name: record.name, lang: info?.userLanguage || 'en', chatId, firstWaitMs: 0, maxWaitMs: 0, send: (m) => send(chatId, m), alertAdmin: (m) => TELEGRAM_ADMIN_CHAT_ID && bot.sendMessage(TELEGRAM_ADMIN_CHAT_ID, m).catch(() => {}) }).catch(e => console.log(`[VPS] RDP repair watch failed: ${e.message}`))
+          }
         } else {
           console.log(`[VPS] Password reveal unavailable - ChatId: ${chatId}, Instance: ${record.vpsId || record._id}, reason=${res.reason}`)
           if (res.sshBlocked) {
@@ -22877,7 +22886,14 @@ ${message.replace(/\n/g, '<br>')}
     if (message === vp.restartVpsBtn) {
       send(chatId, asKind(vp.vpsBeingRestarted(userVPSDetails.name), isRdpRecord(userVPSDetails)))
       const changeVpsStatus = await changeVpsInstanceStatus(userVPSDetails, 'restart')
-      if (changeVpsStatus.success) {
+      const rid = String(userVPSDetails._id || userVPSDetails.vpsId || '')
+      if (changeVpsStatus.success && /^rdp-/i.test(rid)) {
+        // DigitalOcean RDP: the reboot is only *accepted* here — tell the customer once Remote Desktop really answers.
+        const lng = info?.userLanguage || 'en'
+        send(chatId, require('./rdp-live-text').rdpText(lng).restartWait(userVPSDetails.name))
+        require('./rdp-restart-watch').watchRdp({ instanceId: rid, name: userVPSDetails.name, lang: lng, chatId, send: (m) => send(chatId, m), alertAdmin: (m) => TELEGRAM_ADMIN_CHAT_ID && bot.sendMessage(TELEGRAM_ADMIN_CHAT_ID, m).catch(() => {}) })
+          .then(r => console.log(`[VPS] RDP after restart - ChatId: ${chatId}, Instance: ${rid}, ${r?.state}`)).catch(e => console.log(`[VPS] RDP restart watch failed: ${e.message}`))
+      } else if (changeVpsStatus.success) {
         send(chatId, asKind(vp.vpsRestarted(userVPSDetails.name), isRdpRecord(userVPSDetails)))
       } else {
         send(chatId, asKind(vp.failedRestartingVPS(userVPSDetails.name), isRdpRecord(userVPSDetails)))

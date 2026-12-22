@@ -1536,6 +1536,33 @@ function parseAgentMetrics(q = {}) {
   if (m.disk_total != null && m.disk_free != null && m.disk_free > m.disk_total) m.disk_free = null
   return Object.values(m).some((v) => v != null) ? m : null
 }
+function parseAgentRdp(q = {}) {
+  if (q.rdp === undefined) return null
+  const port = Number(q.rdp_port)
+  return { listening: String(q.rdp) === '1', port: port > 0 && port < 65536 ? port : 3389, svc: String(q.rdp_svc || '').slice(0, 20) || null, deny: String(q.rdp_deny) === '1' }
+}
+// Live Remote Desktop check: can we open the RDP port right now, and what does the in-guest agent report?
+// state: ok · down (server up, RDP closed) · no_agent (closed and Windows not reporting) · unknown (not our RDP)
+async function rdpLive(instanceId) {
+  const s = _servers ? await _servers.findOne({ server_id: normId(instanceId) }) : null
+  if (!s || !s.ip_address) return { state: 'unknown' }
+  const port = s.agent_rdp?.port || T.rdpPort, open = await tcpOpen(s.ip_address, port)
+  const agentUp = agentAge(s) < 3 * 60000
+  return { state: open ? 'ok' : agentUp ? 'down' : 'no_agent', open, ip: s.ip_address, port, agentUp, agentSeenAt: s.agent_seen_at || null, agent: s.agent_rdp || null, status: s.status, expiresAt: s.expires_at || null }
+}
+// Ask the in-guest agent to repair Remote Desktop (re-enable, open the firewall for its port, restart the
+// service), wait for it, then test the port again. Data and sessions on disk are untouched.
+async function repairRdp(instanceId, { waitMs = 120000 } = {}) {
+  const s = _servers ? await _servers.findOne({ server_id: normId(instanceId) }) : null
+  if (!s) return { ok: false, reason: 'not_found' }
+  const pending = (s.commands || []).find(c => c.type === 'rdp_repair' && c.status === 'pending')
+  const id = pending ? pending.id : await queueCommand(s.server_id, 'rdp_repair', {})
+  if (!pending) await addLog(s.server_id, 'rdp_repair', 'Remote Desktop repair requested', undefined).catch(() => {})
+  const c = waitMs ? await waitCommand(s.server_id, id, waitMs) : null
+  const live = await rdpLive(instanceId)
+  if (c) log(`rdp_repair ${s.server_id}: ${c.status} ${String(c.result || '').slice(0, 300)} → port ${live.open ? 'open' : 'closed'}`)
+  return { ok: live.open, ran: !!c, result: c?.result || null, live }
+}
 function agentAge(s) { return s && s.agent_seen_at ? Date.now() - new Date(s.agent_seen_at).getTime() : Infinity }
 
 // In-place Administrator password change through the agent (no reinstall, data preserved).
@@ -1949,7 +1976,8 @@ function provisionRouter() {
       if (!s) return res.status(403).json({ error: 'Invalid token' })
       const now = new Date()
       const set = { agent_seen_at: now }
-      const m = parseAgentMetrics(req.query)
+      const m = parseAgentMetrics(req.query), rdp = parseAgentRdp(req.query)
+      if (rdp) set.agent_rdp = { ...rdp, at: now }
       if (m) {
         set.agent_metrics = { ...m, at: now }
         if (!s.agent_metrics_sampled_at || now - new Date(s.agent_metrics_sampled_at) >= AGENT_SAMPLE_MS) {
@@ -1987,7 +2015,7 @@ module.exports = {
   // live stock (AMD only, same-city fallback, +15% cap passed on in the price)
   isProductAvailable, quoteFor, buildOptions, productInRegion, availability, renewalPrice, MAX_SIZE_COST_FACTOR,
   // lifecycle
-  createInstance, createInstanceWithFallback, getInstance, isInstanceGone, sizeSlugsFor, passwordStatus, bootSecretId,
+  createInstance, createInstanceWithFallback, getInstance, isInstanceGone, sizeSlugsFor, passwordStatus, bootSecretId, rdpLive, repairRdp, parseAgentRdp,
   startInstance, stopInstance, restartInstance, shutdownInstance,
   cancelInstance, getSecretPassword, createSecret, resetPassword, reinstallInstance, renewInstance,
   // grace lifecycle mirror helpers (bot scheduler owns the grace lifecycle; these keep doRdpServers in sync)
