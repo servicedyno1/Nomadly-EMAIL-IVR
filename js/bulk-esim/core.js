@@ -23,7 +23,7 @@ const DEFAULTS = {
   phoneDeviceDailyLimit: 1000, // texts per phone per day, all its lines together
   reconnectSettleSec: 90, reconnectCheckMin: 4, phoneCheckTimeoutMin: 4, newSimGraceSec: 75, birdCheckNumber: '+18882116196', twoStepChecks: true, // line checks: each SIM texts this Bird number; received = SIM works ('' = SIM-to-SIM checks) // phone back online: let the radio settle before its check; quicker retry if a text is lost
   liveProofMin: 8, // a line that sent a real text / got a reply in the last N min is NOT paused on a missed loopback check
-  phoneLineBudget: 250, phoneLineWarnAt: 200, spentRemind: true, spentRemindMin: 10, // phone eSIM: lifetime campaign texts, then it's swapped (admin reminded every N min)
+  phoneLineBudget: 250, phoneLineWarnAt: 200, phoneLineCloseAt: 140, spentRemind: true, spentRemindMin: 10, // phone eSIM: lifetime campaign texts, then it's swapped (admin reminded every N min); dies after phoneLineCloseAt → budget counts as complete
   lineFailPause: 5, lineNoServicePause: 3, lineRecheckMin: 30, // phone line pauses after N failed texts in a row (or M 'no service'), re-checked every K min
   phoneSmsLimit: 10000, // Android texting limit pushed to phones that unlocked it once (Shizuku) — /bulkset phoneSmsLimit N
 }
@@ -392,6 +392,7 @@ async function autoReplace(e, why, c) {
   incident('line_suspended', { esimId: e._id, msisdn: e.msisdn, why, age: lineAge(e.activationDate || e.createdAt, d), stats: e.stats, last7 })
   // Per-order line: the order sweep buys its replacement with the right customer dedication (new order, never a renumber).
   if (e.orderBooking) return
+  if (P.isGw(e.account)) return replaceEsim(e._id, `auto: ${why}`, 'system') // phone SIM: nothing is bought, no daily number-change limit
   const key = `replaces:${today()}`, r = await C('bsConfig').updateOne({ _id: key, n: { $not: { $gte: c.maxReplacesPerDay } } }, { $inc: { n: 1 }, $set: { at: new Date() } }, { upsert: true }).catch(x => (x.code === 11000 ? null : Promise.reject(x)))
   if (!r || !(r.modifiedCount || r.upsertedCount)) {
     // Over the daily number-change limit: no more number changes today, but the pool must not shrink — order a fresh line instead
@@ -404,7 +405,7 @@ async function autoReplace(e, why, c) {
     return
   }
   const x = await replaceEsim(e._id, `auto: ${why}`, 'system')
-  if (x.ok) alert(`🔁 ${e._id} ${e.msisdn || ''}${roleTag(e)} ${why} → new number requested as ${x.newEsimId}; it joins the pool only after a delivery test.`)
+  if (x.ok && !x.phone) alert(`🔁 ${e._id} ${e.msisdn || ''}${roleTag(e)} ${why} → new number requested as ${x.newEsimId}; it joins the pool only after a delivery test.`)
 }
 // Provider fleet → inventory: new lines get an internal id, pending lines get their number, provider-suspended lines are flagged.
 async function syncInventory(onlyAccount) {
@@ -577,6 +578,7 @@ async function replaceEsim(eid, reason, by, { keepOnFail = false } = {}) {
   if (P.isGw(e.account)) await C('bsTests').updateMany({ peer: eid, type: 'check', result: { $in: ['pending', 'no_delivery', 'no_return'] } }, { $set: { result: 'void_peer_removed' } })
   if (nt) alert(`🧪 ${nt._id} ${nt.msisdn} is now the test line (replacing ${eid} ${e.msisdn || ''})${nt.status === 'testing' ? ' — campaign testing resumes once it passes its delivery check' : ' — campaign testing is ON'}.`)
   await C('bsSessions').updateMany({ esimId: eid, status: 'active' }, { $set: { status: 'reassign' } })
+  if (P.isGw(e.account) && !e.orderBooking) return phoneLineDead(e, reason, by)
   // Per-order line: the order sweep rebuys it under the customer's dedication. Pool/aux line: order a fresh one here.
   if (e.orderBooking) { await C('bsReplacements').insertOne({ oldEsimId: eid, reason, providerRef: e.iccid, status: 'per_order_resweep', by: by || 'system', at: new Date() }); audit('replace', { esimId: eid, reason, by, perOrder: true }); return { ok: true, perOrder: true } }
   const bought = await orderOrQueue(`replacement of ${eid} (${reason})`, by || 'system', e.role || 'service', e.account, eid)
@@ -584,6 +586,21 @@ async function replaceEsim(eid, reason, by, { keepOnFail = false } = {}) {
   await C('bsReplacements').insertOne({ oldEsimId: eid, reason, providerRef: e.iccid, status: bought.ok ? 'new_line' : bought.queued ? 'queued' : 'buy_failed', boughtEsimId: bought?.esimId || null, by: by || 'system', at: new Date() })
   audit('replace', { esimId: eid, reason, by, bought: bought?.esimId || bought?.error || null })
   return { ok: !!(bought.ok || bought.queued), bought: bought.ok ? bought.esimId : null, buyError: bought.error || null, queued: !!bought.queued }
+}
+
+// A phone eSIM died: nothing can be bought — a new SIM goes in a phone. Past phoneLineCloseAt campaign texts its budget counts as
+// complete (it never comes back for campaigns). Waiting texts continue on any other fresh line, on any phone.
+async function phoneLineDead(e, reason, by) {
+  const c = await cfg(), n = e.campaignSent || 0, closed = n >= (c.phoneLineCloseAt ?? 140) && n < c.phoneLineBudget
+  if (closed) await C('bsEsims').updateOne({ _id: e._id }, { $set: { campaignSent: c.phoneLineBudget, spentAt: new Date(), budgetClosed: { at: new Date(), sent: n, why: reason } } })
+  const fresh = (await freshSenders(c)).filter(x => x._id !== e._id)
+  const waiting = await C('bsMessages').countDocuments({ direction: 'out', status: 'queued', campaignId: { $ne: null }, test: { $ne: true } })
+  const head = closed ? `🏁 ${await lineWho(e)} died after ${n}/${c.phoneLineBudget} campaign texts — its ${c.phoneLineBudget} is marked complete (${esc(reason)}).` : `❌ ${await lineWho(e)} is out (${esc(reason)}) after ${n}/${c.phoneLineBudget} campaign texts.`
+  const next = fresh.length ? `▶️ ${waiting ? `${waiting} waiting campaign text(s) continue` : 'Sending continues'} on ${fresh.map(x => `${x._id} ${x.msisdn}`).join(', ')}.` : `⏸ No other line can send right now — ${waiting ? `${waiting} campaign text(s) on hold` : 'campaigns wait'} until a new eSIM is in a phone.`
+  alert(`${head}\n${next}\n📲 Put a new eSIM in a phone — it is checked and joins automatically.${closed ? '' : ' If this SIM recovers, it comes back after a delivery check (/bulkdc).'}`)
+  await C('bsReplacements').insertOne({ oldEsimId: e._id, reason, providerRef: e.iccid, status: 'phone_swap', closed, sent: n, by: by || 'system', at: new Date() })
+  audit('replace', { esimId: e._id, reason, by, closed, sent: n })
+  return { ok: true, phone: true, closed, sent: n, next: fresh.map(x => x._id) }
 }
 
 // ---------- health ----------
@@ -797,7 +814,7 @@ async function startPeerDoubleCheck(e, cid = null, refund = 0, kind = 'customer_
 async function twoStepTest(esimId) {
   const c = await cfg(), ids = acctIds(c)
   const found = esimId ? [await C('bsEsims').findOne({ _id: esimId })].filter(Boolean)
-    : await C('bsEsims').find({ account: { $in: ids }, status: { $in: [...USABLE, 'testing'] }, msisdn: { $ne: null } }).toArray()
+    : await C('bsEsims').find({ account: { $in: ids }, status: { $in: [...USABLE, 'testing', 'suspended'] }, msisdn: { $ne: null } }).toArray()
   if (!found.length) return { error: esimId ? 'not_found' : 'no_lines' }
   // Only lines whose SIM is actually in a phone right now — a SIM just pulled out is reported, not tested.
   const lines = [], simOut = []
@@ -844,11 +861,12 @@ async function checkPassed(e, bt) {
   await C('bsEsims').updateOne({ _id: e._id }, { $set: { recvMiss: 0, sendMiss: 0, lastCheckOkAt: new Date(), checkedSubmitted: e.stats?.submitted || 0, awaitCheck: null, reconnectMiss: 0 } })
   if (e.health !== 'suspect') await checkAlert(e, bt, 'passed')
   if (bt.round) await finishRound()
+  const byAdmin = ['admin', 'admin_peer'].includes(bt.kind) // /bulkdc: the admin asked — a full pass brings any suspected line back
   if (e.health === 'suspect') {
     // Carrier-level filtering (customers say "not arrived") is INVISIBLE to a self-check: our Bird number and the SIM-to-SIM
     // peer are not spam-filtered consumer handsets, so this check passing proves nothing about real delivery. A suspicion
     // raised by real customers must NOT be cleared by it — only the admin (or a number/line replacement) can clear it.
-    if (e.suspectReason === 'customer_complaints') {
+    if (e.suspectReason === 'customer_complaints' && !byAdmin) {
       await C('bsEsims').updateOne({ _id: e._id }, { $set: { lastCheckOkAt: new Date() } })
       if (bt.kind === 'customer_peer') { alert(`✅ Double-check: ${e._id} ${e.msisdn || ''} CAN deliver a plain text to a real mobile (SIM-to-SIM to ${bt.peer} arrived). So the customer "not arrived" is most likely carrier filtering of the message CONTENT, not a dead line. It stays OUT of the pool — change the number or soften the wording.`); if (bt.cid) await notify(bt.cid, 'delivery', 'n_route_ok', []) }
       else if (await once(`cx-suspect-note:${e._id}`)) alert(`ℹ️ ${e._id} ${e.msisdn || ''}: its check text still reaches ${bt.receiver === 'bird' ? 'Bird' : 'its peer'}, but customers reported it NOT arriving — carrier filtering a self-check can't see. It stays OUT of the send pool until you replace the number/line or clear it.`)
@@ -859,10 +877,12 @@ async function checkPassed(e, bt) {
   }
   // A new / replaced line that just passed joins the pool immediately, instead of waiting for the next health check.
   const fresh = await C('bsEsims').findOne({ _id: e._id })
-  if (fresh?.status === 'testing' && fresh.msisdn && await C('bsTests').findOne({ esimId: e._id, type: 'check', kind: 'pre_use', result: 'passed' })) {
-    await setEsim(e._id, 'available', { health: 'healthy', lastOkAt: new Date() })
-    alert(`✅ ${e._id} ${fresh.msisdn}${AUX.includes(fresh.role) ? ` (${fresh.role} line)` : ''} passed its delivery check and joined the pool${fresh.role === 'tester' ? ' — customer test buttons are back on' : ''}.`)
-    incident('line_joined', { esimId: e._id, via: 'instant_preuse' })
+  const rejoin = byAdmin && fresh && (fresh.status === 'suspended' || fresh.status === 'testing') && fresh.msisdn
+  if (rejoin || (fresh?.status === 'testing' && fresh.msisdn && await C('bsTests').findOne({ esimId: e._id, type: 'check', kind: 'pre_use', result: 'passed' }))) {
+    await setEsim(e._id, 'available', { health: 'healthy', lastOkAt: new Date(), sendMiss: 0, recvMiss: 0, failRun: 0, noSvcRun: 0 })
+    if (fresh.status === 'suspended') await C('bsEsims').updateOne({ _id: e._id }, { $unset: { replacedBy: '', suspectAt: '', failPause: '', suspectReason: '' } })
+    alert(`✅ ${e._id} ${fresh.msisdn}${AUX.includes(fresh.role) ? ` (${fresh.role} line)` : ''} passed its ${byAdmin ? '/bulkdc 2-step test' : 'delivery check'} and ${fresh.status === 'suspended' ? 'is back in' : 'joined'} the pool${fresh.role === 'tester' ? ' — customer test buttons are back on' : ''}.${(fresh.campaignSent || 0) >= (await cfg()).phoneLineBudget ? ' Its campaign budget is used up, so it carries single texts and replies only.' : ''}`)
+    incident('line_joined', { esimId: e._id, via: byAdmin ? 'admin_2step' : 'instant_preuse' })
     await drainRetryReady() // a new/replaced line is live → tell customers waiting after a failed line to try again
   }
   // No healthy test line left → the line that just passed becomes the test line.
@@ -2205,7 +2225,7 @@ async function reviewAnswer(id, cid, field, value) {
     // Not when this was already the retry from another line: then the content is the cause, not the number.
     if (!m?.altFor && USABLE.includes(e.status) && !e.replacedBy && (await once(`spam-renum:${e._id}`))) {
       const x = await replaceEsim(e._id, 'customer reported spam', 'spam-report').catch(err => ({ error: err.message }))
-      if (x.ok) alert(`🔁 ${e._id}${e.role === 'tester' ? ' (test line)' : ''}: new number requested after the spam report (${x.newEsimId}); it rejoins after its delivery check.`)
+      if (x.ok && !x.phone) alert(`🔁 ${e._id}${e.role === 'tester' ? ' (test line)' : ''}: new number requested after the spam report (${x.newEsimId}); it rejoins after its delivery check.`)
     }
   }
   if (field === 'arrived' && set.arrived === 'no' && !r.arrived) {
