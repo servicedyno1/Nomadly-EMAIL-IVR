@@ -61,12 +61,12 @@ async function post(bot, db, r) {
 }
 
 // Completed campaign → stats post (no customer, bot, text, numbers or links — only counts and timing).
-const dur = (min) => (min < 60 ? `${Math.max(1, Math.round(min))} min` : `${Math.floor(min / 60)} h${Math.round(min % 60) ? ` ${Math.round(min % 60)} min` : ''}`)
 function campaignText(s) {
   const pct = s.sent >= s.total ? 100 : Math.floor((s.sent / s.total) * 1000) / 10
+  const window = require('./core').etaText(s.numbers || s.total || s.sent)
   return ['📣 <b>Another bulk SMS campaign just finished</b>', '',
     `✅ <b>${s.sent.toLocaleString('en-US')} texts sent</b> — ${s.sent.toLocaleString('en-US')} of ${s.total.toLocaleString('en-US')} went through (${pct}%)`,
-    ...(s.minutes != null ? [`⏱ Finished in <b>${dur(s.minutes)}</b>`] : []),
+    ...(window ? [`⏱ Finished in about <b>${window}</b>`] : []),
     ...(s.replies ? [`💬 <b>${s.replies.toLocaleString('en-US')} ${s.replies === 1 ? 'reply' : 'replies'}</b> came back`] : []),
     '🇺🇸🇨🇦 USA &amp; Canada mobiles', '',
     'Real mobile numbers, no sender registration, results in minutes, not days.', '',
