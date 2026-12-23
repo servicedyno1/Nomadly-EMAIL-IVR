@@ -1598,3 +1598,11 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - bot.js /bulkdc reply: what the phones hold now, lines under test, skipped lines with reason, "ONE combined result within ~2 min".
 - Tests: new js/tests/test_bulk_admin_run_report.js 25/0; dup_number_check updated. test_bulk_phone_sim_change / phone_gateway failures are identical on HEAD (state-dependent, pre-existing).
 - NOT YET DEPLOYED — needs Save to GitHub. LIVE 19:00: only ESIM-0996 +16467094167 can send; +12627659843 has no service (Emergency calls only).
+
+## 2026-12-23 (u) — CUSTOMER-FACING TIMES ARE NOW A STEADY SIZE-BASED WINDOW (not real speed)
+- Prod check: 0 BulkSMS pending (no queued/processing/submitted messages; no running/scheduled campaigns — only completed/draft/cancelled).
+- Request: stop reporting the ACTUAL time a campaign took; always show ~25–30 min for 500–700 numbers, ~30–40 min for 1000, scaling up for higher.
+- core.js helpers: etaWindow(n) = { lo: round5(17.5+0.0125n, min 15), hi: round5(15+0.025n, min lo+5) }; etaText(n) → "lo–hi min" (hours over 60); etaLeft(n,done,total) scales the window by remaining fraction. Exported etaWindow/etaText. Removed unused fmtEta.
+- Applied: campaign progress "time left" (n_progress eta) now = etaLeft(total) instead of elapsed/rate; review-post channel "Finished in about <window>" uses campaign.numbers (was raw minutes — field dropped, legacy minutes ignored); send-now booking estimatedCompletion = startAt + etaWindow(v).hi (was +6 h fallback) so "ends ~" reads ~40 min for 1000.
+- Values: 500/600→25–30, 700→25–35, 1000→30–40, 2000→0.8–1.1 h, 5000→1.3–2.3 h.
+- Tests: new js/tests/test_bulk_eta_window.js 12/0; channel_post 11/0, esim_engine 60/0. eslint unchanged (8 pre-existing). NOT YET DEPLOYED — Save to GitHub to go live.
