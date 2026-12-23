@@ -762,15 +762,30 @@ async function startCheck(e, kind, round = null, opts = {}) {
 // Customer "not arrived" double-check: force a SIM-to-SIM delivery test from the suspect line to one of OUR other live lines —
 // a real mobile handset, a stronger proof than the Bird toll-free. Runs even in Bird mode. It NEVER clears the suspicion (a plain
 // check text can't carry the campaign's filtered content); it only tells the admin whether the line itself is dead or just filtered.
-async function startPeerDoubleCheck(e, cid = null, refund = 0) {
+async function startPeerDoubleCheck(e, cid = null, refund = 0, kind = 'customer_peer') {
   const c = await cfg(), ids = acctIds(c), onSet = c.route === 'phones' ? await onlinePhones() : null
   const usable = (x) => x && x._id !== e._id && x.msisdn && ids.includes(x.account) && (!onSet || !P.isGw(x.account) || onSet.has(devOf(x)))
   const mon = await monitorLine()
   const peer = (usable(mon) ? mon : null) || (await C('bsEsims').find({ _id: { $ne: e._id }, account: { $in: ids }, status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }).toArray()).find(usable)
   if (!peer) return null
-  await startCheckWith(e, 'customer_peer', peer)
-  if (cid) await C('bsTests').updateOne({ esimId: e._id, kind: 'customer_peer', result: 'pending' }, { $set: { cid, refund: refund || 0 } }) // so a PASS can tell the customer, a FAIL can refund them
+  await startCheckWith(e, kind, peer)
+  if (cid) await C('bsTests').updateOne({ esimId: e._id, kind, result: 'pending' }, { $set: { cid, refund: refund || 0 } }) // so a PASS can tell the customer, a FAIL can refund them
   return peer
+}
+// Admin "2-step test" (from /bulkdc): step 1 = the Bird receiver check (or SIM-to-SIM if Bird is off); step 2 = a SIM-to-SIM
+// delivery test to a live line. Both results come back to the admin bot. Diagnostic only — a miss is reported, not auto-retired.
+async function twoStepTest(esimId) {
+  const c = await cfg(), ids = acctIds(c)
+  const lines = esimId ? [await C('bsEsims').findOne({ _id: esimId })].filter(Boolean)
+    : await C('bsEsims').find({ account: { $in: ids }, status: { $in: USABLE }, msisdn: { $ne: null } }).toArray()
+  if (!lines.length) return { error: esimId ? 'not_found' : 'no_lines' }
+  const out = []
+  for (const e of lines) {
+    const bird = await startCheck(e, 'admin').catch(() => 'err')
+    const peer = await startPeerDoubleCheck(e, null, 0, 'admin_peer').catch(() => null)
+    out.push({ id: e._id, msisdn: e.msisdn, step1: bird, step2: peer ? peer._id : 'no second line' })
+  }
+  return { ok: true, bird: birdCheck(c), to: c.birdCheckNumber, tested: out }
 }
 // A line that truly failed its double-check: tell the customers who were waiting on it that a working line is ready, once one is.
 async function drainRetryReady() {
@@ -831,22 +846,22 @@ async function pollBirdChecks() {
 // Live line-check texts look like ordinary person-to-person SMS (varied, unbranded) so carriers don't flag a repeated template.
 // The only machine-readable part is the unique 6-hex `code`; onWebhook extracts it and matches the round-trip by DB state, not wording.
 const CHECK_PING = [
-  (c) => `Hi, confirming your appointment. Ref ${c}`,
-  (c) => `Hey! Your order ${c} is on the way.`,
-  (c) => `Thanks for reaching out — ticket ${c}.`,
-  (c) => `Reminder: booking ${c} is coming up.`,
-  (c) => `Hello, following up on request ${c}.`,
-  (c) => `Your code is ${c}. See you soon!`,
-  (c) => `Got it, we're on it. Ref ${c}`,
-  (c) => `Quick update on ${c} — all on track.`,
+  (c) => `hey you around later? ${c}`,
+  (c) => `lol that's so funny 😂 ${c}`,
+  (c) => `omg yes finally!! ${c}`,
+  (c) => `haha ok see you then ${c}`,
+  (c) => `yeah i'm down, let's do it ${c}`,
+  (c) => `miss you! call me when free ${c}`,
+  (c) => `wait what happened 😅 ${c}`,
+  (c) => `ok sounds good, ttyl ${c}`,
 ]
 const CHECK_REPLY = [
-  (c) => `Thanks, received! ${c}`,
-  (c) => `Great, all good here. Ref ${c}`,
-  (c) => `Perfect, confirmed. ${c}`,
-  (c) => `Noted, thank you. ${c}`,
-  (c) => `Yes, that works. ${c}`,
-  (c) => `All set, cheers. Ref ${c}`,
+  (c) => `haha yesss ${c}`,
+  (c) => `lol ok cool ${c}`,
+  (c) => `omg same 😂 ${c}`,
+  (c) => `sure thing! ${c}`,
+  (c) => `yeah for real ${c}`,
+  (c) => `aw thanks 🙂 ${c}`,
 ]
 const checkText = (code, leg) => { const pool = leg === 'reply' ? CHECK_REPLY : CHECK_PING; return pool[Math.floor(Math.random() * pool.length)](code) }
 // Pull every 6-hex token a check code could hide in (onWebhook tries each against a pending test).
@@ -951,12 +966,12 @@ async function checkTimeouts(c) {
     const result = t.legs?.out ? 'no_return' : 'no_delivery'
     // Customer "not arrived" SIM-to-SIM double-check: diagnose only, never run it through the generic suspect/retire/recheck path
     // (the line is already suspect from the complaints). A miss here means the line itself isn't delivering, not just content.
-    if (t.kind === 'customer_peer') {
+    if (t.kind === 'customer_peer' || t.kind === 'admin_peer') {
       await C('bsTests').updateOne({ _id: t._id }, { $set: { result } })
       if (t.round) await finishRound()
       const e = await C('bsEsims').findOne({ _id: t.esimId })
-      incident('customer_peer_failed', { esimId: t.esimId, peer: t.peer, result })
-      if (e) alert(`⛔ Double-check FAILED: ${e._id} ${e.msisdn || ''} couldn't deliver a plain SIM-to-SIM text to ${t.peer} — the LINE itself is dead (not just content). Replace it. Out of the pool.`)
+      incident('peer_check_failed', { esimId: t.esimId, peer: t.peer, result, kind: t.kind })
+      if (e) alert(`⛔ ${t.kind === 'admin_peer' ? 'SIM-to-SIM test' : 'Double-check'} FAILED: ${e._id} ${e.msisdn || ''} couldn't deliver a plain SIM-to-SIM text to ${t.peer} — the LINE itself is dead (not just content).${t.kind === 'customer_peer' ? ' Replace it. Out of the pool.' : ' Consider replacing it.'}`)
       if (t.cid) { // refund the single SMS, promise a working line, and alert them to retry once one is ready
         if (t.refund) await notify(t.cid, 'refund', 'n_route_down', [t.refund], { amount: t.refund })
         else await notify(t.cid, 'delivery', 'n_route_down', [0])
@@ -1016,7 +1031,7 @@ async function checkTimeouts(c) {
 // routine passes, not only the failures. Failures still alert immediately as they happen.
 const ago = (d) => { if (!d) return 'never'; const m = Math.round((Date.now() - new Date(d).getTime()) / 60000); return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago` }
 // Every finished delivery check (pass or miss) reaches the admin as it happens; turn off with checkAlerts=false.
-const CHECK_KIND = { before_use: 'before its next campaign use', pre_use: 'before use', volume: 'during sending', spike: 'after failures', periodic: 'periodic', idle: 'idle', reconnect: 'after reconnect', warmup: 'warm-up', recheck: 're-check' }
+const CHECK_KIND = { before_use: 'before its next campaign use', pre_use: 'before use', volume: 'during sending', spike: 'after failures', periodic: 'periodic', idle: 'idle', reconnect: 'after reconnect', warmup: 'warm-up', recheck: 're-check', admin: 'manual test', admin_peer: 'SIM-to-SIM test', customer_peer: 'SIM-to-SIM double-check', customer_report: 'after a customer report' }
 const birdWhy = (t) => t.sendError ? `the phone couldn't send it (${esc(t.sendError)})` : `it was sent but never reached Bird ${t.to}`
 const missWhy = (t, res) => t?.receiver === 'bird' ? `NOT delivered to Bird — ${birdWhy(t)}` : res === 'no_return' ? 'reply never came back' : 'check text never arrived'
 const passWhy = (t) => `${t?.receiver === 'bird' ? `delivered to Bird ${t.to}` : 'passed'}${t?.at2 ? ` in ${Math.max(1, Math.round((new Date(t.at2) - new Date(t.at)) / 1000))}s` : ''}`
@@ -2945,4 +2960,4 @@ const db = () => S.db
 // Live (non-simulated) use needs the shared database so all bots use one pool and one Spenza rate limit.
 const configured = () => P.configured() && (P.dry() || !!process.env.BULK_ESIM_MONGO_URL)
 orders = require('./orders').createOrders({ C, P, DAY, HOUR, GONE, USABLE, lock, unlock, setEsim, setBooking, provisionOne, cancelBooking, notify, alert, audit, esc, userTag, planCost: () => planCost(), log: (m) => (S?.log || console.log)(m) })
-module.exports = { startPeerDoubleCheck, birdCheckNumber: async () => { const c = await cfg(); return birdCheck(c) ? c.birdCheckNumber : null }, keptOf, unlockReplies, unlockQuote, againFrom, followUps, nextSteps, repliersOf, checkNewLines, reconcilePhoneTester, segs, lineFailed, recheckPaused, campaignsClosed, setCampaignsClosed, joinWaitlist, onWaitlist, waitlistCount, notifyWaitlist, phoneToday, recordStatus, setRoute, gateway: GW, REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, checkDigest, checkRound, finishRound, applySelfTest, simEsimMap, pollBirdChecks, spendLine, spentLines, spentRemind, noSenderRemind, forceToBudget, recentlyLive, holdSpent, pickEsim, syncAccount, freshSenders, phoneBack, awaitRetry, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
+module.exports = { startPeerDoubleCheck, twoStepTest, birdCheckNumber: async () => { const c = await cfg(); return birdCheck(c) ? c.birdCheckNumber : null }, keptOf, unlockReplies, unlockQuote, againFrom, followUps, nextSteps, repliersOf, checkNewLines, reconcilePhoneTester, segs, lineFailed, recheckPaused, campaignsClosed, setCampaignsClosed, joinWaitlist, onWaitlist, waitlistCount, notifyWaitlist, phoneToday, recordStatus, setRoute, gateway: GW, REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, checkDigest, checkRound, finishRound, applySelfTest, simEsimMap, pollBirdChecks, spendLine, spentLines, spentRemind, noSenderRemind, forceToBudget, recentlyLive, holdSpent, pickEsim, syncAccount, freshSenders, phoneBack, awaitRetry, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
