@@ -19,7 +19,7 @@ const crypto = require('crypto')
 
 // Statuses that mean "funds arrived" (normalized, 'payment.' prefix stripped).
 const PAID = new Set([
-  'completed', 'complete', 'confirmed', 'settled', 'paid', 'success',
+  'completed', 'complete', 'confirmed', 'settled', 'paid', 'success', 'successful',
   'received', 'received_unconfirmed',
 ])
 // Statuses that DEFINITIVELY mean "not paid (yet)" → never provision.

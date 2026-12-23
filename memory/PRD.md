@@ -1544,3 +1544,8 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 ## 2026-12-23 (l) — DO audit (read-only, no changes)
 - New in last 24h: vps-mxzid8312l (tor1, $21) = Reseller API key "@onarrival1 reseller" (rsk_live_cdc3f78, owner=admin wallet 5590563715). i65737-verify2 droplet + i65737-dr-snap + i66018-image snapshots + REBUILD of dynopay-prod-ams3 (15:19 UTC) — not from Nomadly code; made directly with the DO token (other job/person). DO API doesn't name the actor.
 - cPanel/WHM healthy (tunnel-only firewall by design). @olamicool0003 (1276717660) "cp inactive" has NO hosting record. DR monitor alerts: bozzmail Mongo backup stale ~26 days (DUMP_FAIL). No SSH-down alert source found in Nomadly logs.
+
+## 2026-12-23 (m) — @rosski66 $30 USDT-ERC20 web top-up not credited
+- Claim TRUE: tx 0x6ecb…c4b9 (ETH, 12:00:47 UTC, 30.001 USDT → pool addr 0x1caeaf…). DynoPay payment a1122b1a = successful/settled 12:02:53. Web order e117424c (webUser c37bc1fc = tg 5815968265) stuck 'pending', usdCredited 0.
+- Root cause: store-payment-verify PAID set lacked 'successful' (DynoPay getPaymentStatus value) → unsigned webhook HELD "gateway-unknown:successful"; the 10-min StoreSweep skipped it forever (isPaidStatus false). Same hit order 429d90fd on Dec 11 (later provisioned manually).
+- Fix: added 'successful' to PAID. tests/test_store_successful_status.js 5/0, test_store_webhook_security 9/9. After deploy the sweep auto-credits within 10 min (72h window → before 2026-12-26 11:58 UTC) else admin reconcile-order endpoint.
