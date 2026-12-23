@@ -87,6 +87,24 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     await C('bsTests').updateOne({ esimId: 'ESIM-R', result: 'pending' }, { $set: { at: new Date(Date.now() - 5 * 60e3) } })
     alerts.length = 0; await B.checkTimeouts(c)
     ok(alerts.some(a => /ESIM-R .*NOT delivered to Bird — it was sent but never reached Bird \+18882116196/.test(a)), 'sent but never arrived → alert says so for that number', alerts.join(' | '))
+
+    // A SIM put back that FAILED before (same number, same slot) → back to testing + a fresh Bird check (was: silently ignored)
+    await C('bsEsims').updateOne({ _id: 'ESIM-R' }, { $set: { status: 'retired' } })
+    await C('bsEsims').insertOne({ _id: 'ESIM-F', role: 'service', status: 'failed', health: 'healthy', msisdn: '+15020009518', account: GW.ID, iccid: `gw-${DEV}-11`, campaignSent: 3, sendMiss: 2, stats: {}, note: 'pre-use check failed twice', createdAt: new Date(Date.now() - DAY), activationDate: new Date(Date.now() - DAY) })
+    await C('bsGwDevices').updateOne({ _id: DEV }, { $set: { lines: [{ subId: 11, slot: 0, number: '+15020009518', carrier: 'vodafone' }, { subId: 13, slot: 1, number: '+12620000013', carrier: 'vodafone' }] } })
+    await C('bsTests').updateMany({ result: 'pending' }, { $set: { result: 'void_test' } })
+    alerts.length = 0; await B.checkNewLines()
+    const F = await C('bsEsims').findOne({ _id: 'ESIM-F' }), tf = await C('bsTests').findOne({ esimId: 'ESIM-F', result: 'pending' })
+    ok(F.status === 'testing' && tf?.receiver === 'bird', 'a SIM that failed before and is put back is re-checked via Bird', JSON.stringify({ st: F.status, tf }))
+    ok(alerts.some(a => /♻️ ESIM-F \+15020009518 is back .*failed its check before.*via Bird/.test(a)), 'admin told it is back and being re-checked via Bird', alerts.join(' | '))
+    inbox.push({ id: 'sms_3', from: '+15020009518', to: '+18882116196', text: (await C('bsMessages').findOne({ _id: tf.msgId })).body, at: new Date().toISOString() })
+    await B.pollBirdChecks()
+    ok((await C('bsEsims').findOne({ _id: 'ESIM-F' })).status === 'available', 'it reached Bird → joined the pool')
+    // A line whose SIM already left the phone is not "checked" in a round — the digest says the SIM is out
+    await C('bsEsims').updateOne({ _id: 'ESIM-R' }, { $set: { status: 'available', health: 'healthy' } })
+    await C('bsConfig').deleteOne({ _id: 'checkRound' }); await C('bsTests').updateMany({ result: 'pending' }, { $set: { result: 'void_test' } }); alerts.length = 0
+    const t0 = new Date(); const r3 = await B.checkRound(c, 'admin')
+    ok(r3.skipped['ESIM-R'] === 'sim_out' && !(await C('bsMessages').findOne({ esimId: 'ESIM-R', createdAt: { $gte: t0 } })), 'SIM not in the phone → no check text queued for it', JSON.stringify(r3))
   } catch (e) { fail++; console.log('❌ crashed', e) } finally {
     delete process.env.BULK_ESIM_FAKE_CHECKS
     await db.dropDatabase(); await cli.close()
