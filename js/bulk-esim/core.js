@@ -21,7 +21,7 @@ const DEFAULTS = {
   esimDailyLimit: 400, warmupDays: 0, warmupStart: 50, leadDays: 1, reserveBooking: false, demandDays: 14, providerSmsCost: 0.01, creditWarnDays: 3, renewalWindowDays: 30, autoReplace: true, reorderProviderFails: false, maxReplacesPerDay: 3, cancelDeadAfterDays: 3, checkEveryTexts: 50, checkEveryTextsNoDlr: 10, warmStaleMin: 60, warmLeadMin: 15, apiFailsToReplace: 3, planHoldHours: 48, orderRebuyMax: 2, platformPerMinAuto: true,
   phoneDailyLimit: 500, phonePerMin: 6, // phone gateway (/bulkphones on): texts per phone line per day, per line per minute
   phoneDeviceDailyLimit: 1000, // texts per phone per day, all its lines together
-  reconnectSettleSec: 90, reconnectCheckMin: 4, // phone back online: let the radio settle before its check; quicker retry if a text is lost
+  reconnectSettleSec: 90, reconnectCheckMin: 4, phoneCheckTimeoutMin: 4, newSimGraceSec: 75, // phone back online: let the radio settle before its check; quicker retry if a text is lost
   liveProofMin: 8, // a line that sent a real text / got a reply in the last N min is NOT paused on a missed loopback check
   phoneLineBudget: 250, phoneLineWarnAt: 200, spentRemind: true, spentRemindMin: 10, // phone eSIM: lifetime campaign texts, then it's swapped (admin reminded every N min)
   lineFailPause: 5, lineNoServicePause: 3, lineRecheckMin: 30, // phone line pauses after N failed texts in a row (or M 'no service'), re-checked every K min
@@ -762,8 +762,17 @@ async function startCheckWith(e, kind, peer, round = null) {
   if (auto) { await C('bsEsims').updateOne({ _id: e._id }, { $set: { recvMiss: 0, sendMiss: 0, lastCheckOkAt: new Date(), checkedSubmitted: e.stats?.submitted || 0, awaitCheck: null, reconnectMiss: 0 } }); await checkAlert(e, { kind, round }, 'passed'); return 'passed' }
   return 'pending'
 }
+// Phone SIM ready to be checked: the phone reports it registered on a network, and it appeared at least NEW_SIM_GRACE ago
+// (a fresh eSIM takes a moment before texts flow). Checking earlier always "fails" and wrongly counts against the SIM.
+async function simReady(e) {
+  if (!P.isGw(e.account)) return true
+  const d = await C('bsGwDevices').findOne({ _id: GW.deviceOf(e.iccid) }, { projection: { lines: 1, lastSeen: 1, approved: 1, paused: 1, removed: 1 } }), sub = Number(String(e.iccid).split('-').pop())
+  const born = Math.max(new Date(e.createdAt || 0).getTime(), new Date(e.activationDate || 0).getTime())
+  return !!d && GW.online(d) && GW.registered((d.lines || []).find(l => l.subId === sub)) && Date.now() - born >= ((await cfg()).newSimGraceSec ?? 75) * 1000
+}
 // New or replaced line: must pass one check before it joins the pool; two failed checks retire it (and a new eSIM is bought).
 async function preUse(e, c) {
+  if (!(await simReady(e))) return 'wait' // not on the network yet / just appeared — the next heartbeat tries again, nothing counted
   if (await C('bsTests').findOne({ esimId: e._id, type: 'check', kind: 'pre_use', result: 'passed' })) return 'passed'
   if ((await C('bsTests').countDocuments({ esimId: e._id, type: 'check', kind: 'pre_use', result: { $in: ['no_delivery', 'no_return'] } })) >= 2) {
     await setEsim(e._id, 'failed', { note: 'pre-use check failed twice' }); alert(`❌ ${e._id} ${e.msisdn}: the new ${e.role === 'monitor' ? 'monitor ' : e.role === 'tester' ? 'tester ' : ''}line does not pass the delivery check — retired.${c.autoProvision && !c.manualApproval ? ' Buying a new eSIM.' : ' Use /bulkprovision for a new eSIM.'}`); incident('verify_failed', { esimId: e._id })
@@ -812,7 +821,9 @@ async function warmBookings(c) {
 async function checkTimeouts(c) {
   // No inbound text at all for 6 h means texts aren't reaching us (webhook), not that every line is dead: void the checks instead of
   // retiring lines and buying new ones in a loop; re-register the webhook and tell the admin.
-  const due = await C('bsTests').find({ type: 'check', result: 'pending', $or: [{ at: { $lt: new Date(Date.now() - 10 * MIN) } }, { kind: 'reconnect', at: { $lt: new Date(Date.now() - (c.reconnectCheckMin ?? 4) * MIN) } }] }).toArray()
+  // Phones deliver in seconds, so a check that hasn't come back in phoneCheckTimeoutMin has missed (Spenza keeps 10 min).
+  const tmo = c.route === 'phones' ? (c.phoneCheckTimeoutMin ?? 4) * MIN : 10 * MIN
+  const due = await C('bsTests').find({ type: 'check', result: 'pending', $or: [{ at: { $lt: new Date(Date.now() - tmo) } }, { kind: 'reconnect', at: { $lt: new Date(Date.now() - (c.reconnectCheckMin ?? 4) * MIN) } }] }).toArray()
   if (due.length && !(await C('bsWebhooks').countDocuments({ at: { $gt: new Date(Date.now() - 6 * HOUR) } }, { limit: 1 }))) {
     await C('bsTests').updateMany({ _id: { $in: due.map(t => t._id) } }, { $set: { result: 'inbound_down', voided: true } })
     if (await once(`inbounddown:${new Date().toISOString().slice(0, 13)}`)) {
@@ -823,6 +834,9 @@ async function checkTimeouts(c) {
   }
   for (const t of due) {
     const result = t.legs?.out ? 'no_return' : 'no_delivery'
+    // The partner is a brand-new SIM that hasn't proven itself: a miss says nothing about this (proven) line — void it, no miss.
+    const pr = t.peer ? await C('bsEsims').findOne({ _id: t.peer }, { projection: { status: 1, lastCheckOkAt: 1 } }) : null, me = await C('bsEsims').findOne({ _id: t.esimId }, { projection: { status: 1 } })
+    if (pr && pr.status === 'testing' && me && me.status !== 'testing') { await C('bsTests').updateOne({ _id: t._id }, { $set: { result: 'void_peer_unproven', voided: true } }); if (t.round) await finishRound(); continue }
     await C('bsTests').updateOne({ _id: t._id }, { $set: { result } })
     // Reconnect check missed: the line is already held back (awaitCheck) and awaitRetry checks it again — no suspect/retire, no miss count.
     if (t.kind === 'reconnect') {
@@ -884,15 +898,19 @@ async function checkRound(c, why) {
   // why==='admin' → the admin asked for a check from the bot: every usable line is checked right now (suspect ones too, so a
   // line the engine paused can prove itself), ignoring the normal spacing between rounds.
   const byAdmin = why === 'admin'
-  const lines = await C('bsEsims').find({ ...routeQ(c), status: { $in: USABLE }, health: byAdmin ? { $in: [...GOOD_HEALTH, 'suspect'] } : 'healthy', msisdn: { $ne: null } }).toArray()
+  // Admin: new lines still under their first check are included too (they join the pool the moment they pass).
+  const lines = await C('bsEsims').find({ ...routeQ(c), status: { $in: byAdmin ? [...USABLE, 'testing'] : USABLE }, health: byAdmin ? { $in: [...GOOD_HEALTH, 'suspect', 'unknown'] } : 'healthy', msisdn: { $ne: null } }).toArray()
   if (!lines.length) return null
+  // Admin wants an answer NOW: a check already waiting on a line is dropped (not counted) and a fresh one is sent.
+  if (byAdmin) await C('bsTests').updateMany({ esimId: { $in: lines.map(e => e._id) }, type: 'check', result: 'pending' }, { $set: { result: 'void_admin_restart', voided: true } })
   const id = `r_${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`
   // Rounds are spaced by testEveryHours (scheduled) / warmStaleMin (customer) even when a check didn't pass — misses are
   // followed up by the suspect re-check, so an outage or a lone line never makes every line re-text every 10 min.
   const gap = byAdmin ? 0 : Math.max(ROUND_GAP, why === 'scheduled' ? c.testEveryHours * HOUR : c.warmStaleMin * MIN)
   try { await C('bsConfig').updateOne({ _id: 'checkRound', $or: [{ at: { $lt: new Date(Date.now() - gap) } }, { at: null }] }, { $set: { id, at: new Date(), why, ids: lines.map(e => e._id), skipped: {}, done: false } }, { upsert: true }) } catch (e) { if (e.code === 11000) return null; throw e }
   const skipped = {}; let started = 0
-  for (const e of lines) { const r = await startCheck(e, why === 'customer' ? 'warmup' : 'periodic', id, { anyHealth: byAdmin }); if (r === 'pending' && !(await C('bsTests').findOne({ esimId: e._id, round: id }))) skipped[e._id] = 'busy'; else if (r === 'no_peer') skipped[e._id] = 'no_peer'; else started++ }
+  for (const e of lines) { if (e.status === 'testing' && !(await simReady(e))) { skipped[e._id] = 'registering'; continue }
+    const r = await startCheck(e, e.status === 'testing' ? 'pre_use' : why === 'customer' ? 'warmup' : 'periodic', id, { anyHealth: byAdmin }); if (r === 'pending' && !(await C('bsTests').findOne({ esimId: e._id, round: id }))) skipped[e._id] = 'busy'; else if (r === 'no_peer') skipped[e._id] = 'no_peer'; else started++ }
   // A phone line with no partner line: the phone's own two-way SIM test (each SIM texts the other) checks it right now.
   const simTest = []
   for (const e of lines.filter(x => skipped[x._id] === 'no_peer' && P.isGw(x.account))) {
@@ -947,6 +965,8 @@ async function finishRound() {
     else if (res === 'busy') rows.push(`⏳ ${who} · already mid-check — result comes separately`)
     else if (res === 'no_peer') rows.push(`❔ ${who} · no other line to check against`)
     else if (res === 'sim_test') rows.push(`🧪 ${who} · no partner line — the phone's two-way SIM test runs instead, result follows in ~2–4 min`)
+    else if (res === 'registering') rows.push(`📶 ${who} · new SIM still registering on the network — it is checked automatically the moment it's ready`)
+    else if (res === 'void_peer_unproven') rows.push(`⏸ ${who} · not counted — its partner is a new SIM still proving itself`)
     else rows.push(`⏸ ${who} · not counted (${String(res || 'not started').replace(/_/g, ' ')})`)
   }
   const ready = await C('bsEsims').countDocuments({ _id: { $in: r.ids }, status: { $in: USABLE }, health: 'healthy' })
