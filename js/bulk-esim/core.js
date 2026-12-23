@@ -21,7 +21,7 @@ const DEFAULTS = {
   esimDailyLimit: 400, warmupDays: 0, warmupStart: 50, leadDays: 1, reserveBooking: false, demandDays: 14, providerSmsCost: 0.01, creditWarnDays: 3, renewalWindowDays: 30, autoReplace: true, reorderProviderFails: false, maxReplacesPerDay: 3, cancelDeadAfterDays: 3, checkEveryTexts: 50, checkEveryTextsNoDlr: 10, warmStaleMin: 60, warmLeadMin: 15, apiFailsToReplace: 3, planHoldHours: 48, orderRebuyMax: 2, platformPerMinAuto: true,
   phoneDailyLimit: 500, phonePerMin: 6, // phone gateway (/bulkphones on): texts per phone line per day, per line per minute
   phoneDeviceDailyLimit: 1000, // texts per phone per day, all its lines together
-  reconnectSettleSec: 90, reconnectCheckMin: 4, phoneCheckTimeoutMin: 4, newSimGraceSec: 75, birdCheckNumber: '+18882116196', // line checks: each SIM texts this Bird number; received = SIM works ('' = SIM-to-SIM checks) // phone back online: let the radio settle before its check; quicker retry if a text is lost
+  reconnectSettleSec: 90, reconnectCheckMin: 4, phoneCheckTimeoutMin: 4, newSimGraceSec: 75, birdCheckNumber: '+18882116196', twoStepChecks: true, // line checks: each SIM texts this Bird number; received = SIM works ('' = SIM-to-SIM checks) // phone back online: let the radio settle before its check; quicker retry if a text is lost
   liveProofMin: 8, // a line that sent a real text / got a reply in the last N min is NOT paused on a missed loopback check
   phoneLineBudget: 250, phoneLineWarnAt: 200, spentRemind: true, spentRemindMin: 10, // phone eSIM: lifetime campaign texts, then it's swapped (admin reminded every N min)
   lineFailPause: 5, lineNoServicePause: 3, lineRecheckMin: 30, // phone line pauses after N failed texts in a row (or M 'no service'), re-checked every K min
@@ -723,17 +723,32 @@ const monitorLine = () => C('bsEsims').findOne({ role: 'monitor', status: { $in:
 // Bird receiver: the check is one text from the SIM to our Bird number. It arrives → the SIM works; it doesn't → the SIM is bad.
 // No partner SIM is involved, so a lone or brand-new SIM is checked at once and no line is ever blamed for another.
 const birdCheck = (c) => !!(c.birdCheckNumber && require('../bird').enabled())
-async function startBirdCheck(e, kind, round, c) {
+async function startBirdCheck(e, kind, round, c, pair = null) {
   const code = crypto.randomBytes(3).toString('hex'), auto = P.dry() && process.env.BULK_ESIM_FAKE_CHECKS !== 'manual'
   const md = msgDoc({ cid: 'system:health', to: c.birdCheckNumber, body: checkText(code, 'ping'), priority: 2, esimId: e._id, system: true })
-  await C('bsTests').insertOne({ esimId: e._id, peer: null, receiver: 'bird', to: c.birdCheckNumber, msgId: md._id, type: 'check', kind, code, ...(round ? { round } : {}), legs: { out: auto }, result: auto ? 'passed' : 'pending', at: new Date(), ...(auto ? { at2: new Date() } : {}) })
+  await C('bsTests').insertOne({ esimId: e._id, peer: null, receiver: 'bird', to: c.birdCheckNumber, msgId: md._id, type: 'check', kind, code, ...(round ? { round } : {}), ...(pair && !auto ? { pair } : {}), legs: { out: auto }, result: auto ? 'passed' : 'pending', at: new Date(), ...(auto ? { at2: new Date() } : {}) })
   await C('bsMessages').insertOne(md)
   if (auto) { await checkPassed(e, { kind, round }); return 'passed' }
   return 'pending'
 }
+// 2-step check (every check point while Bird is on): step 1 = the line texts Bird (it can send), step 2 = a SIM-to-SIM text to
+// another of our lines that replies (a real mobile receives it). Both tests share a `pair` id; the line passes only when both did.
+// 'admin' (from /bulkdc) pairs its own SIM-to-SIM step via twoStepTest.
+const PAIRED_ELSEWHERE = new Set(['admin'])
 async function startCheck(e, kind, round = null, opts = {}) {
   if (await C('bsTests').findOne({ esimId: e._id, type: 'check', result: 'pending' })) return 'pending'
-  const cb = await cfg(); if (birdCheck(cb)) return startBirdCheck(e, kind, round, cb)
+  const cb = await cfg()
+  if (birdCheck(cb)) {
+    const pair = opts.pair || (PAIRED_ELSEWHERE.has(kind) || cb.twoStepChecks === false ? null : crypto.randomBytes(4).toString('hex'))
+    const peer = pair && !opts.pair ? await checkPeer(e, opts) : null
+    const r = await startBirdCheck(e, kind, round, cb, opts.pair || (peer ? pair : null))
+    if (peer && r === 'pending') await startCheckWith(e, kind, peer, round, pair)
+    return r
+  }
+  const peer = await checkPeer(e, opts)
+  return peer ? startCheckWith(e, kind, peer, round, opts.pair || null) : 'no_peer'
+}
+async function checkPeer(e, opts = {}) {
   // anyHealth: an admin-ordered check may use a suspect line as the partner too — otherwise, once every line is suspect,
   // no check can be run at all and the admin cannot find out which line is really alive.
   const HEALTH = opts.anyHealth ? [...GOOD_HEALTH, 'suspect'] : GOOD_HEALTH
@@ -743,7 +758,7 @@ async function startCheck(e, kind, round = null, opts = {}) {
     const good = { _id: { $ne: e._id }, status: { $in: USABLE }, health: { $in: HEALTH }, msisdn: { $ne: null } }
     const duty = await dutyTester()
     const peer = (duty && duty._id !== e._id ? duty : null) || await C('bsEsims').findOne({ ...good, role: 'tester' }) || await monitorLine() || (e.role === 'tester' && await C('bsEsims').findOne({ ...good, ...SERVICE }))
-    return peer && peer._id !== e._id ? startCheckWith(e, kind, peer, round) : 'no_peer'
+    return peer && peer._id !== e._id ? peer : null
   }
   // The partner must be on a sending account (phones ⇄ phones, Spenza ⇄ Spenza): a reply from a line that sits out never goes.
   // Phones: the partner's phone must be online too, or its reply never comes (→ no_peer instead of a check that can't pass).
@@ -755,20 +770,20 @@ async function startCheck(e, kind, round = null, opts = {}) {
   // …then any other line still under test: two new lines prove each other instead of joining unchecked.
   const aux = peer ? null : await C('bsEsims').findOne({ _id: { $ne: e._id }, ...acc, role: { $in: AUX }, status: { $in: [...USABLE, 'testing'] }, health: { $in: [...HEALTH, 'unknown'] }, msisdn: { $ne: null } })
     || await C('bsEsims').findOne({ _id: { $ne: e._id }, ...acc, status: 'testing', health: { $in: [...HEALTH, 'unknown'] }, msisdn: { $ne: null } })
-  if (!peer && !aux) return 'no_peer'
-  if (!peer) return startCheckWith(e, kind, aux, round)
-  return startCheckWith(e, kind, peer, round)
+  return peer || aux || null
 }
 // Customer "not arrived" double-check: force a SIM-to-SIM delivery test from the suspect line to one of OUR other live lines —
 // a real mobile handset, a stronger proof than the Bird toll-free. Runs even in Bird mode. It NEVER clears the suspicion (a plain
 // check text can't carry the campaign's filtered content); it only tells the admin whether the line itself is dead or just filtered.
-async function startPeerDoubleCheck(e, cid = null, refund = 0, kind = 'customer_peer') {
+async function startPeerDoubleCheck(e, cid = null, refund = 0, kind = 'customer_peer', pair = null) {
   const c = await cfg(), ids = acctIds(c), onSet = c.route === 'phones' ? await onlinePhones() : null
   const usable = (x) => x && x._id !== e._id && x.msisdn && ids.includes(x.account) && (!onSet || !P.isGw(x.account) || onSet.has(devOf(x)))
   const mon = await monitorLine()
-  const peer = (usable(mon) ? mon : null) || (await C('bsEsims').find({ _id: { $ne: e._id }, account: { $in: ids }, status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }).toArray()).find(usable)
+  // Admin diagnostic: when no partner is healthy, a suspect one is still used (healthy first) so the admin always gets an answer.
+  const cands = (await C('bsEsims').find({ _id: { $ne: e._id }, account: { $in: ids }, status: { $in: USABLE }, health: { $in: kind === 'admin_peer' ? [...GOOD_HEALTH, 'suspect'] : GOOD_HEALTH }, msisdn: { $ne: null } }).toArray()).filter(usable)
+  const peer = (usable(mon) ? mon : null) || cands.find(x => x.health !== 'suspect') || cands[0]
   if (!peer) return null
-  await startCheckWith(e, kind, peer)
+  await startCheckWith(e, kind, peer, null, pair)
   if (cid) await C('bsTests').updateOne({ esimId: e._id, kind, result: 'pending' }, { $set: { cid, refund: refund || 0 } }) // so a PASS can tell the customer, a FAIL can refund them
   return peer
 }
@@ -777,12 +792,15 @@ async function startPeerDoubleCheck(e, cid = null, refund = 0, kind = 'customer_
 async function twoStepTest(esimId) {
   const c = await cfg(), ids = acctIds(c)
   const lines = esimId ? [await C('bsEsims').findOne({ _id: esimId })].filter(Boolean)
-    : await C('bsEsims').find({ account: { $in: ids }, status: { $in: USABLE }, msisdn: { $ne: null } }).toArray()
+    : await C('bsEsims').find({ account: { $in: ids }, status: { $in: [...USABLE, 'testing'] }, msisdn: { $ne: null } }).toArray()
   if (!lines.length) return { error: esimId ? 'not_found' : 'no_lines' }
+  // Admin wants an answer now: a routine check still waiting on these lines is dropped, or step 1 would silently not run.
+  await C('bsTests').updateMany({ esimId: { $in: lines.map(e => e._id) }, type: 'check', result: 'pending', kind: { $ne: 'customer_peer' } }, { $set: { result: 'void_admin_restart', voided: true } })
   const out = []
   for (const e of lines) {
-    const bird = await startCheck(e, 'admin').catch(() => 'err')
-    const peer = await startPeerDoubleCheck(e, null, 0, 'admin_peer').catch(() => null)
+    const pair = birdCheck(c) ? crypto.randomBytes(4).toString('hex') : null // Bird off: step 1 is already SIM-to-SIM
+    const bird = await startCheck(e, 'admin', null, { pair }).catch(() => 'err')
+    const peer = await startPeerDoubleCheck(e, null, 0, 'admin_peer', pair).catch(() => null)
     out.push({ id: e._id, msisdn: e.msisdn, step1: bird, step2: peer ? peer._id : 'no second line' })
   }
   return { ok: true, bird: birdCheck(c), to: c.birdCheckNumber, tested: out }
@@ -794,7 +812,22 @@ async function drainRetryReady() {
   for (const w of waits) { await notify(w.cid, 'delivery', 'n_retry_ready', []); await C('bsRetryWait').deleteOne({ _id: w._id }) }
 }
 // A check passed: clear misses, un-pause a suspect line, let a new line join at once, keep a working test line.
+// A 2-step test passes only when BOTH steps did. First step back → held as 'half' until the other arrives; if the other one
+// already failed, the line was handled by that miss — just report the full picture.
+const FAILED = ['no_delivery', 'no_return']
+async function stepsDone(e, bt) {
+  if (!bt?.pair || !bt._id) return true
+  const sib = await C('bsTests').findOne({ pair: bt.pair, _id: { $ne: bt._id } })
+  if (sib && (sib.result === 'pending' || FAILED.includes(sib.result))) {
+    await C('bsTests').updateOne({ _id: bt._id, result: 'passed' }, { $set: { result: 'half' } })
+    if (sib.result !== 'pending') { await checkAlert(e, bt, 'passed'); if (bt.round) await finishRound() }
+    return false
+  }
+  if (sib?.result === 'half') await C('bsTests').updateOne({ _id: sib._id }, { $set: { result: 'passed' } })
+  return true
+}
 async function checkPassed(e, bt) {
+  if (!(await stepsDone(e, bt))) return
   await C('bsEsims').updateOne({ _id: e._id }, { $set: { recvMiss: 0, sendMiss: 0, lastCheckOkAt: new Date(), checkedSubmitted: e.stats?.submitted || 0, awaitCheck: null, reconnectMiss: 0 } })
   if (e.health !== 'suspect') await checkAlert(e, bt, 'passed')
   if (bt.round) await finishRound()
@@ -866,9 +899,9 @@ const CHECK_REPLY = [
 const checkText = (code, leg) => { const pool = leg === 'reply' ? CHECK_REPLY : CHECK_PING; return pool[Math.floor(Math.random() * pool.length)](code) }
 // Pull every 6-hex token a check code could hide in (onWebhook tries each against a pending test).
 const checkCodes = (text) => [...new Set((String(text || '').toLowerCase().match(/[0-9a-f]{6}/g) || []))]
-async function startCheckWith(e, kind, peer, round = null) {
+async function startCheckWith(e, kind, peer, round = null, pair = null) {
   const code = crypto.randomBytes(3).toString('hex'), auto = P.dry() && process.env.BULK_ESIM_FAKE_CHECKS !== 'manual'
-  await C('bsTests').insertOne({ esimId: e._id, peer: peer._id, type: 'check', kind, code, ...(round ? { round } : {}), legs: { out: auto, back: auto }, result: auto ? 'passed' : 'pending', at: new Date(), ...(auto ? { at2: new Date() } : {}) })
+  await C('bsTests').insertOne({ esimId: e._id, peer: peer._id, type: 'check', kind, code, ...(round ? { round } : {}), ...(pair && !auto ? { pair } : {}), legs: { out: auto, back: auto }, result: auto ? 'passed' : 'pending', at: new Date(), ...(auto ? { at2: new Date() } : {}) })
   await C('bsMessages').insertOne(msgDoc({ cid: 'system:health', to: peer.msisdn, body: checkText(code, 'ping'), priority: 2, esimId: e._id, system: true }))
   if (auto) { await C('bsEsims').updateOne({ _id: e._id }, { $set: { recvMiss: 0, sendMiss: 0, lastCheckOkAt: new Date(), checkedSubmitted: e.stats?.submitted || 0, awaitCheck: null, reconnectMiss: 0 } }); await checkAlert(e, { kind, round }, 'passed'); return 'passed' }
   return 'pending'
@@ -885,7 +918,7 @@ async function simReady(e) {
 async function preUse(e, c) {
   if (!(await simReady(e))) return 'wait' // not on the network yet / just appeared — the next heartbeat tries again, nothing counted
   if (await C('bsTests').findOne({ esimId: e._id, type: 'check', kind: 'pre_use', result: 'passed' })) return 'passed'
-  if ((await C('bsTests').countDocuments({ esimId: e._id, type: 'check', kind: 'pre_use', result: { $in: ['no_delivery', 'no_return'] } })) >= 2) {
+  if ((await C('bsTests').countDocuments({ esimId: e._id, type: 'check', kind: 'pre_use', result: { $in: ['no_delivery', 'no_return'] }, dupMiss: { $ne: true } })) >= 2) {
     await setEsim(e._id, 'failed', { note: 'pre-use check failed twice' }); alert(`❌ ${e._id} ${e.msisdn}: the new ${e.role === 'monitor' ? 'monitor ' : e.role === 'tester' ? 'tester ' : ''}line does not pass the delivery check — retired.${c.autoProvision && !c.manualApproval ? ' Buying a new eSIM.' : ' Use /bulkprovision for a new eSIM.'}`); incident('verify_failed', { esimId: e._id })
     if (c.autoProvision && !c.manualApproval) await orderOrQueue(`${e._id} failed its pre-use check`, 'system', e.role || 'service', null, e._id)
     return 'failed'
@@ -952,6 +985,13 @@ async function checkTimeouts(c) {
   // retiring lines and buying new ones in a loop; re-register the webhook and tell the admin.
   // Phones deliver in seconds, so a check that hasn't come back in phoneCheckTimeoutMin has missed (Spenza keeps 10 min).
   const tmo = c.route === 'phones' ? (c.phoneCheckTimeoutMin ?? 4) * MIN : 10 * MIN
+  // 2-step: step 1 passed but step 2 was voided (partner removed / unproven / admin restart) → step 1 alone decides.
+  for (const h of await C('bsTests').find({ type: 'check', result: 'half', at: { $gt: new Date(Date.now() - DAY) } }).toArray()) {
+    const s = await C('bsTests').findOne({ pair: h.pair, _id: { $ne: h._id } })
+    if (s && (s.result === 'pending' || FAILED.includes(s.result))) continue
+    if (!(await C('bsTests').updateOne({ _id: h._id, result: 'half' }, { $set: { result: 'passed', soloPass: true } })).modifiedCount) continue
+    const he = await C('bsEsims').findOne({ _id: h.esimId }); if (he) await checkPassed(he, { ...h, result: 'passed' })
+  }
   const due = await C('bsTests').find({ type: 'check', result: 'pending', $or: [{ failNow: true }, { at: { $lt: new Date(Date.now() - tmo) } }, { kind: 'reconnect', at: { $lt: new Date(Date.now() - (c.reconnectCheckMin ?? 4) * MIN) } }] }).toArray()
   const loop = due.filter(t => t.receiver !== 'bird') // Bird checks are read from Bird, not the phones' inbound feed
   if (loop.length && !(await C('bsWebhooks').countDocuments({ at: { $gt: new Date(Date.now() - 6 * HOUR) } }, { limit: 1 }))) {
@@ -964,6 +1004,14 @@ async function checkTimeouts(c) {
   }
   for (const t of due) {
     const result = t.legs?.out ? 'no_return' : 'no_delivery'
+    // 2-step pair whose other step already missed: one dead line = ONE miss, not two — record it, report the full picture.
+    const sib = t.pair ? await C('bsTests').findOne({ pair: t.pair, _id: { $ne: t._id } }) : null
+    if (sib && FAILED.includes(sib.result)) {
+      await C('bsTests').updateOne({ _id: t._id }, { $set: { result, dupMiss: true } })
+      const e0 = await C('bsEsims').findOne({ _id: t.esimId }); if (e0) await checkAlert(e0, t, result, /^admin/.test(t.kind))
+      if (t.round) await finishRound()
+      continue
+    }
     // Customer "not arrived" SIM-to-SIM double-check: diagnose only, never run it through the generic suspect/retire/recheck path
     // (the line is already suspect from the complaints). A miss here means the line itself isn't delivering, not just content.
     if (t.kind === 'customer_peer' || t.kind === 'admin_peer') {
@@ -971,7 +1019,8 @@ async function checkTimeouts(c) {
       if (t.round) await finishRound()
       const e = await C('bsEsims').findOne({ _id: t.esimId })
       incident('peer_check_failed', { esimId: t.esimId, peer: t.peer, result, kind: t.kind })
-      if (e) alert(`⛔ ${t.kind === 'admin_peer' ? 'SIM-to-SIM test' : 'Double-check'} FAILED: ${e._id} ${e.msisdn || ''} couldn't deliver a plain SIM-to-SIM text to ${t.peer} — the LINE itself is dead (not just content).${t.kind === 'customer_peer' ? ' Replace it. Out of the pool.' : ' Consider replacing it.'}`)
+      if (e && t.kind === 'admin_peer') await checkAlert(e, t, result, true)
+      else if (e) alert(`⛔ Double-check FAILED: ${e._id} ${e.msisdn || ''} couldn't deliver a plain SIM-to-SIM text to ${t.peer} — the LINE itself is dead (not just content). Replace it. Out of the pool.`)
       if (t.cid) { // refund the single SMS, promise a working line, and alert them to retry once one is ready
         if (t.refund) await notify(t.cid, 'refund', 'n_route_down', [t.refund], { amount: t.refund })
         else await notify(t.cid, 'delivery', 'n_route_down', [0])
@@ -1011,7 +1060,7 @@ async function checkTimeouts(c) {
     // Silent death guard: the check text never left this line → stop sending from it now (texts move to other lines) and re-check at once.
     else if (result === 'no_delivery' && e && USABLE.includes(e.status) && e.health === 'healthy' && (e.sendMiss || 0) < 2) {
       await C('bsEsims').updateOne({ _id: e._id, health: 'healthy' }, { $set: { health: 'suspect', suspectAt: new Date() } })
-      alert(`🟠 ${e._id} ${e.msisdn || ''}${await testerHandoff(e, c)}: ${t.receiver === 'bird' ? `check text ${missWhy(t)}` : "a check text didn't arrive"} — paused from sending and re-checking now. A second miss retires and replaces it.${P.isGw(e.account) && (e.campaignSent || 0) < c.phoneLineBudget ? ` To keep it sending the rest of its ${c.phoneLineBudget}: /bulkforce ${e._id}` : ''}`)
+      alert(`🟠 ${e._id} ${e.msisdn || ''}${await testerHandoff(e, c)}: ${t.pair ? await stepsText(t) : t.receiver === 'bird' ? `check text ${missWhy(t)}` : "a check text didn't arrive"} — paused from sending and re-checking now. A second miss retires and replaces it.${P.isGw(e.account) && (e.campaignSent || 0) < c.phoneLineBudget ? ` To keep it sending the rest of its ${c.phoneLineBudget}: /bulkforce ${e._id}` : ''}`)
       incident('line_suspect', { esimId: e._id, kind: t.kind })
       await startCheck(e, 'recheck')
     } else if (e) await checkAlert(e, t, result)
@@ -1035,10 +1084,26 @@ const CHECK_KIND = { before_use: 'before its next campaign use', pre_use: 'befor
 const birdWhy = (t) => t.sendError ? `the phone couldn't send it (${esc(t.sendError)})` : `it was sent but never reached Bird ${t.to}`
 const missWhy = (t, res) => t?.receiver === 'bird' ? `NOT delivered to Bird — ${birdWhy(t)}` : res === 'no_return' ? 'reply never came back' : 'check text never arrived'
 const passWhy = (t) => `${t?.receiver === 'bird' ? `delivered to Bird ${t.to}` : 'passed'}${t?.at2 ? ` in ${Math.max(1, Math.round((new Date(t.at2) - new Date(t.at)) / 1000))}s` : ''}`
-async function checkAlert(e, t, result) {
-  if (t?.round || (await cfg()).checkAlerts === false) return // round checks are reported together by finishRound
+// One line per 2-step check: "Bird ✅ 9s · SIM-to-SIM → ESIM-0990 +1262… ✅ 13s" — so the admin sees exactly which step a line passed.
+async function stepsText(t) {
+  const all = t.pair ? await C('bsTests').find({ pair: t.pair }).toArray() : [await C('bsTests').findOne({ _id: t._id }) || t]
+  const secs = (x) => x.at2 ? ` ${Math.max(1, Math.round((new Date(x.at2) - new Date(x.at)) / 1000))}s` : ''
+  const parts = []
+  for (const x of all.sort((a, b) => (a.receiver === 'bird' ? 0 : 1) - (b.receiver === 'bird' ? 0 : 1))) {
+    const ok = ['passed', 'half'].includes(x.result), pend = x.result === 'pending'
+    if (x.receiver === 'bird') { parts.push(`Bird ${ok ? `✅${secs(x)}` : pend ? '⏳ waiting' : `❌ ${birdWhy(x)}`}`); continue }
+    const p = await C('bsEsims').findOne({ _id: x.peer }, { projection: { msisdn: 1 } })
+    parts.push(`SIM-to-SIM → ${x.peer} ${p?.msisdn || ''} ${ok ? `✅${secs(x)}` : pend ? '⏳ waiting' : FAILED.includes(x.result) ? `❌ ${x.result === 'no_return' ? 'arrived, but the reply never came back' : 'text never arrived'}` : `⏸ not counted (${String(x.result).replace(/_/g, ' ')})`}`)
+  }
+  if (all.length === 1 && all[0].receiver === 'bird') parts.push('SIM-to-SIM — no second line to test with')
+  return parts.join(' · ')
+}
+const stepsIcon = async (t) => { const all = t.pair ? await C('bsTests').find({ pair: t.pair }).toArray() : [t]; return all.some(x => FAILED.includes(x.result)) ? '❌' : all.some(x => x.result === 'pending') ? '⏳' : '✅' }
+async function checkAlert(e, t, result, force = false) {
+  if (!force && (t?.round || (await cfg()).checkAlerts === false)) return // round checks are reported together by finishRound
   const ok = result === 'passed'
   const who = `${e._id} ${e.msisdn || ''} (${e.role || 'service'})`, kd = CHECK_KIND[t?.kind] || t?.kind || 'check'
+  if (t?.pair) return alert(`${await stepsIcon(t)} ${who} · 2-step: ${await stepsText(t)} · ${kd}`)
   if (t?.receiver === 'bird') return alert(`${ok ? '✅' : '❌'} ${who} · ${ok ? passWhy(t) : missWhy(t, result)} · ${kd}`)
   if (ok && t?.peer) { const p = await C('bsEsims').findOne({ _id: t.peer }, { projection: { msisdn: 1 } }); return alert(`✅ ${who} · SIM-to-SIM: delivered to ${t.peer} ${p?.msisdn || ''} and it replied${t.at2 ? ` in ${Math.max(1, Math.round((new Date(t.at2) - new Date(t.at)) / 1000))}s` : ''} · ${kd}`) }
   alert(`${ok ? '✅' : '⚠️'} Check ${ok ? 'passed' : `missed (${result === 'no_return' ? 'reply never came back' : 'text never arrived'})`} · ${who} · ${kd}`)
@@ -1117,9 +1182,11 @@ async function finishRound() {
   const lines = await C('bsEsims').find({ _id: { $in: r.ids } }).toArray(), rows = []
   let pass = 0, miss = 0
   for (const e of lines) {
-    const t = tests.find(x => x.esimId === e._id), res = t?.result || r.skipped?.[e._id], who = `${e._id} ${e.msisdn || ''} (${e.role || 'service'})`
-    if (res === 'passed') { pass++; rows.push(`✅ ${who} · ${passWhy(t)}`) }
-    else if (['no_delivery', 'no_return'].includes(res)) { miss++; rows.push(`${t?.receiver === 'bird' ? '❌' : '⚠️'} ${who} · ${t?.receiver === 'bird' ? '' : 'missed — '}${missWhy(t, res)}${e.health === 'suspect' ? ' · paused from sending, re-checking now' : ''}`) }
+    const mine = tests.filter(x => x.esimId === e._id), who = `${e._id} ${e.msisdn || ''} (${e.role || 'service'})`
+    const t = mine.find(x => FAILED.includes(x.result)) || mine.find(x => x.result === 'pending') || mine.find(x => x.receiver === 'bird') || mine[0]
+    let res = t?.result || r.skipped?.[e._id]; if (res === 'half') res = 'passed'
+    if (res === 'passed') { pass++; rows.push(`✅ ${who} · ${t.pair ? await stepsText(t) : passWhy(t)}`) }
+    else if (['no_delivery', 'no_return'].includes(res)) { miss++; rows.push(`${t?.receiver === 'bird' || t?.pair ? '❌' : '⚠️'} ${who} · ${t?.pair ? await stepsText(t) : `${t?.receiver === 'bird' ? '' : 'missed — '}${missWhy(t, res)}`}${e.health === 'suspect' ? ' · paused from sending, re-checking now' : ''}`) }
     else if (res === 'pending') rows.push(`⏳ ${who} · no answer yet after 12 min`)
     else if (res === 'busy') rows.push(`⏳ ${who} · already mid-check — result comes separately`)
     else if (res === 'no_peer') rows.push(`❔ ${who} · no other line to check against`)
@@ -1130,7 +1197,7 @@ async function finishRound() {
     else rows.push(`⏸ ${who} · not counted (${String(res || 'not started').replace(/_/g, ' ')})`)
   }
   const ready = await C('bsEsims').countDocuments({ _id: { $in: r.ids }, status: { $in: USABLE }, health: 'healthy' })
-  const head = `🩺 Line check round${tests.some(t => t.receiver === 'bird') ? ` via Bird ${tests.find(t => t.receiver === 'bird').to}` : ''} · ${r.why === 'admin' ? 'asked by admin' : r.why === 'customer' ? 'customer opened BulkSMS' : `every ${(await cfg()).testEveryHours}h`} · ${pass}/${lines.length} passed`
+  const head = `🩺 Line check round${tests.some(t => t.pair) ? ' · 2-step (Bird + SIM-to-SIM)' : tests.some(t => t.receiver === 'bird') ? ` via Bird ${tests.find(t => t.receiver === 'bird').to}` : ''} · ${r.why === 'admin' ? 'asked by admin' : r.why === 'customer' ? 'customer opened BulkSMS' : `every ${(await cfg()).testEveryHours}h`} · ${pass}/${lines.length} passed`
   alert(`${head}\n\n${rows.join('\n')}${r.idle ? `\n💤 ${r.idle} idle line(s) not re-tested — each is checked right before its next campaign use.` : ''}\n\n${miss ? '⚠️' : '✅'} ${ready}/${lines.length} line${lines.length > 1 ? 's' : ''} ready to send now.`)
 }
 async function checkDigest(c) {

@@ -15,13 +15,15 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
   const c = await B.cfg(), acc = c.accounts?.[0]?.id || 'spenza1'
   const T = `TEST_RE-T-${R}`, S = `TEST_RE-S-${R}`, S2 = `TEST_RE-S2-${R}`, ids = [T, S, S2]
   const stale = new Date(Date.now() - 5 * 3600e3)
-  const keep = await C('bsEsims').find({ health: 'healthy', _id: { $nin: ids } }).project({ _id: 1, health: 1 }).toArray()
+  const keep = await C('bsEsims').find({ health: { $in: ['healthy', 'unknown'] }, _id: { $nin: ids } }).project({ _id: 1, health: 1 }).toArray()
+  const mons = await C('bsEsims').find({ role: 'monitor', _id: { $nin: ids } }).project({ _id: 1, role: 1 }).toArray() // a leftover monitor in the shared dev DB would be the peer
   const prevRound = await C('bsConfig').findOne({ _id: 'checkRound' })
   const rounds = () => alerts.filter(a => /Line check round/.test(a))
   const reopen = () => C('bsConfig').updateOne({ _id: 'checkRound' }, { $set: { at: new Date(Date.now() - 4 * 3600e3) } })
   const line = (id, role, num, extra = {}) => ({ _id: id, role, status: 'available', health: 'healthy', msisdn: `+1${num}557${R}`, account: acc, iccid: `re-${R}-${id}`, replacedBy: null, lastCheckOkAt: stale, stats: { submitted: 0 }, checkedSubmitted: 0, ...extra })
   try {
     if (keep.length) await C('bsEsims').updateMany({ _id: { $in: keep.map(k => k._id) } }, { $set: { health: 're_parked' } })
+    if (mons.length) await C('bsEsims').updateMany({ _id: { $in: mons.map(k => k._id) } }, { $set: { role: 're_parked_monitor' } })
     await C('bsEsims').insertMany([line(T, 'tester', '615'), line(S, 'service', '629')])
 
     // 1) Concurrent rounds with no guard doc → exactly one starts.
@@ -101,6 +103,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
   } catch (e) { fail++; console.log('❌ crashed', e.stack) } finally {
     delete process.env.BULK_ESIM_FAKE_CHECKS
     if (keep.length) for (const k of keep) await C('bsEsims').updateOne({ _id: k._id }, { $set: { health: k.health } })
+    if (mons.length) await C('bsEsims').updateMany({ _id: { $in: mons.map(k => k._id) } }, { $set: { role: 'monitor' } })
     await C('bsEsims').deleteMany({ _id: { $in: ids } }); await C('bsTests').deleteMany({ esimId: { $in: ids } })
     await C('bsMessages').deleteMany({ esimId: { $in: ids } }); await C('bsWebhooks').deleteOne({ _id: `re-wh-${R}` })
     await C('bsConfig').deleteOne({ _id: 'checkRound' }); if (prevRound) await C('bsConfig').insertOne(prevRound)
