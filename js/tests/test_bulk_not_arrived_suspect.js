@@ -37,6 +37,27 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     ok(okLine.role === 'tester', 'the test line moved to the line that passed its check (ESIM-OK)', okLine.role)
     ok(alerts.some(a => /2 customer "not arrived" complaints.*OUT of the send pool/.test(a) && /Test line moved to ESIM-OK/.test(a) && /will NOT rejoin on its own/.test(a)), 'admin alert names the move and that it will not self-recover', alerts.join(' | '))
 
+    // A SIM-to-SIM double-check to a live line was started (the user's "double-check before retiring")
+    const dc = await C('bsTests').findOne({ esimId: 'ESIM-BAD', kind: 'customer_peer', result: 'pending' }, { sort: { at: -1 } })
+    ok(dc && dc.peer === 'ESIM-OK', 'a SIM-to-SIM double-check to a live line (ESIM-OK) was started', JSON.stringify(dc))
+    ok(alerts.some(a => /SIM-to-SIM double-check \(→ ESIM-OK/.test(a)), 'admin told a double-check is running')
+    // FAIL branch: it times out → the line itself is confirmed not delivering, still suspect
+    await C('bsWebhooks').insertOne({ _id: 'wh_recent', at: new Date(), status: 'received' }) // normal inbound traffic exists (prod always has some)
+    await C('bsTests').updateOne({ _id: dc._id }, { $set: { at: new Date(Date.now() - 6 * 60e3) } })
+    alerts.length = 0; await B.checkTimeouts(await B.cfg())
+    ok((await C('bsTests').findOne({ _id: dc._id })).result === 'no_delivery', 'the double-check miss is recorded')
+    ok(alerts.some(a => /Double-check FAILED: ESIM-BAD.*could not deliver even a plain SIM-to-SIM text/.test(a)), 'admin told the LINE itself is dead (not just content)', alerts.join(' | '))
+    ok((await C('bsEsims').findOne({ _id: 'ESIM-BAD' })).health === 'suspect', 'still suspect after a failed double-check')
+    // PASS branch: a fresh double-check that DOES round-trip → "content filtering" verdict, still out of the pool
+    await B.startPeerDoubleCheck(await C('bsEsims').findOne({ _id: 'ESIM-BAD' }))
+    const dc2 = await C('bsTests').findOne({ esimId: 'ESIM-BAD', kind: 'customer_peer', result: 'pending' }, { sort: { at: -1 } })
+    const code = dc2.code, wh = (to, from) => B.onWebhook(JSON.stringify({}), {}, { data: { direction: 'inbound', to, from, text: `check ${code}`, messageId: `w_${code}_${to}` } })
+    await wh('+12620000002', '+12627659843') // peer ESIM-OK receives (leg 1)
+    alerts.length = 0; await wh('+12627659843', '+12620000002') // ESIM-BAD receives the reply (leg 2 → checkPassed)
+    ok((await C('bsTests').findOne({ _id: dc2._id })).result === 'passed', 'the double-check round-trip passed (line can reach a real mobile)')
+    ok((await C('bsEsims').findOne({ _id: 'ESIM-BAD' })).health === 'suspect', 'a PASSED double-check still does NOT bring the line back')
+    ok(alerts.some(a => /CAN deliver a plain text to a real mobile.*content/i.test(a)), 'admin told the "not arrived" is likely content filtering, not a dead line', alerts.join(' | '))
+
     // A Bird check now PASSES for ESIM-BAD (its SIM can still transmit) — it must NOT come back.
     // The complaints already queued customer_report Bird checks; use the latest pending one.
     const t = await C('bsTests').findOne({ esimId: 'ESIM-BAD', receiver: 'bird', result: 'pending' }, { sort: { at: -1 } })
