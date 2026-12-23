@@ -789,7 +789,7 @@ async function pollBirdChecks() {
     const since = new Date(Math.min(...pend.map(t => new Date(t.at).getTime())) - 60e3)
     const msgs = await require('../bird').inboundSms(c.birdCheckNumber, since)
     for (const m of msgs) for (const code of checkCodes(m.text)) {
-      const r = await C('bsTests').findOneAndUpdate({ type: 'check', receiver: 'bird', code, result: 'pending' }, { $set: { 'legs.out': true, result: 'passed', at2: new Date(), birdMsgId: m.id, from: m.from } })
+      const r = await C('bsTests').findOneAndUpdate({ type: 'check', receiver: 'bird', code, result: 'pending' }, { $set: { 'legs.out': true, result: 'passed', at2: new Date(), birdMsgId: m.id, from: m.from } }, { returnDocument: 'after' })
       const bt = r?.value !== undefined ? r.value : r; if (!bt) continue
       const e = await C('bsEsims').findOne({ _id: bt.esimId }); if (e) await checkPassed(e, bt)
     }

@@ -1482,3 +1482,10 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Fix (core.js syncAccount): a phone SIM put back whose record is 'failed' and under phoneLineBudget comes back like a retired one → status testing, health unknown, old pre_use results superseded, fresh Bird check; alert "♻️ … is back (its SIM is in the phone again — it failed its check before) — re-checking it via Bird <num> before use."
 - Fix (checkRound): simInPhone(e) — a phone line whose slot/number isn't in the phone right now is skipped ('sim_out'), digest row "📴 … SIM is not in the phone right now — not checked". (05:18 round had texted the already-removed 8578 → "No paired phone has the number".)
 - tests/test_bulk_bird_checks.js 28/28; bulk regression passes (test_bulk_esim_engine had one non-reproducible flake, 60/60 on 3 reruns).
+
+## 2026-12-23 (d) — Both SIMs verified on Bird in production
+- After the 05:27 deploy, ESIM-0988 (+15022489518) was still 'failed' at 05:31 (scheduled 5-min sync hadn't fired yet after the 4 bots restarted 05:27–05:29). Ran the engine's own syncInventory once on prod → ♻️ alert, its Bird pre_use check reached Bird in ~13 s, joined pool (05:34).
+- Admin round from prod 05:35: "Line check round via Bird +18882116196 · 2/2 passed" (ESIM-0990 8 s, ESIM-0988 17 s). Tester = ESIM-0990 (healthy) — correct.
+- Prod: all 4 bots (main/wl/voodoo/proshop) share the bulkesim DB and compete for the 'worker' lock; any of them runs the scheduled engine.
+- Fix: pollBirdChecks findOneAndUpdate returnDocument 'after' → single-check alert shows "delivered to Bird … in Ns". test_bulk_bird_checks 30/30.
+- Local test DB: leftover ESIM-0001/0002 (spenza1) retired — they broke the lone-line test.

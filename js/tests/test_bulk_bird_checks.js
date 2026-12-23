@@ -100,6 +100,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     inbox.push({ id: 'sms_3', from: '+15020009518', to: '+18882116196', text: (await C('bsMessages').findOne({ _id: tf.msgId })).body, at: new Date().toISOString() })
     await B.pollBirdChecks()
     ok((await C('bsEsims').findOne({ _id: 'ESIM-F' })).status === 'available', 'it reached Bird → joined the pool')
+    ok(alerts.some(a => /✅ ESIM-F \+15020009518 .*delivered to Bird \+18882116196 in \d+s/.test(a)), 'single-check alert shows the Bird delivery time', alerts.join(' | '))
     // A line whose SIM already left the phone is not "checked" in a round — the digest says the SIM is out
     await C('bsEsims').updateOne({ _id: 'ESIM-R' }, { $set: { status: 'available', health: 'healthy' } })
     await C('bsConfig').deleteOne({ _id: 'checkRound' }); await C('bsTests').updateMany({ result: 'pending' }, { $set: { result: 'void_test' } }); alerts.length = 0
