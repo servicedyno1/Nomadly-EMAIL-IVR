@@ -15,7 +15,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
   await B.setConfig({ quietStart: 0, quietEnd: 24, newSimGraceSec: 0, birdCheckNumber: '+18882116196' }, 'test')
   await db.collection('bsConfig').updateOne({ _id: 'route' }, { $set: { value: 'phones' } }, { upsert: true })
   await db.collection('bsWebhooks').insertOne({ at: new Date() })
-  const C = (n) => db.collection(n), GW = B.gateway, DEV = 'GW-BD'
+  const C = (n) => db.collection(n), GW = B.gateway, DEV = 'GW-BD', DAY = 864e5
   let inbox = [], birdFails = false
   bird.inboundSms = async (to, since) => { if (birdFails) throw new Error('E500 bird down'); ok(to === '+18882116196', 'Bird is asked for texts that reached OUR Bird number'); return inbox.filter(m => new Date(m.at) >= since) }
   await C('bsGwDevices').insertOne({ _id: DEV, approved: true, lastSeen: new Date(), lines: [{ subId: 13, number: '+12620000013', carrier: 'vodafone' }] })
@@ -64,6 +64,29 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     birdFails = true; alerts.length = 0
     await B.pollBirdChecks(); await B.pollBirdChecks()
     ok(alerts.filter(a => /reading the Bird number failed/.test(a)).length === 1 && (await C('bsTests').findOne({ code: 'aaaaaa' })).result === 'pending', 'Bird down → checks wait, admin alerted once', alerts.join(' | '))
+
+    // Two SIMs, /bulk round: one reaches Bird, the phone refuses to send the other's → digest names each number + why
+    birdFails = false; await C('bsTests').deleteMany({ code: 'aaaaaa' })
+    await C('bsGwDevices').updateOne({ _id: DEV }, { $push: { lines: { subId: 12, number: '+18170000012', carrier: 'vodafone' } } })
+    await C('bsEsims').insertOne({ _id: 'ESIM-R', role: 'service', status: 'available', health: 'healthy', msisdn: '+18170000012', account: GW.ID, iccid: `gw-${DEV}-12`, campaignSent: 0, stats: {}, createdAt: new Date(Date.now() - DAY), activationDate: new Date(Date.now() - DAY) })
+    await C('bsWebhooks').deleteMany({}) // the phones forwarded nothing for 6 h — Bird checks must still count
+    await C('bsConfig').deleteOne({ _id: 'checkRound' }); alerts.length = 0
+    const r2 = await B.checkRound(c, 'admin')
+    ok(r2 && r2.started === 2, '/bulk checks BOTH SIMs via Bird', JSON.stringify(r2))
+    const tl = await C('bsTests').findOne({ esimId: 'ESIM-L', round: r2.id }), tr = await C('bsTests').findOne({ esimId: 'ESIM-R', round: r2.id })
+    ok(tl?.msgId && tr?.msgId, 'each Bird check remembers its text')
+    await C('bsMessages').updateOne({ _id: tr.msgId }, { $set: { status: 'failed', failureReason: 'Android send error 122' } })
+    inbox.push({ id: 'sms_2', from: '+12620000013', to: '+18882116196', text: (await C('bsMessages').findOne({ _id: tl.msgId })).body, at: new Date().toISOString() })
+    await B.pollBirdChecks()
+    const tr2 = await C('bsTests').findOne({ _id: tr._id })
+    ok(tr2.result === 'no_delivery' && tr2.sendError === 'Android send error 122', 'phone refused to send → failed at once with the phone\'s reason (no 4-min wait, not voided)', JSON.stringify(tr2))
+    const dg = alerts.find(a => /Line check round/.test(a)) || ''
+    ok(/Line check round via Bird \+18882116196/.test(dg), 'digest says the check went through Bird', dg)
+    ok(/✅ ESIM-L \+12620000013 .*delivered to Bird \+18882116196 in \d+s/.test(dg), 'digest: which number DELIVERED on Bird', dg)
+    ok(/❌ ESIM-R \+18170000012 .*NOT delivered to Bird — the phone couldn't send it \(Android send error 122\)/.test(dg), 'digest: which number did NOT, and why', dg)
+    await C('bsTests').updateOne({ esimId: 'ESIM-R', result: 'pending' }, { $set: { at: new Date(Date.now() - 5 * 60e3) } })
+    alerts.length = 0; await B.checkTimeouts(c)
+    ok(alerts.some(a => /ESIM-R .*NOT delivered to Bird — it was sent but never reached Bird \+18882116196/.test(a)), 'sent but never arrived → alert says so for that number', alerts.join(' | '))
   } catch (e) { fail++; console.log('❌ crashed', e) } finally {
     delete process.env.BULK_ESIM_FAKE_CHECKS
     await db.dropDatabase(); await cli.close()

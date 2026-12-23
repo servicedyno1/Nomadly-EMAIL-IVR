@@ -1469,3 +1469,10 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - bird/index.js: inboundSms(to, since) → GET /v1/sms/messages?direction=inbound&to=&created_after=&limit=100 (text in `text`). Verified against the prod Bird account: 200 OK, 0 inbound messages ever (an eSIM→Bird text landing is not yet proven live).
 - setConfig: string DEFAULTS stay strings (was Number() for every non-boolean → '+1888…' would have become a number without '+').
 - Tests: new tests/test_bulk_bird_checks.js 15/15 (Bird inbox stubbed). SIM-to-SIM tests pinned to birdCheckNumber '' (phone_sim_change, phone_gateway, check_round, admin_check, lone_line_simtest, phone_line_pause, live_overview, check_round_edge, tester_handoff). Local test DB had leftover active phone lines/route=phones from crashed runs → retired/reset (preview only). Full bulk regression passes.
+
+## 2026-12-23 (b) — Bird check alerts name each number + why
+- Prod /bulk at 05:01 (release 20261223T030745Z, Bird code live): both SIMs texted Bird +18882116196. ESIM-0990 +12627659843 delivered; ESIM-0991 +18179328578 refused by the phone ("Android send error 122", permanent) — twice. "1/2 passed" was true; test line moved to ESIM-0990.
+- Prod facts: BulkSMS uses its own DB (BULK_ESIM_MONGO_URL / BULK_ESIM_DB 'bulkesim'), main DB_NAME is 'test'; pm2 app-main-a/-b, env from release backend/.env.
+- core.js: Bird test stores msgId; pollBirdChecks fails a check at once when its text failed on the phone (failNow + sendError = failureReason) → checkTimeouts + finishRound. Digest head "Line check round via Bird <num>"; rows "✅ ESIM… · delivered to Bird <num> in Ns" / "❌ ESIM… · NOT delivered to Bird — the phone couldn't send it (<error>)" or "— it was sent but never reached Bird <num>". checkAlert / suspect / re-check-passed alerts use the same wording for Bird checks (SIM-to-SIM wording unchanged).
+- Bug fixed: the "no phone inbound for 6 h → void all pending checks" guard now only voids SIM-to-SIM checks; Bird checks are never voided by it.
+- tests/test_bulk_bird_checks.js 23/23; check_round, check_round_edge, check_digest + bulk regression pass.
