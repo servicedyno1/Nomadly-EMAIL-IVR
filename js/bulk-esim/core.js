@@ -2287,7 +2287,13 @@ async function finishCampaigns() {
   for (const cp of await C('bsCampaigns').find({ status: { $in: ['scheduled', 'running'] } }).toArray()) {
     const open = await C('bsMessages').countDocuments({ campaignId: cp._id, test: false, status: { $in: ['queued', 'processing', 'submitted'] } })
     const started = await C('bsMessages').countDocuments({ campaignId: cp._id, test: false, status: { $ne: 'queued' } })
-    if (cp.status === 'scheduled' && started) { await C('bsCampaigns').updateOne({ _id: cp._id }, { $set: { status: 'running', startedAt: new Date() } }); await setBooking(cp.bookingId, 'processing'); await notify(cp.cid, 'campaign', 'n_started', [cp.name, new Date().toISOString()], { campaignId: cp._id }); alert(`📣 <b>Campaign started</b>\n👤 ${await userTag(cp.cid)} (${cp.cid})\n📋 ${cp.name}\n🆔 <code>${cp._id}</code>\n📊 ${cp.total || cp.parts || '?'} SMS`)
+    if (cp.status === 'scheduled' && started) { await C('bsCampaigns').updateOne({ _id: cp._id }, { $set: { status: 'running' } }); await setBooking(cp.bookingId, 'processing') }
+    // Tell the customer (and admin) the MOMENT sending really begins — the first SIM picked up a queued text. Fires once for
+    // both "send now" and scheduled campaigns (deduped by startNotifiedAt); the customer is never shown the word "queued".
+    if (started && !cp.startNotifiedAt && (await C('bsCampaigns').updateOne({ _id: cp._id, startNotifiedAt: { $in: [null, undefined] } }, { $set: { startNotifiedAt: new Date(), ...(cp.startedAt ? {} : { startedAt: new Date() }) } })).modifiedCount) {
+      cp.startedAt = cp.startedAt || new Date()
+      await notify(cp.cid, 'campaign', 'n_started', [cp.name, new Date().toISOString()], { campaignId: cp._id })
+      alert(`📣 <b>Campaign started</b>\n👤 ${await userTag(cp.cid)} (${cp.cid})\n📋 ${cp.name}\n🆔 <code>${cp._id}</code>\n📊 ${cp.total || cp.parts || '?'} SMS`)
       // Large campaign vs phone-eSIM budget: warn the admin up front how many eSIM swaps it will take (each SIM sends phoneLineBudget, then is swapped).
       if (c0.route === 'phones') { const ls = await C('bsEsims').find({ account: GW.ID, role: { $ne: 'monitor' }, status: { $in: USABLE }, msisdn: { $ne: null } }).toArray(); const left = ls.reduce((s, e) => s + Math.max(0, c0.phoneLineBudget - (e.campaignSent || 0)), 0); const size = cp.total || cp.parts || cp.stats?.queued || open; if (size > left) alert(`📦 Heads-up: “${cp.name}” [${cp._id}] is ${size} SMS, but the eSIMs now in the phones can send ${left} more before hitting their ${c0.phoneLineBudget}-text budgets. It will send ${left}, then pause for about ${Math.ceil((size - left) / c0.phoneLineBudget)} fresh eSIM swap(s) — keep spares ready. Waiting texts don't expire; sending resumes automatically after each swap. /bulk shows every line's budget.`) }
     }
