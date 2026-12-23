@@ -17,6 +17,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
   const pend = (id) => C('bsTests').findOne({ esimId: id, type: 'check', result: 'pending' })
   try {
     if (keep.length) await C('bsEsims').updateMany({ _id: { $in: keep.map(k => k._id) } }, { $set: { status: 'rs_parked' } })
+    await B.setConfig({ birdCheckNumber: '' }, 'test') // reconnect checks here are SIM-to-SIM (Bird receiver off)
     await B.setRoute('phones'); const c = await B.cfg()
     ok(c.reconnectSettleSec === 90 && c.reconnectCheckMin === 4, 'DEFAULTS reconnectSettleSec=90, reconnectCheckMin=4', JSON.stringify([c.reconnectSettleSec, c.reconnectCheckMin]))
     await C('bsGwDevices').insertOne({ _id: DEV, name: `TEST_Pixel-${R}`, approved: true, link: 'online', lastSeen: new Date(), lines: [] })

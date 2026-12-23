@@ -19,14 +19,14 @@ const lineId = (dev, sub) => `gw-${dev}-${sub}`
 const deviceOf = (iccid) => { const x = String(iccid || ''); return x.startsWith('gw-') ? x.slice(3, x.lastIndexOf('-')) : null }
 const isGw = (id) => String(id || '') === ID
 // SIM added / removed vs the last non-empty report (an empty report is a reboot or permission issue, not a removal).
-function simChange(d, lines) {
+function simChange(d, lines, bird = null) {
   const was = d.lastLines || d.lines || [], key = (l) => `${l.subId}|${l.number}`
   if (!lines.length || !was.length) return false
   const now = new Set(lines.map(key)), old = new Set(was.map(key))
   const added = lines.filter(l => !old.has(key(l))), gone = was.filter(l => !now.has(key(l)))
   if (!added.length && !gone.length) return false
   const row = (l) => `SIM ${l.slot >= 0 ? l.slot + 1 : '?'} ${l.number || '(no number yet)'} — ${esc(l.carrier || 'unknown carrier')}`
-  require('./core').adminAlert(`📶 Phone ${tag({ ...d, lines })}: SIM change\n${added.map(l => `➕ Added: ${row(l)}`).concat(gone.map(l => `➖ Removed: ${row(l)}`)).join('\n')}${added.length ? `\nNew lines join the pool only after a delivery check — starting it now${lines.filter(l => l.number).length >= 2 ? ', plus a two-way SIM test between the numbers (result in ~2–4 min)' : ''}.` : ''}${gone.length ? '\nRemoved lines are retired in about 10 min if the SIM stays out.' : ''}`)
+  require('./core').adminAlert(`📶 Phone ${tag({ ...d, lines })}: SIM change\n${added.map(l => `➕ Added: ${row(l)}`).concat(gone.map(l => `➖ Removed: ${row(l)}`)).join('\n')}${added.length ? `\nNew lines join the pool only after a delivery check — ${bird ? `each new SIM texts Bird ${bird} as soon as it's on the network (result in under a minute)` : `starting it now${lines.filter(l => l.number).length >= 2 ? ', plus a two-way SIM test between the numbers (result in ~2–4 min)' : ''}`}.` : ''}${gone.length ? '\nRemoved lines are retired in about 10 min if the SIM stays out.' : ''}`)
   return added.some(l => l.number)
 }
 // Phone's own report of why lines may be missing (permissions, SIM slots, eSIM profiles) — small, typed fields only.
@@ -161,6 +161,16 @@ const deny = { status: 401, body: { error: 'unknown device' } }
 // A SIM is ready for texting once the phone reports its number on a real network (not "No service"/emergency/searching).
 const registered = (l) => !!(l && l.number && !/no service|emergency|searching|sim not|absent/i.test(l.carrier || '')) // no carrier reported (older app) = assume registered
 const KIND = { 1: 'temporary', 2: 'temporary', 4: 'temporary', 5: 'rate', 100: 'temporary' } // Android SmsManager result codes; 100 = SIM gone or number changed (app refused to send)
+// A number the phone reports with no active line behind it (SIM change missed: restart, deploy, blank report) is picked up on
+// the next heartbeat instead of the 5-min sync — at most once a minute per phone (a spent SIM stays out and isn't retried hot).
+const untrackedAt = new Map()
+async function untracked(d, lines) {
+  const ids = lines.filter(l => l.number).map(l => lineId(d._id, l.subId)); if (!ids.length || Date.now() - (untrackedAt.get(d._id) || 0) < 60e3) return false
+  const live = await C('bsEsims').find({ account: ID, iccid: { $in: ids }, status: { $nin: ['replaced', 'failed', 'expired', 'retired', 'released'] } }).project({ iccid: 1, msisdn: 1 }).toArray()
+  const miss = lines.some(l => l.number && !live.some(e => e.iccid === lineId(d._id, l.subId) && e.msisdn === l.number))
+  if (miss) untrackedAt.set(d._id, Date.now())
+  return miss
+}
 const http = {
   // No login: the phone announces itself, then waits until an admin approves it (/bulkphones approve GW-…).
   async register(req) {
@@ -181,12 +191,12 @@ const http = {
     const d = await auth(req); if (!d) return deny
     const b = req.body || {}
     const lines = (Array.isArray(b.lines) ? b.lines : []).slice(0, 4).map(l => ({ subId: Number(l.subId), slot: Number(l.slot ?? -1), number: norm(l.number), carrier: String(l.carrier || '').slice(0, 40), signal: Number.isInteger(l.signal) && l.signal >= 0 && l.signal <= 4 ? l.signal : null })).filter(l => Number.isInteger(l.subId))
-    const gotSim = simChange(d, lines)
+    const gotSim = simChange(d, lines, await require('./core').birdCheckNumber().catch(() => null))
     await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { lines, ...(lines.length ? { lastLines: lines } : {}), lastSeen: new Date(), battery: Number(b.battery ?? -1), charging: !!b.charging, signal: lines.reduce((m, l) => (l.signal != null && (m == null || l.signal > m) ? l.signal : m), null), diag: cleanDiag(b.diag), ...(b.selfTest ? { selfTest: cleanSelfTest(b.selfTest) } : {}), appVersion: String(b.appVersion || '').slice(0, 20), versionCode: Number(b.versionCode) || null, managed: !!b.managed, limitControl: !!b.limitControl, smsLimit: b.smsLimit ?? null }, ...(d.rebootReq || d.selfTestReq ? { $unset: { ...(d.rebootReq ? { rebootReq: 1 } : {}), ...(d.selfTestReq ? { selfTestReq: 1 } : {}) } } : {}) })
     if (b.selfTest) { const t = cleanSelfTest(b.selfTest); const ids = await require('./core').simEsimMap(d._id).catch(() => ({})); require('./core').adminAlert(selfTestText({ ...d, lines }, t, ids)); if (d.approved) await require('./core').applySelfTest({ ...d, lines }, t).catch(() => {}) }
     // New SIM: check it as soon as it has registered on the network (each heartbeat while a line on this phone is under test).
     const testing = d.approved && await C('bsEsims').countDocuments({ account: ID, iccid: { $regex: `^gw-${d._id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-` }, status: 'testing' }, { limit: 1 })
-    if ((gotSim || testing) && d.approved) require('./core').checkNewLines()
+    if (d.approved && (gotSim || testing || await untracked(d, lines))) require('./core').checkNewLines()
     // New / returned SIM with another SIM in the phone: the phone texts each way between them — once BOTH have registered
     // (a test fired the second a fresh eSIM appears always fails: it isn't on the network yet).
     const want = gotSim || !!d.pairTestPending, ready2 = lines.filter(registered).length >= 2

@@ -8,6 +8,7 @@ const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
 const tg = (text) => axios.post('http://localhost:5000/telegram/webhook', { update_id: Date.now() + Math.floor(Math.random() * 1000), message: { message_id: Date.now() % 1e6, from: { id: CHAT, is_bot: false, first_name: 'Qa' }, chat: { id: CHAT, type: 'private' }, date: Math.floor(Date.now() / 1000), text } }).then(() => new Promise(r => setTimeout(r, 1800)))
 ;(async () => {
   const cl = await MongoClient.connect(process.env.MONGO_URL), db = cl.db(process.env.DB_NAME); const alerts = []; await B.init({ db, log: () => {}, notifyAdmin: (t) => alerts.push(String(t)) })
+  await B.setConfig({ birdCheckNumber: '' }, 'test') // SIM-to-SIM checks (Bird receiver off)
   const X = B.db(), E = X.collection('bsEsims')
   await B.setConfig({ perOrderSims: true, textsPerSim: 500, monitorEsims: 0, testerEsims: 0, allocAheadHours: 100, minCredit: 0 }, 'test')
   const cid = B.cidOf(BOT.brand(), CHAT)

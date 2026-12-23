@@ -10,6 +10,7 @@ const tg = async (text) => { await axios.post('http://localhost:5000/telegram/we
 ;(async () => {
   const cl = await MongoClient.connect(process.env.MONGO_URL), db = cl.db(process.env.DB_NAME)
   await B.init({ db, log: () => {} })
+  await B.setConfig({ birdCheckNumber: '' }, 'test') // SIM-to-SIM checks (Bird receiver off)
   for (const c of ['bsBookings', 'bsDemand', 'bsEsims', 'bsEsimDaily', 'bsTests', 'bsMessages', 'bsDaily', 'bsCampaigns']) await db.collection(c).deleteMany({})
   await db.collection('bsConfig').deleteMany({ _id: { $in: ['settings', 'esimSeq'] } })
   await B.setConfig({ autoProvision: false, manualApproval: true, testerEsims: 0, monitorEsims: 0, quietStart: 0, quietEnd: 24 }, 'qa')

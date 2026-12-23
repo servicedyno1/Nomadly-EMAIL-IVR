@@ -13,6 +13,7 @@ const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log(`${
   for (const c of COLS) await db.collection(c).deleteMany({})
   const alerts = [], last = () => alerts[alerts.length - 1] || '', since = (n) => alerts.slice(n).join('\n')
   await B.init({ db, log: () => {}, notifyAdmin: (t) => alerts.push(t) })
+  await B.setConfig({ birdCheckNumber: '' }, 'test') // SIM-to-SIM checks (Bird receiver off)
   await B.setConfig({ minCredit: 10, reserveBooking: true, monitorEsims: 1 }, 'test') // LEGACY_DEFAULTS: this suite covers the floor / spare-reserve / monitor paths
   await B.setConfig({ monitorEsims: 0, testerEsims: 0, autoProvision: false, manualApproval: true }, 'test')
   await B.provisionMany(3, 'test', 'test'); await B.healthCheck()
