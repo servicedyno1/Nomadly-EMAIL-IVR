@@ -450,10 +450,12 @@ async function syncAccount(sims, account, c0) {
     if (/SUSPEND|DEACTIV|BLOCK/.test(st) && e.status !== 'suspended') { await setEsim(e._id, 'suspended', { ...set, note: `provider ${st}` }); alert(`⚠️ ${e._id} ${e.msisdn || ''} suspended by provider (${st}).`); await autoReplace({ ...e, ...set }, `suspended by provider (${st})`, await cfg()); continue }
     await C('bsEsims').updateOne({ _id: e._id }, { $set: set })
     if (e.status === 'provisioning' && msisdn) await setEsim(e._id, 'testing')
-    if (e.status === 'retired' && msisdn) {
+    // A phone SIM put back after it failed its checks (e.g. SIM-to-SIM era) gets a fresh chance too — unless its budget is used up.
+    const back = e.status === 'retired' || (P.isGw(account) && e.status === 'failed' && (e.campaignSent || 0) < c0.phoneLineBudget)
+    if (back && msisdn) {
       // A returning line proves itself again: earlier passes don't count, old health is cleared so the instant check picks it up.
       await C('bsTests').updateMany({ esimId: e._id, type: 'check', kind: 'pre_use', result: { $in: ['passed', 'no_delivery', 'no_return'] } }, { $set: { result: 'superseded' } })
-      await setEsim(e._id, 'testing', { note: 'account re-connected', recvMiss: 0, sendMiss: 0, apiFails: 0, health: 'unknown' }); alert(`♻️ ${e._id} ${msisdn} is back (${P.isGw(account) ? 'its SIM is in the phone again' : `Spenza ${acctLabel(account)} re-connected`}) — re-checking it before use.`) }
+      await setEsim(e._id, 'testing', { note: 'account re-connected', recvMiss: 0, sendMiss: 0, apiFails: 0, health: 'unknown' }); alert(`♻️ ${e._id} ${msisdn} is back (${P.isGw(account) ? `its SIM is in the phone again${e.status === 'failed' ? ' — it failed its check before' : ''}` : `Spenza ${acctLabel(account)} re-connected`}) — re-checking it${birdCheck(c0) ? ` via Bird ${c0.birdCheckNumber}` : ''} before use.`) }
   }
   if (P.isGw(account)) await retireMissing(sims, account)
 }
@@ -962,6 +964,10 @@ async function checkAlert(e, t, result) {
 // Check round: every usable line is delivery-checked at the same time (every testEveryHours, or when a customer opens BulkSMS
 // and the test line is due) and the admin gets ONE combined result, so the whole pool's state is seen at a glance.
 const ROUND_GAP = 10 * MIN, ROUND_WAIT = 12 * MIN
+async function simInPhone(e) {
+  const d = await C('bsGwDevices').findOne({ _id: GW.deviceOf(e.iccid) }, { projection: { lines: 1 } }), sub = String(e.iccid).slice(String(e.iccid).lastIndexOf('-') + 1)
+  return !!d && (d.lines || []).some(l => String(l.subId) === sub && l.number === e.msisdn)
+}
 async function checkRound(c, why) {
   // why==='admin' → the admin asked for a check from the bot: every usable line is checked right now (suspect ones too, so a
   // line the engine paused can prove itself), ignoring the normal spacing between rounds.
@@ -977,7 +983,8 @@ async function checkRound(c, why) {
   const gap = byAdmin ? 0 : Math.max(ROUND_GAP, why === 'scheduled' ? c.testEveryHours * HOUR : c.warmStaleMin * MIN)
   try { await C('bsConfig').updateOne({ _id: 'checkRound', $or: [{ at: { $lt: new Date(Date.now() - gap) } }, { at: null }] }, { $set: { id, at: new Date(), why, ids: lines.map(e => e._id), skipped: {}, done: false } }, { upsert: true }) } catch (e) { if (e.code === 11000) return null; throw e }
   const skipped = {}; let started = 0
-  for (const e of lines) { if (e.status === 'testing' && !(await simReady(e))) { skipped[e._id] = 'registering'; continue }
+  for (const e of lines) { if (P.isGw(e.account) && !(await simInPhone(e))) { skipped[e._id] = 'sim_out'; continue }
+    if (e.status === 'testing' && !(await simReady(e))) { skipped[e._id] = 'registering'; continue }
     const r = await startCheck(e, e.status === 'testing' ? 'pre_use' : why === 'customer' ? 'warmup' : 'periodic', id, { anyHealth: byAdmin }); if (r === 'pending' && !(await C('bsTests').findOne({ esimId: e._id, round: id }))) skipped[e._id] = 'busy'; else if (r === 'no_peer') skipped[e._id] = 'no_peer'; else started++ }
   // A phone line with no partner line: the phone's own two-way SIM test (each SIM texts the other) checks it right now.
   const simTest = []
@@ -1033,6 +1040,7 @@ async function finishRound() {
     else if (res === 'busy') rows.push(`⏳ ${who} · already mid-check — result comes separately`)
     else if (res === 'no_peer') rows.push(`❔ ${who} · no other line to check against`)
     else if (res === 'sim_test') rows.push(`🧪 ${who} · no partner line — the phone's two-way SIM test runs instead, result follows in ~2–4 min`)
+    else if (res === 'sim_out') rows.push(`📴 ${who} · SIM is not in the phone right now — not checked (retired in a few min if it stays out)`)
     else if (res === 'registering') rows.push(`📶 ${who} · new SIM still registering on the network — it is checked automatically the moment it's ready`)
     else if (res === 'void_peer_unproven') rows.push(`⏸ ${who} · not counted — its partner is a new SIM still proving itself`)
     else rows.push(`⏸ ${who} · not counted (${String(res || 'not started').replace(/_/g, ' ')})`)
