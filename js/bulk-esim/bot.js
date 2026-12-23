@@ -502,6 +502,7 @@ const ADMIN_COMMANDS = [
   ['bulkcredit', 'Spenza balance, lines bought in 48 h, buying pause'],
   ['bulktest', 'Test line status — is campaign testing on?'],
   ['bulkcheck', 'Run a delivery check on every line right now — result comes back here'],
+  ['bulkdc', '2-step test (Bird + SIM-to-SIM) on a line or all — /bulkdc [ESIM-0001]'],
   ['bulkremind', 'Stop/start the 10-min "replace eSIM" reminders — /bulkremind off|on'],
   ['bulkprovision', 'Buy 1 line now (≈$10) — /bulkprovision [tester|monitor]'],
   ['bulkreplace', 'Retire a line and buy a new one — /bulkreplace ESIM-0001 reason'],
@@ -588,6 +589,12 @@ async function admin(chatId, message, say) {
       if (!r) return say('🩺 No line with a number is usable right now, so nothing can be checked. /bulk shows the pool · /bulkprovision buys a line.')
       const sk = Object.entries(r.skipped || {})
       return say(`🩺 <b>Line check started</b> · ${r.started}/${r.lines} line(s) sending their check text now${r.simTest?.length ? `\n🧪 Phone SIM test requested on ${r.simTest.join(', ')} for the line(s) with no partner` : ''}${sk.length ? `\n⏳ Skipped: ${sk.map(([id, w]) => `${id} (${String(w).replace(/_/g, ' ')})`).join(', ')}` : ''}\nThe combined result (pass/miss per eSIM) arrives here — passes in seconds, a miss within ~4 min.`)
+    }
+    case '/bulkdc': {
+      const r = await B.twoStepTest(a1 && /^ESIM/i.test(a1) ? a1.toUpperCase() : null)
+      if (r.error === 'not_found') return say(`❓ No line ${hEsc(a1)}. /bulk shows the pool.`)
+      if (r.error === 'no_lines') return say('🩺 No usable line with a number right now. /bulkprovision buys one.')
+      return say(`🔬 <b>2-step test started</b> on ${r.tested.length} line(s)${r.bird ? ` · step 1 via Bird ${hEsc(r.to)}` : ' · step 1 SIM-to-SIM'}\n${r.tested.map(x => `• ${x.id} ${x.msisdn || ''} — step 2 → ${x.step2}`).join('\n')}\nStep 1 (can it send?) and step 2 (does a real mobile receive?) each report back here — passes in seconds, a miss within ~4 min.`)
     }
     case '/bulkreplace': { const r = await B.replaceEsim(a1, rest.join(' ') || 'admin', by); return r.error || r.ok ? ok(r) : say(r.bought ? `⚠️ Spenza could not replace the number — new line ${r.bought} ordered instead.` : `❌ Spenza could not replace the number and ordering a new line failed: ${r.buyError}`) }
     case '/bulkforce': { const r = await B.forceToBudget(a1, !/^off$/i.test(rest[0] || '')); return r.error ? say(`⚠️ ${hEsc(r.error)}`) : say(r.off ? `✅ ${hEsc(a1)}: budget override cancelled — it follows the normal check rules again.` : `▶️ ${hEsc(a1)}: will keep sending its remaining ${r.left} campaign text(s) despite the failed check, then stop for a fresh eSIM.`) }
