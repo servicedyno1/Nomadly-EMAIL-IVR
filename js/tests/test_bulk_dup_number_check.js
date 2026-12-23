@@ -31,9 +31,10 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     const reply = await C('bsMessages').findOne({ cid: 'system:health', to: '+15020009518' }, { sort: { createdAt: -1 } })
     ok(reply && reply.esimId === 'ESIM-0990', 'the reply is sent from the receiving live line ESIM-0990', JSON.stringify(reply && { e: reply.esimId }))
     alerts.length = 0
+    await C('bsTests').deleteMany({ esimId: 'ESIM-0988', kind: 'admin', result: 'pending' }) // Bird off: step 1 is a 2nd SIM-to-SIM; only the reply leg is under test here
     await wh('+12620009843', '+15020009518', `aw thanks 🙂 ${t.code}`, 'w2') // leg 2: 0988 receives the reply → passed
     ok((await C('bsTests').findOne({ _id: t._id })).result === 'passed', 'round-trip passed')
-    ok(alerts.some(a => /✅ ESIM-0988 .*SIM-to-SIM: delivered to ESIM-0990 \+12620009843 and it replied in \d+s/.test(a)), 'admin alert says who received it + timing', alerts.join(' | '))
+    ok(alerts.some(a => /\/bulkdc result/.test(a) && /✅ <b>ESIM-0988 [^\n]*WORKING[\s\S]*SIM-to-SIM → ESIM-0990 \+12620009843 ✅ \d+s/.test(a)), 'admin alert says who received it + timing', alerts.join(' | '))
   } catch (err) { fail++; console.log('❌ crashed', err) } finally {
     await db.dropDatabase(); await cli.close(); console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0)
   }

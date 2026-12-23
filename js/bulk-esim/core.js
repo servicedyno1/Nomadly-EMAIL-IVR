@@ -801,7 +801,7 @@ async function startPeerDoubleCheck(e, cid = null, refund = 0, kind = 'customer_
   const admin = kind === 'admin_peer'
   const found = (await C('bsEsims').find({ _id: { $ne: e._id }, account: { $in: ids }, status: { $in: admin ? [...USABLE, 'testing'] : USABLE }, health: { $in: admin ? [...GOOD_HEALTH, 'suspect', 'unknown'] : GOOD_HEALTH }, msisdn: { $ne: null } }).toArray()).filter(usable)
   const cands = []
-  for (const x of found) if (!P.isGw(x.account) || (await simInPhone(x))) cands.push(x) // never a SIM already pulled from the phone
+  for (const x of found) if ((await simState(x)).ok) cands.push(x) // never a SIM pulled from the phone or without mobile service
   cands.sort((a, b) => (a.status === 'testing') - (b.status === 'testing'))
   const peer = (usable(mon) ? mon : null) || cands.find(x => x.health !== 'suspect') || cands[0]
   if (!peer) return null
@@ -816,24 +816,85 @@ async function twoStepTest(esimId) {
   const found = esimId ? [await C('bsEsims').findOne({ _id: esimId })].filter(Boolean)
     : await C('bsEsims').find({ account: { $in: ids }, status: { $in: [...USABLE, 'testing', 'suspended'] }, msisdn: { $ne: null } }).toArray()
   if (!found.length) return { error: esimId ? 'not_found' : 'no_lines' }
-  // Only lines whose SIM is actually in a phone right now — a SIM just pulled out is reported, not tested.
-  const lines = [], simOut = []
-  for (const e of found) (P.isGw(e.account) && !(await simInPhone(e)) ? simOut : lines).push(e)
-  if (!lines.length) return { error: 'sim_out', simOut: simOut.map(e => ({ id: e._id, msisdn: e.msisdn })) }
+  // Only lines whose SIM is in a phone AND on a mobile network right now. A pulled SIM or one showing "Emergency calls only"
+  // is reported with its reason, never tested (it cannot send, and its late "failed" result would only confuse the admin).
+  const lines = [], simOut = [], noService = []
+  for (const e of found) { const st = await simState(e); if (st.ok) lines.push(e); else if (st.why === 'no_service') noService.push({ id: e._id, msisdn: e.msisdn, carrier: st.carrier }); else simOut.push({ id: e._id, msisdn: e.msisdn }) }
+  const phones = await phoneView()
+  if (!lines.length) return { error: 'none', simOut, noService, phones }
   // First let any OVERDUE check resolve as a real miss — otherwise a line that is genuinely failing stays in limbo forever
   // when the admin keeps re-running /bulkdc faster than the check timeout (each run would void the pending miss before it counts).
   await checkTimeouts(c).catch(() => {})
   // Admin wants an answer now: a check still IN FLIGHT (not yet overdue) is dropped so step 1 isn't blocked. Overdue ones were
   // already counted above; this only supersedes the fresh in-flight checks, never erases a miss that had already been earned.
   await C('bsTests').updateMany({ esimId: { $in: lines.map(e => e._id) }, type: 'check', result: 'pending', kind: { $ne: 'customer_peer' } }, { $set: { result: 'void_admin_restart', voided: true } })
+  // One run = ONE report: every test of this run carries `run`; single results are held back and finishRun sends the combined
+  // verdict once all are in. A newer run replaces an unfinished older one (its tests were just voided above).
+  const run = `a_${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`, t0 = new Date()
+  await C('bsConfig').updateOne({ _id: 'adminRun' }, { $set: { id: run, at: t0, ids: lines.map(e => e._id), simOut, noService, done: false } }, { upsert: true })
   const out = []
   for (const e of lines) {
     const pair = birdCheck(c) ? crypto.randomBytes(4).toString('hex') : null // Bird off: step 1 is already SIM-to-SIM
     const bird = await startCheck(e, 'admin', null, { pair }).catch(() => 'err')
     const peer = await startPeerDoubleCheck(e, null, 0, 'admin_peer', pair).catch(() => null)
+    await C('bsTests').updateMany({ esimId: e._id, type: 'check', kind: { $in: ['admin', 'admin_peer'] }, at: { $gte: t0 } }, { $set: { run } })
     out.push({ id: e._id, msisdn: e.msisdn, step1: bird, step2: peer ? peer._id : 'no second line' })
   }
-  return { ok: true, bird: birdCheck(c), to: c.birdCheckNumber, tested: out, simOut: simOut.map(e => ({ id: e._id, msisdn: e.msisdn })) }
+  await finishRun().catch(() => {})
+  return { ok: true, bird: birdCheck(c), to: c.birdCheckNumber, tested: out, simOut, noService, phones, waitMin: c.adminCheckTimeoutMin ?? 2 }
+}
+// Where a line's SIM is right now: ok (in a phone, on a network) · out (not in any phone) · no_service (in the phone but the
+// phone shows no mobile service, e.g. "Emergency calls only" — it cannot send or receive).
+async function simState(e) {
+  if (!P.isGw(e.account)) return { ok: true }
+  const d = await C('bsGwDevices').findOne({ _id: GW.deviceOf(e.iccid) }, { projection: { lines: 1 } }), sub = String(e.iccid).slice(String(e.iccid).lastIndexOf('-') + 1)
+  const l = d && (d.lines || []).find(x => String(x.subId) === sub && x.number === e.msisdn)
+  if (!l) return { ok: false, why: 'out' }
+  return GW.registered(l) ? { ok: true, carrier: l.carrier } : { ok: false, why: 'no_service', carrier: l.carrier || 'No service' }
+}
+// What each phone holds right now, for the admin: "Pixel-1: SIM1 +1646… (vodafone, signal 2) · SIM2 +1262… (Emergency calls only ⚠️)".
+async function phoneView() {
+  const ds = await C('bsGwDevices').find({ approved: true, removed: { $ne: true } }).toArray()
+  return ds.map(d => `📱 ${esc(d.name || d._id)}${GW.online(d) ? '' : ' (OFFLINE)'}: ${(d.lines || []).map(l => `SIM${(l.slot ?? 0) + 1} ${l.number || 'no number'} (${esc(l.carrier || '?')}${GW.registered(l) ? '' : ' ⚠️ no service'})`).join(' · ') || 'no SIM'}`)
+}
+// A SIM that is in the phone but has no mobile service is never tested (preUse waits) — say so once, so the admin isn't left
+// waiting for a result that will not come.
+async function noServiceNote(e) {
+  if (!P.isGw(e.account) || !e.msisdn) return
+  const st = await simState(e); if (st.why !== 'no_service') return
+  const born = Math.max(new Date(e.createdAt || 0).getTime(), new Date(e.activationDate || 0).getTime())
+  if (Date.now() - born < ((await cfg()).newSimGraceSec ?? 75) * 1000) return // a fresh eSIM needs a moment to register
+  if (!(await once(`nosvc:${e._id}:${new Date(e.updatedAt || 0).getTime()}`))) return
+  alert(`📵 ${e._id} ${e.msisdn}${AUX.includes(e.role) ? ` (${e.role} line)` : ''} is in the phone but has NO mobile service — the phone shows “${esc(st.carrier)}”. It cannot send or be tested, so it is NOT in the pool and no check result will come for it. It is tested by itself the moment it gets service. If it still shows this in a few minutes, this eSIM is deactivated/dead — swap it for a fresh one.`)
+  incident('sim_no_service', { esimId: e._id, carrier: st.carrier })
+}
+// /bulkdc result: ONE message with a verdict per line, sent when every test of the run is back (or timed out).
+const RUN_WAIT = 8 * MIN
+async function finishRun() {
+  const r = await C('bsConfig').findOne({ _id: 'adminRun' }); if (!r || r.done) return
+  const tests = await C('bsTests').find({ type: 'check', run: r.id }).toArray()
+  if (tests.some(t => t.result === 'pending') && Date.now() - new Date(r.at).getTime() < RUN_WAIT) return
+  if (!(await C('bsConfig').updateOne({ _id: 'adminRun', id: r.id, done: false }, { $set: { done: true, doneAt: new Date() } })).modifiedCount) return
+  const rows = [], good = [], bad = []
+  for (const e of await C('bsEsims').find({ _id: { $in: r.ids } }).sort({ _id: 1 }).toArray()) {
+    const mine = tests.filter(x => x.esimId === e._id), t = mine.find(x => x.receiver === 'bird') || mine[0], who = `<b>${e._id} ${e.msisdn || ''}</b> (${e.role || 'service'})`
+    const st = await simState(e)
+    if (!st.ok) { bad.push(e); rows.push(st.why === 'out' ? `📴 ${who} — TAKEN OUT of the phone during the test. Not counted.` : `📵 ${who} — NO SERVICE (phone shows “${esc(st.carrier)}”). Cannot send. Replace it if it stays like this.`); continue }
+    if (!t) { rows.push(`⏸ ${who} — test could not start (try /bulkdc ${e._id})`); continue }
+    const icon = t.pair ? await stepsIcon(t) : t.result === 'passed' ? '✅' : t.result === 'pending' ? '⏳' : FAILED.includes(t.result) ? '❌' : '⏸'
+    const steps = await stepsText(t)
+    const inPool = USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health), birdFail = mine.some(x => x.receiver === 'bird' && FAILED.includes(x.result))
+    const spent = P.isGw(e.account) && (e.campaignSent || 0) >= (await cfg()).phoneLineBudget
+    let verdict
+    if (icon === '✅') { verdict = inPool ? `WORKING — in the pool${spent ? ' (campaign budget used: singles/replies only)' : ''}` : `test passed — ${e.status}/${e.health}, not in the pool`; if (inPool) good.push(e) }
+    else if (icon === '❌') { verdict = birdFail ? 'NOT SENDING — out of the pool. Replace this eSIM.' : 'sends to Bird, but its SIM-to-SIM text did not arrive — re-run /bulkdc before trusting it'; bad.push(e) }
+    else verdict = icon === '⏳' ? 'no answer yet' : 'not counted'
+    rows.push(`${icon} ${who} — ${verdict}\n     ${steps}`)
+  }
+  for (const x of r.noService || []) rows.push(`📵 <b>${x.id} ${x.msisdn || ''}</b> — NO SERVICE (phone shows “${esc(x.carrier)}”). Not tested: it cannot send. Replace it if it stays like this.`)
+  for (const x of r.simOut || []) rows.push(`📴 <b>${x.id} ${x.msisdn || ''}</b> — not in any phone. Not tested.`)
+  const phones = await phoneView()
+  alert(`🔬 <b>/bulkdc result</b> — ${rows.length} line(s)\n${phones.join('\n')}\n\n${rows.join('\n')}\n\n${good.length ? `👉 <b>Can send now:</b> ${good.map(e => `${e._id} ${e.msisdn}`).join(', ')}` : '⛔ <b>No line can send right now</b> — put a working eSIM in the phone.'}${bad.length || (r.noService || []).length ? `\n🔁 <b>Replace:</b> ${[...bad.map(e => `${e._id} ${e.msisdn || ''}`), ...(r.noService || []).map(x => `${x.id} ${x.msisdn || ''}`)].join(', ')}` : ''}`)
 }
 // A line that truly failed its double-check: tell the customers who were waiting on it that a working line is ready, once one is.
 async function drainRetryReady() {
@@ -856,7 +917,8 @@ async function stepsDone(e, bt) {
   if (sib?.result === 'half') await C('bsTests').updateOne({ _id: sib._id }, { $set: { result: 'passed' } })
   return true
 }
-async function checkPassed(e, bt) {
+async function checkPassed(e, bt) { try { return await checkPassed0(e, bt) } finally { if (bt?.run) await finishRun().catch(() => {}) } }
+async function checkPassed0(e, bt) {
   if (!(await stepsDone(e, bt))) return
   await C('bsEsims').updateOne({ _id: e._id }, { $set: { recvMiss: 0, sendMiss: 0, lastCheckOkAt: new Date(), checkedSubmitted: e.stats?.submitted || 0, awaitCheck: null, reconnectMiss: 0 } })
   if (e.health !== 'suspect') await checkAlert(e, bt, 'passed')
@@ -873,7 +935,7 @@ async function checkPassed(e, bt) {
       await reconcilePhoneTester(await cfg()).catch(() => {}) // if it was the tester, hand the role to a line that passed
       return
     }
-    await C('bsEsims').updateOne({ _id: e._id, health: 'suspect' }, { $set: { health: 'healthy', failRun: 0, noSvcRun: 0, undeliveredStreak: 0, undeliveredTo: [] }, $unset: { suspectAt: '', failPause: '', suspectReason: '' } }); alert(`✅ ${e._id} ${e.msisdn}: re-check ${passWhy(bt)} — back to sending.`)
+    await C('bsEsims').updateOne({ _id: e._id, health: 'suspect' }, { $set: { health: 'healthy', failRun: 0, noSvcRun: 0, undeliveredStreak: 0, undeliveredTo: [] }, $unset: { suspectAt: '', failPause: '', suspectReason: '' } }); if (!bt.run) alert(`✅ ${e._id} ${e.msisdn}: re-check ${passWhy(bt)} — back to sending.`)
   }
   // A new / replaced line that just passed joins the pool immediately, instead of waiting for the next health check.
   const fresh = await C('bsEsims').findOne({ _id: e._id })
@@ -881,7 +943,7 @@ async function checkPassed(e, bt) {
   if (rejoin || (fresh?.status === 'testing' && fresh.msisdn && await C('bsTests').findOne({ esimId: e._id, type: 'check', kind: 'pre_use', result: 'passed' }))) {
     await setEsim(e._id, 'available', { health: 'healthy', lastOkAt: new Date(), sendMiss: 0, recvMiss: 0, failRun: 0, noSvcRun: 0 })
     if (fresh.status === 'suspended') await C('bsEsims').updateOne({ _id: e._id }, { $unset: { replacedBy: '', suspectAt: '', failPause: '', suspectReason: '' } })
-    alert(`✅ ${e._id} ${fresh.msisdn}${AUX.includes(fresh.role) ? ` (${fresh.role} line)` : ''} passed its ${byAdmin ? '/bulkdc 2-step test' : 'delivery check'} and ${fresh.status === 'suspended' ? 'is back in' : 'joined'} the pool${fresh.role === 'tester' ? ' — customer test buttons are back on' : ''}.${(fresh.campaignSent || 0) >= (await cfg()).phoneLineBudget ? ' Its campaign budget is used up, so it carries single texts and replies only.' : ''}`)
+    if (!bt.run) alert(`✅ ${e._id} ${fresh.msisdn}${AUX.includes(fresh.role) ? ` (${fresh.role} line)` : ''} passed its ${byAdmin ? '/bulkdc 2-step test' : 'delivery check'} and ${fresh.status === 'suspended' ? 'is back in' : 'joined'} the pool${fresh.role === 'tester' ? ' — customer test buttons are back on' : ''}.${(fresh.campaignSent || 0) >= (await cfg()).phoneLineBudget ? ' Its campaign budget is used up, so it carries single texts and replies only.' : ''}`)
     incident('line_joined', { esimId: e._id, via: byAdmin ? 'admin_2step' : 'instant_preuse' })
     await drainRetryReady() // a new/replaced line is live → tell customers waiting after a failed line to try again
   }
@@ -934,8 +996,9 @@ const checkText = (code, leg) => { const pool = leg === 'reply' ? CHECK_REPLY : 
 const checkCodes = (text) => [...new Set((String(text || '').toLowerCase().match(/[0-9a-f]{6}/g) || []))]
 async function startCheckWith(e, kind, peer, round = null, pair = null) {
   const code = crypto.randomBytes(3).toString('hex'), auto = P.dry() && process.env.BULK_ESIM_FAKE_CHECKS !== 'manual'
-  await C('bsTests').insertOne({ esimId: e._id, peer: peer._id, type: 'check', kind, code, ...(round ? { round } : {}), ...(pair && !auto ? { pair } : {}), legs: { out: auto, back: auto }, result: auto ? 'passed' : 'pending', at: new Date(), ...(auto ? { at2: new Date() } : {}) })
-  await C('bsMessages').insertOne(msgDoc({ cid: 'system:health', to: peer.msisdn, body: checkText(code, 'ping'), priority: 2, esimId: e._id, system: true }))
+  const md = msgDoc({ cid: 'system:health', to: peer.msisdn, body: checkText(code, 'ping'), priority: 2, esimId: e._id, system: true })
+  await C('bsTests').insertOne({ esimId: e._id, peer: peer._id, msgId: md._id, type: 'check', kind, code, ...(round ? { round } : {}), ...(pair && !auto ? { pair } : {}), legs: { out: auto, back: auto }, result: auto ? 'passed' : 'pending', at: new Date(), ...(auto ? { at2: new Date() } : {}) })
+  await C('bsMessages').insertOne(md)
   if (auto) { await C('bsEsims').updateOne({ _id: e._id }, { $set: { recvMiss: 0, sendMiss: 0, lastCheckOkAt: new Date(), checkedSubmitted: e.stats?.submitted || 0, awaitCheck: null, reconnectMiss: 0 } }); await checkAlert(e, { kind, round }, 'passed'); return 'passed' }
   return 'pending'
 }
@@ -949,7 +1012,7 @@ async function simReady(e) {
 }
 // New or replaced line: must pass one check before it joins the pool; two failed checks retire it (and a new eSIM is bought).
 async function preUse(e, c) {
-  if (!(await simReady(e))) return 'wait' // not on the network yet / just appeared — the next heartbeat tries again, nothing counted
+  if (!(await simReady(e))) { await noServiceNote(e).catch(() => {}); return 'wait' } // not on the network yet / just appeared — the next heartbeat tries again, nothing counted
   if (await C('bsTests').findOne({ esimId: e._id, type: 'check', kind: 'pre_use', result: 'passed' })) return 'passed'
   if ((await C('bsTests').countDocuments({ esimId: e._id, type: 'check', kind: 'pre_use', result: { $in: ['no_delivery', 'no_return'] }, dupMiss: { $ne: true } })) >= 2) {
     await setEsim(e._id, 'failed', { note: 'pre-use check failed twice' }); alert(`❌ ${e._id} ${e.msisdn}: the new ${e.role === 'monitor' ? 'monitor ' : e.role === 'tester' ? 'tester ' : ''}line does not pass the delivery check — retired.${c.autoProvision && !c.manualApproval ? ' Buying a new eSIM.' : ' Use /bulkprovision for a new eSIM.'}`); incident('verify_failed', { esimId: e._id })
@@ -1025,7 +1088,12 @@ async function checkTimeouts(c) {
     if (!(await C('bsTests').updateOne({ _id: h._id, result: 'half' }, { $set: { result: 'passed', soloPass: true } })).modifiedCount) continue
     const he = await C('bsEsims').findOne({ _id: h.esimId }); if (he) await checkPassed(he, { ...h, result: 'passed' })
   }
-  const due = await C('bsTests').find({ type: 'check', result: 'pending', $or: [{ failNow: true }, { at: { $lt: new Date(Date.now() - tmo) } }, { kind: 'reconnect', at: { $lt: new Date(Date.now() - (c.reconnectCheckMin ?? 4) * MIN) } }] }).toArray()
+  // SIM-to-SIM text the phone refused to send: fail it now with the phone's reason (the Bird step does the same in pollBirdChecks).
+  const s2s = await C('bsTests').find({ type: 'check', result: 'pending', failNow: { $ne: true }, receiver: { $ne: 'bird' }, msgId: { $ne: null } }, { projection: { msgId: 1 } }).toArray()
+  if (s2s.length) for (const m of await C('bsMessages').find({ _id: { $in: s2s.map(t => t.msgId) }, status: 'failed' }, { projection: { failureReason: 1 } }).toArray()) await C('bsTests').updateOne({ msgId: m._id, result: 'pending' }, { $set: { failNow: true, sendError: m.failureReason || 'send failed' } })
+  // /bulkdc tests answer fast: phones deliver in seconds, so the admin's run is closed after adminCheckTimeoutMin.
+  const runTmo = Math.min(tmo, (c.adminCheckTimeoutMin ?? 2) * MIN)
+  const due = await C('bsTests').find({ type: 'check', result: 'pending', $or: [{ failNow: true }, { at: { $lt: new Date(Date.now() - tmo) } }, { run: { $ne: null }, at: { $lt: new Date(Date.now() - runTmo) } }, { kind: 'reconnect', at: { $lt: new Date(Date.now() - (c.reconnectCheckMin ?? 4) * MIN) } }] }).toArray()
   const loop = due.filter(t => t.receiver !== 'bird') // Bird checks are read from Bird, not the phones' inbound feed
   if (loop.length && !(await C('bsWebhooks').countDocuments({ at: { $gt: new Date(Date.now() - 6 * HOUR) } }, { limit: 1 }))) {
     await C('bsTests').updateMany({ _id: { $in: loop.map(t => t._id) } }, { $set: { result: 'inbound_down', voided: true } })
@@ -1037,6 +1105,12 @@ async function checkTimeouts(c) {
   }
   for (const t of due) {
     const result = t.legs?.out ? 'no_return' : 'no_delivery'
+    // The SIM was taken out of the phone while its check was waiting: nothing to conclude and nothing to tell — a "failed"
+    // result about a SIM that is no longer there only confuses the admin. Not counted, no alert.
+    const own = await C('bsEsims').findOne({ _id: t.esimId })
+    if (own && P.isGw(own.account) && (await simState(own)).why === 'out' && await C('bsGwDevices').findOne({ _id: GW.deviceOf(own.iccid) }, { projection: { _id: 1 } })) {
+      await C('bsTests').updateOne({ _id: t._id }, { $set: { result: 'void_sim_out', voided: true } }); if (t.round) await finishRound(); continue
+    }
     // 2-step pair whose other step already missed: one dead line = ONE miss, not two — record it, report the full picture.
     const sib = t.pair ? await C('bsTests').findOne({ pair: t.pair, _id: { $ne: t._id } }) : null
     if (sib && FAILED.includes(sib.result)) {
@@ -1093,12 +1167,14 @@ async function checkTimeouts(c) {
     // Silent death guard: the check text never left this line → stop sending from it now (texts move to other lines) and re-check at once.
     else if (result === 'no_delivery' && e && USABLE.includes(e.status) && e.health === 'healthy' && (e.sendMiss || 0) < 2) {
       await C('bsEsims').updateOne({ _id: e._id, health: 'healthy' }, { $set: { health: 'suspect', suspectAt: new Date() } })
-      alert(`🟠 ${e._id} ${e.msisdn || ''}${await testerHandoff(e, c)}: ${t.pair ? await stepsText(t) : t.receiver === 'bird' ? `check text ${missWhy(t)}` : "a check text didn't arrive"} — paused from sending and re-checking now. A second miss retires and replaces it.${P.isGw(e.account) && (e.campaignSent || 0) < c.phoneLineBudget ? ` To keep it sending the rest of its ${c.phoneLineBudget}: /bulkforce ${e._id}` : ''}`)
+      const note = `🟠 ${e._id} ${e.msisdn || ''}${await testerHandoff(e, c)}: ${t.pair ? await stepsText(t) : t.receiver === 'bird' ? `check text ${missWhy(t)}` : "a check text didn't arrive"} — paused from sending and re-checking now. A second miss retires and replaces it.${P.isGw(e.account) && (e.campaignSent || 0) < c.phoneLineBudget ? ` To keep it sending the rest of its ${c.phoneLineBudget}: /bulkforce ${e._id}` : ''}`
+      if (!t.run) alert(note)
       incident('line_suspect', { esimId: e._id, kind: t.kind })
       await startCheck(e, 'recheck')
     } else if (e) await checkAlert(e, t, result)
   }
   for (const t of await C('bsTests').find({ type: { $in: ['loop', 'verify'] }, result: 'pending', at: { $lt: new Date(Date.now() - 10 * MIN) } }).toArray()) await C('bsTests').updateOne({ _id: t._id }, { $set: { result: 'no_reply' } })
+  await finishRun().catch(() => {})
   const mon = await monitorLine(); if (!mon) return
   const bad = await C('bsTests').find({ type: 'check', peer: mon._id, result: 'no_delivery', kind: { $ne: 'reconnect' }, at: { $gt: new Date(Date.now() - 30 * MIN) }, voided: { $ne: true } }).toArray() // a phone outage is not the monitor's fault
   if (new Set(bad.map(t => t.esimId)).size >= 2) {
@@ -1120,6 +1196,8 @@ const passWhy = (t) => `${t?.receiver === 'bird' ? `delivered to Bird ${t.to}` :
 // A line is "down" if it is gone, suspended or in a failed/suspect health — a SIM-to-SIM miss to such a partner says nothing
 // about THIS line, only about the partner. Used so one dead line never turns its healthy sender into a false ❌ alert.
 const DOWN_HEALTH = ['sending_failure', 'technically_failed', 'suspect', 'suspended', 'provider_restricted', 'plan_missing']
+const partnerBad = async (x) => (await peerDown(x.peer)) || !!(x.run && await C('bsTests').findOne({ run: x.run, esimId: x.peer, receiver: 'bird', result: { $in: FAILED } }))
+const VOID_WHY = { void_peer_removed: 'partner SIM was taken out of the phone', void_sim_out: 'SIM was taken out of the phone', void_admin_restart: 'replaced by a newer test', void_peer_unproven: 'partner is a new SIM still proving itself' }
 const peerDown = async (id) => { if (!id) return false; const p = await C('bsEsims').findOne({ _id: id }, { projection: { status: 1, health: 1 } }); if (!p) return true; return GONE.includes(p.status) || p.status === 'suspended' || DOWN_HEALTH.includes(p.health) }
 // One line per 2-step check: "Bird ✅ 9s · SIM-to-SIM → ESIM-0990 +1262… ✅ 13s" — so the admin sees exactly which step a line passed.
 async function stepsText(t) {
@@ -1129,11 +1207,11 @@ async function stepsText(t) {
   const parts = []
   for (const x of all.sort((a, b) => (a.receiver === 'bird' ? 0 : 1) - (b.receiver === 'bird' ? 0 : 1))) {
     const ok = ['passed', 'half'].includes(x.result), pend = x.result === 'pending'
-    if (x.receiver === 'bird') { parts.push(`Bird ${ok ? `✅${secs(x)}` : pend ? '⏳ waiting' : `❌ ${birdWhy(x)}`}`); continue }
+    if (x.receiver === 'bird') { parts.push(`Bird ${ok ? `✅${secs(x)}` : pend ? '⏳ waiting' : FAILED.includes(x.result) ? `❌ ${birdWhy(x)}` : `⏸ not counted (${VOID_WHY[x.result] || String(x.result).replace(/_/g, ' ')})`}`); continue }
     const p = await C('bsEsims').findOne({ _id: x.peer }, { projection: { msisdn: 1, status: 1, health: 1 } })
     // SIM-to-SIM miss while THIS line's own send path (Bird) passed and the partner is down → blame the partner, not this line.
-    const partnerDown = FAILED.includes(x.result) && birdOk && (await peerDown(x.peer))
-    parts.push(`SIM-to-SIM → ${x.peer} ${p?.msisdn || ''} ${ok ? `✅${secs(x)}` : pend ? '⏳ waiting' : partnerDown ? `⚠️ inconclusive — partner ${x.peer} is down (this line's own send passed)` : FAILED.includes(x.result) ? `❌ ${x.result === 'no_return' ? 'arrived, but the reply never came back' : 'text never arrived'}` : `⏸ not counted (${String(x.result).replace(/_/g, ' ')})`}`)
+    const partnerDown = FAILED.includes(x.result) && birdOk && (await partnerBad(x))
+    parts.push(`SIM-to-SIM → ${x.peer} ${p?.msisdn || ''} ${ok ? `✅${secs(x)}` : pend ? '⏳ waiting' : partnerDown ? `⚠️ inconclusive — partner ${x.peer} is down (this line's own send passed)` : FAILED.includes(x.result) ? `❌ ${x.sendError ? `the phone couldn't send it (${esc(x.sendError)})` : x.result === 'no_return' ? 'arrived, but the reply never came back' : 'text never arrived'}` : `⏸ not counted (${VOID_WHY[x.result] || String(x.result).replace(/_/g, ' ')})`}`)
   }
   if (all.length === 1 && all[0].receiver === 'bird') parts.push('SIM-to-SIM — no second line to test with')
   return parts.join(' · ')
@@ -1143,12 +1221,13 @@ const stepsIcon = async (t) => {
   const birdOk = all.some(x => x.receiver === 'bird' && ['passed', 'half'].includes(x.result))
   let realFail = false
   for (const x of all.filter(x => FAILED.includes(x.result))) {
-    if (x.receiver !== 'bird' && birdOk && (await peerDown(x.peer))) continue // partner down, not this line
+    if (x.receiver !== 'bird' && birdOk && (await partnerBad(x))) continue // partner down, not this line
     realFail = true
   }
   return realFail ? '❌' : all.some(x => x.result === 'pending') ? '⏳' : '✅'
 }
 async function checkAlert(e, t, result, force = false) {
+  if (t?.run) return // /bulkdc run: one combined report (finishRun)
   if (!force && (t?.round || (await cfg()).checkAlerts === false)) return // round checks are reported together by finishRound
   const ok = result === 'passed'
   const who = `${e._id} ${e.msisdn || ''} (${e.role || 'service'})`, kd = CHECK_KIND[t?.kind] || t?.kind || 'check'
@@ -3080,4 +3159,4 @@ const db = () => S.db
 // Live (non-simulated) use needs the shared database so all bots use one pool and one Spenza rate limit.
 const configured = () => P.configured() && (P.dry() || !!process.env.BULK_ESIM_MONGO_URL)
 orders = require('./orders').createOrders({ C, P, DAY, HOUR, GONE, USABLE, lock, unlock, setEsim, setBooking, provisionOne, cancelBooking, notify, alert, audit, esc, userTag, planCost: () => planCost(), log: (m) => (S?.log || console.log)(m) })
-module.exports = { startPeerDoubleCheck, twoStepTest, birdCheckNumber: async () => { const c = await cfg(); return birdCheck(c) ? c.birdCheckNumber : null }, keptOf, unlockReplies, unlockQuote, againFrom, followUps, nextSteps, repliersOf, checkNewLines, reconcilePhoneTester, segs, lineFailed, recheckPaused, campaignsClosed, setCampaignsClosed, joinWaitlist, onWaitlist, waitlistCount, notifyWaitlist, phoneToday, recordStatus, setRoute, gateway: GW, REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, checkDigest, checkRound, finishRound, stepsText, stepsIcon, peerDown, applySelfTest, simEsimMap, pollBirdChecks, spendLine, spentLines, spentRemind, noSenderRemind, forceToBudget, recentlyLive, holdSpent, pickEsim, syncAccount, freshSenders, phoneBack, awaitRetry, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
+module.exports = { startPeerDoubleCheck, twoStepTest, birdCheckNumber: async () => { const c = await cfg(); return birdCheck(c) ? c.birdCheckNumber : null }, keptOf, unlockReplies, unlockQuote, againFrom, followUps, nextSteps, repliersOf, checkNewLines, reconcilePhoneTester, segs, lineFailed, recheckPaused, campaignsClosed, setCampaignsClosed, joinWaitlist, onWaitlist, waitlistCount, notifyWaitlist, phoneToday, recordStatus, setRoute, gateway: GW, REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, checkDigest, checkRound, finishRound, finishRun, simState, stepsText, stepsIcon, peerDown, applySelfTest, simEsimMap, pollBirdChecks, spendLine, spentLines, spentRemind, noSenderRemind, forceToBudget, recentlyLive, holdSpent, pickEsim, syncAccount, freshSenders, phoneBack, awaitRetry, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
