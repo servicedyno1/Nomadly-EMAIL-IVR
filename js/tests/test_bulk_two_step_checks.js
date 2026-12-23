@@ -69,6 +69,19 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     await B.checkTimeouts(await B.cfg())
     ok((await C('bsTests').findOne({ _id: tb6._id })).result === 'passed', 'SIM-to-SIM voided → Bird pass counts (no stuck line)')
 
+    // 6b) SIM-to-SIM arrived first (half), Bird never arrives → Bird times out as a miss (prod 2026-12-23 ESIM-0993 stuck pending)
+    await C('bsTests').updateMany({ result: 'pending' }, { $set: { result: 'void_test' } })
+    await C('bsEsims').updateMany({}, { $set: { health: 'healthy', sendMiss: 0, recvMiss: 0 } })
+    await B.startCheck(await C('bsEsims').findOne({ _id: 'ESIM-A' }), 'recheck')
+    const tb7 = await C('bsTests').findOne({ esimId: 'ESIM-A', receiver: 'bird', result: 'pending' }), ts7 = await C('bsTests').findOne({ esimId: 'ESIM-A', peer: 'ESIM-B', result: 'pending' })
+    await wh('+15020009518', '+12620009843', `ok ${ts7.code}`, 'w7a'); await wh('+12620009843', '+15020009518', `k ${ts7.code}`, 'w7b')
+    ok((await C('bsTests').findOne({ _id: ts7._id })).result === 'half', 'SIM-to-SIM arrived first → half')
+    await C('bsTests').updateOne({ _id: tb7._id }, { $set: { at: new Date(Date.now() - 10 * 60e3) } })
+    await B.checkTimeouts(await B.cfg())
+    ok((await C('bsTests').findOne({ _id: tb7._id })).result === 'no_delivery', 'overdue Bird step → no_delivery (not stuck pending)', (await C('bsTests').findOne({ _id: tb7._id })).result)
+    await C('bsTests').updateMany({ result: 'pending' }, { $set: { result: 'void_test' } })
+    await C('bsEsims').updateMany({}, { $set: { health: 'healthy', sendMiss: 0, recvMiss: 0 } })
+
     // 7) /bulkdc while a routine check is waiting → the waiting check is dropped and BOTH steps run
     await B.startCheck(await C('bsEsims').findOne({ _id: 'ESIM-B' }), 'volume')
     const dc = await B.twoStepTest('ESIM-B')
