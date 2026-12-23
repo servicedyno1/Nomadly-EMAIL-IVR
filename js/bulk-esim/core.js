@@ -780,7 +780,12 @@ async function startPeerDoubleCheck(e, cid = null, refund = 0, kind = 'customer_
   const usable = (x) => x && x._id !== e._id && x.msisdn && ids.includes(x.account) && (!onSet || !P.isGw(x.account) || onSet.has(devOf(x)))
   const mon = await monitorLine()
   // Admin diagnostic: when no partner is healthy, a suspect one is still used (healthy first) so the admin always gets an answer.
-  const cands = (await C('bsEsims').find({ _id: { $ne: e._id }, account: { $in: ids }, status: { $in: USABLE }, health: { $in: kind === 'admin_peer' ? [...GOOD_HEALTH, 'suspect'] : GOOD_HEALTH }, msisdn: { $ne: null } }).toArray()).filter(usable)
+  // Admin test may also pair with a brand-new line still on its first check, so the other line still gets a real partner.
+  const admin = kind === 'admin_peer'
+  const found = (await C('bsEsims').find({ _id: { $ne: e._id }, account: { $in: ids }, status: { $in: admin ? [...USABLE, 'testing'] : USABLE }, health: { $in: admin ? [...GOOD_HEALTH, 'suspect', 'unknown'] : GOOD_HEALTH }, msisdn: { $ne: null } }).toArray()).filter(usable)
+  const cands = []
+  for (const x of found) if (!P.isGw(x.account) || (await simInPhone(x))) cands.push(x) // never a SIM already pulled from the phone
+  cands.sort((a, b) => (a.status === 'testing') - (b.status === 'testing'))
   const peer = (usable(mon) ? mon : null) || cands.find(x => x.health !== 'suspect') || cands[0]
   if (!peer) return null
   await startCheckWith(e, kind, peer, null, pair)
@@ -791,9 +796,13 @@ async function startPeerDoubleCheck(e, cid = null, refund = 0, kind = 'customer_
 // delivery test to a live line. Both results come back to the admin bot. Diagnostic only — a miss is reported, not auto-retired.
 async function twoStepTest(esimId) {
   const c = await cfg(), ids = acctIds(c)
-  const lines = esimId ? [await C('bsEsims').findOne({ _id: esimId })].filter(Boolean)
+  const found = esimId ? [await C('bsEsims').findOne({ _id: esimId })].filter(Boolean)
     : await C('bsEsims').find({ account: { $in: ids }, status: { $in: [...USABLE, 'testing'] }, msisdn: { $ne: null } }).toArray()
-  if (!lines.length) return { error: esimId ? 'not_found' : 'no_lines' }
+  if (!found.length) return { error: esimId ? 'not_found' : 'no_lines' }
+  // Only lines whose SIM is actually in a phone right now — a SIM just pulled out is reported, not tested.
+  const lines = [], simOut = []
+  for (const e of found) (P.isGw(e.account) && !(await simInPhone(e)) ? simOut : lines).push(e)
+  if (!lines.length) return { error: 'sim_out', simOut: simOut.map(e => ({ id: e._id, msisdn: e.msisdn })) }
   // First let any OVERDUE check resolve as a real miss — otherwise a line that is genuinely failing stays in limbo forever
   // when the admin keeps re-running /bulkdc faster than the check timeout (each run would void the pending miss before it counts).
   await checkTimeouts(c).catch(() => {})
@@ -807,7 +816,7 @@ async function twoStepTest(esimId) {
     const peer = await startPeerDoubleCheck(e, null, 0, 'admin_peer', pair).catch(() => null)
     out.push({ id: e._id, msisdn: e.msisdn, step1: bird, step2: peer ? peer._id : 'no second line' })
   }
-  return { ok: true, bird: birdCheck(c), to: c.birdCheckNumber, tested: out }
+  return { ok: true, bird: birdCheck(c), to: c.birdCheckNumber, tested: out, simOut: simOut.map(e => ({ id: e._id, msisdn: e.msisdn })) }
 }
 // A line that truly failed its double-check: tell the customers who were waiting on it that a working line is ready, once one is.
 async function drainRetryReady() {
