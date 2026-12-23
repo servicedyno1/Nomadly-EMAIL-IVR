@@ -42,12 +42,20 @@ function cleanSelfTest(x) {
   return { at: n(x.at) ? new Date(x.at) : new Date(), error: s(x.error, 160), results: (Array.isArray(x.results) ? x.results : []).slice(0, 4).map(r => ({ from: s(r.from, 20), to: s(r.to, 20), fromSub: n(r.fromSub), fromSlot: n(r.fromSlot), toSub: n(r.toSub), send: s(r.send, 20), sendSecs: n(r.sendSecs), radioError: n(r.radioError), received: r.received === true, receivedOnSub: n(r.receivedOnSub), receivedFrom: s(r.receivedFrom, 20), secs: n(r.secs), error: s(r.error, 160) })) }
 }
 const ANDROID_SEND = { ok: 'sent', unconfirmed: 'Android never confirmed', 'error 1': 'generic failure (carrier refused)', 'error 2': 'radio off', 'error 3': 'bad message', 'error 4': 'no service', 'error 5': 'Android sending limit', 'error 6': 'fixed-dialling block', 'error 7': 'short codes blocked' }
-function selfTestText(d, t) {
+function selfTestText(d, t, idBySub = {}) {
   if (!t) return `🧪 Phone ${tag(d)}: SIM test result unreadable.`
   if (t.error) return `🧪 Phone ${tag(d)} SIM test: ${esc(t.error)}`
-  const lines = t.results.map(r => `${r.received ? '✅' : '❌'} SIM ${r.fromSlot != null ? r.fromSlot + 1 : '?'} ${r.from || '?'} → ${r.to || '?'}: ${r.error ? esc(r.error) : r.received ? `arrived in ${r.secs}s${r.receivedFrom ? ` from ${esc(r.receivedFrom)}${String(r.receivedFrom).replace(/\D/g, '').slice(-10) === String(r.from || '').replace(/\D/g, '').slice(-10) ? '' : ' (⚠️ not the sending SIM’s number)'}` : ''}${r.receivedOnSub != null && r.receivedOnSub !== r.toSub ? ` (⚠️ but on SIM sub ${r.receivedOnSub})` : ''}` : `NOT received — Android: ${ANDROID_SEND[r.send] || r.send}${r.radioError ? `, radio error ${r.radioError}` : ''}`}`)
+  const who = (sub, num) => { const e = idBySub[sub]; return `${e?.id ? `<b>${e.id}</b> ` : ''}${num || e?.msisdn || '?'}` }
+  const lines = t.results.map(r => `${r.received ? '✅' : '❌'} SIM ${r.fromSlot != null ? r.fromSlot + 1 : '?'} ${who(r.fromSub, r.from)} → ${r.to || who(r.toSub)}: ${r.error ? esc(r.error) : r.received ? `arrived in ${r.secs}s${r.receivedFrom ? ` from ${esc(r.receivedFrom)}${String(r.receivedFrom).replace(/\D/g, '').slice(-10) === String(r.from || '').replace(/\D/g, '').slice(-10) ? '' : ' (⚠️ not the sending SIM’s number)'}` : ''}${r.receivedOnSub != null && r.receivedOnSub !== r.toSub ? ` (⚠️ but on SIM sub ${r.receivedOnSub})` : ''}` : `NOT received — Android: ${ANDROID_SEND[r.send] || r.send}${r.radioError ? `, radio error ${r.radioError}` : ''}`}`)
   const ok = t.results.length === 2 && t.results.every(r => r.received)
-  return `🧪 Phone ${tag(d)} SIM test ${ok ? 'passed — both SIMs send and receive.' : 'found a problem:'}\n${lines.join('\n')}${ok ? '' : '\nSent but not received usually means the carrier or roaming partner drops the text (weak signal, SMS roaming off, plan without SMS).'}`
+  if (ok) return `🧪 Phone ${tag(d)} SIM test passed — both SIMs send and receive.\n${lines.join('\n')}`
+  // Name exactly which SIM is down: a SIM's own text must reach the other SIM (its outbound leg arrived = it can send).
+  const subs = [...new Set(t.results.map(r => r.fromSub).filter(s => s != null))]
+  const okSub = (s) => !!t.results.find(r => r.fromSub === s)?.received
+  const down = subs.filter(s => !okSub(s)), up = subs.filter(okSub)
+  const name = (s) => { const r = t.results.find(x => x.fromSub === s) || t.results.find(x => x.toSub === s); return `SIM ${r && r.fromSub === s && r.fromSlot != null ? r.fromSlot + 1 : '?'} ${who(s, r && r.fromSub === s ? r.from : null)}` }
+  const head = down.length ? `🔴 <b>Down: ${down.map(name).join(', ')}</b> — its text isn't getting through${up.length ? `. ✅ Working: ${up.map(name).join(', ')}` : ''}.` : '⚠️ SIM test found a problem.'
+  return `🧪 Phone ${tag(d)} SIM test found a problem:\n${head}\n${lines.join('\n')}\nSent but not received usually means the carrier or roaming partner drops the text (weak signal, SMS roaming off, plan without SMS).`
 }
 const esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 // Plain-words reason a phone reports no SIM lines.
@@ -173,7 +181,7 @@ const http = {
     const lines = (Array.isArray(b.lines) ? b.lines : []).slice(0, 4).map(l => ({ subId: Number(l.subId), slot: Number(l.slot ?? -1), number: norm(l.number), carrier: String(l.carrier || '').slice(0, 40), signal: Number.isInteger(l.signal) && l.signal >= 0 && l.signal <= 4 ? l.signal : null })).filter(l => Number.isInteger(l.subId))
     const gotSim = simChange(d, lines)
     await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { lines, ...(lines.length ? { lastLines: lines } : {}), lastSeen: new Date(), battery: Number(b.battery ?? -1), charging: !!b.charging, signal: lines.reduce((m, l) => (l.signal != null && (m == null || l.signal > m) ? l.signal : m), null), diag: cleanDiag(b.diag), ...(b.selfTest ? { selfTest: cleanSelfTest(b.selfTest) } : {}), appVersion: String(b.appVersion || '').slice(0, 20), versionCode: Number(b.versionCode) || null, managed: !!b.managed, limitControl: !!b.limitControl, smsLimit: b.smsLimit ?? null }, ...(d.rebootReq || d.selfTestReq ? { $unset: { ...(d.rebootReq ? { rebootReq: 1 } : {}), ...(d.selfTestReq ? { selfTestReq: 1 } : {}) } } : {}) })
-    if (b.selfTest) { const t = cleanSelfTest(b.selfTest); require('./core').adminAlert(selfTestText({ ...d, lines }, t)); if (d.approved) await require('./core').applySelfTest({ ...d, lines }, t).catch(() => {}) }
+    if (b.selfTest) { const t = cleanSelfTest(b.selfTest); const ids = await require('./core').simEsimMap(d._id).catch(() => ({})); require('./core').adminAlert(selfTestText({ ...d, lines }, t, ids)); if (d.approved) await require('./core').applySelfTest({ ...d, lines }, t).catch(() => {}) }
     if (gotSim && d.approved) require('./core').checkNewLines()
     // New / returned SIM with another numbered SIM in the phone: the phone texts each way between them right now.
     const pairTest = gotSim && lines.filter(l => l.number).length >= 2
