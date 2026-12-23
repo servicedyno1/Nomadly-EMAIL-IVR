@@ -202,6 +202,11 @@ async function presentable(number) {
   }
   return cache.cids.has(e164(number))
 }
+// Inbound SMS on one of our Bird numbers since `since` (used as the line-check receiver). Newest first, text in `text`.
+async function inboundSms(to, since) {
+  const q = `direction=inbound&to=${encodeURIComponent(e164(to))}&created_after=${encodeURIComponent(new Date(since).toISOString())}&limit=100`
+  return ((await req('get', `/sms/messages?${q}`)).data || []).map(m => ({ id: m.id, from: e164(m.from), to: e164(m.to), text: String(m.text ?? m.body ?? ''), at: m.created_at }))
+}
 async function spendLeft() {
   if (cache.spend === null || Date.now() - cache.spendAt > 2 * 60000) {
     try { cache.spend = Number((await req('get', '/voice/settings')).daily_spend_limit?.remaining?.amount ?? 0); cache.spendAt = Date.now() } catch (e) { log('spend:', errOf(e)); return cache.spend ?? 0 }
@@ -216,5 +221,5 @@ const M = module.exports = {
   enabled, isBird, host, http: makeHttp, errOf, trunkName,
   lookup, lookupEmail, lookupEmails, searchNumbers, isBirdSearched, buyNumber, releaseNumber, listNumbers, numberStatus,
   getTrunk, ensureTrunk, routeToTrunk, enableDestinations, listDestinations,
-  listCallerIds, deleteCallerId, startCallerIdVerification, submitCallerIdCode, canPresent, presentable, spendLeft, forgetCallerIds,
+  listCallerIds, deleteCallerId, startCallerIdVerification, submitCallerIdCode, canPresent, presentable, spendLeft, forgetCallerIds, inboundSms,
 }

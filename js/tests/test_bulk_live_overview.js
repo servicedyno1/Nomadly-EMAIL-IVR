@@ -10,6 +10,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
 ;(async () => {
   const cli = await MongoClient.connect(process.env.MONGO_URL), db = cli.db(process.env.DB_NAME), alerts = []
   await B.init({ db, log: () => {}, notifyAdmin: (x) => alerts.push(String(x)) })
+  await B.setConfig({ birdCheckNumber: '' }, 'test') // these flows test SIM-to-SIM checks (Bird receiver off)
   const C = (n) => db.collection(n), R = String(1000 + Math.floor(Math.random() * 8999))
   const c = await B.cfg(), route = c.route
   const DEV = `LV${R}`, DEV2 = `LVOFF${R}`, A = `ESIM-LV-A-${R}`, Bl = `ESIM-LV-B-${R}`, Z = `ESIM-LV-Z-${R}`, ids = [A, Bl, Z]
