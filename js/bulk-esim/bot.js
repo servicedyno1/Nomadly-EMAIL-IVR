@@ -334,7 +334,7 @@ async function flow({ chatId, msg, message, info, set, state, send, saveInfo, go
     const w = await B.whenOptions(cid, info.bseCampaign); if (w.error) return send(chatId, `⚠️ ${errText(lang, w)}`)
     const c = await B.cfg(); await go('bse-when')
     const hh = (h) => `${String(h).padStart(2, '0')}:00`, first = [...(w.now ? [[L.now]] : w.later ? [[`${L.later} ${hh(w.later.hour)}`]] : [])], rows = [...(info.bseWhenPref === 'later' ? [[L.sched], ...first] : [...first, [L.sched]]), [w.replyFee ? L.replies_off : L.replies_add(c.replyFee)], [L.back]]
-    return send(chatId, say('when_q', { parts: w.parts, replyFee: w.replyFee, fee: c.replyFee, nowPrice: w.now?.price, later: w.later ? hh(w.later.hour) : null, laterPrice: w.later?.price, quiet: w.quiet, win: w.window && !w.window.open ? w.window : null, lines: w.lines, pct: w.schedule.pct, schedPrice: w.schedule.price, list: w.schedule.list, minHours: w.schedule.minHours }) + (w.off ? `\n\n${say('off_now')}` : ''), kb(rows))
+    return send(chatId, say('when_q', { parts: w.parts, replyFee: w.replyFee, fee: c.replyFee, nowPrice: w.now?.price, later: w.later ? hh(w.later.hour) : null, laterPrice: w.later?.price, quiet: w.quiet, queueing: w.queueing, win: w.window && !w.window.open ? w.window : null, lines: w.lines, pct: w.schedule.pct, schedPrice: w.schedule.price, list: w.schedule.list, minHours: w.schedule.minHours }) + (w.off ? `\n\n${say('off_now')}` : ''), kb(rows))
   }
   async function showBooking(b) {
     const c = await B.cfg()
