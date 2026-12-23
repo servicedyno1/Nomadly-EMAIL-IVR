@@ -11,7 +11,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
 ;(async () => {
   const cli = await MongoClient.connect(process.env.MONGO_URL), db = cli.db('test_bse_not_arrived'); await db.dropDatabase()
   const alerts = []; await B.init({ db, log: () => {}, notifyAdmin: (x) => alerts.push(String(x)) })
-  const C = (n) => db.collection(n), inbox = []
+  const C = (n) => db.collection(n), inbox = [], SP = B.SINGLE_TEXT_PRICE
   bird.inboundSms = async () => inbox.slice()
   await B.setConfig({ birdCheckNumber: '+18882116196', quietStart: 0, quietEnd: 24 }, 'test')
   process.env.BULK_ESIM_FAKE_CHECKS = 'manual' // checks stay pending until we feed Bird's inbox
@@ -24,7 +24,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
   const esim = (id, sub, num, role) => ({ _id: id, role, status: 'available', health: 'healthy', msisdn: num, account: GW.ID, iccid: `gw-${realDev}-${sub}`, campaignSent: 0, stats: { submitted: 10 }, checkedSubmitted: 10, lastCheckOkAt: new Date(Date.now() - 3600e3), createdAt: new Date(Date.now() - 864e5), activationDate: new Date(Date.now() - 864e5) })
   await C('bsEsims').insertMany([esim('ESIM-BAD', 1, '+12627659843', 'tester'), esim('ESIM-OK', 2, '+12620000002', 'service')])
   // a message + review per complaint
-  const mkReview = async (i, to) => { const mid = `m_na_${i}`; await C('bsMessages').insertOne({ _id: mid, cid: 'Nomadly:cust', campaignId: 'cpX', to, direction: 'out', status: 'sent', esimId: 'ESIM-BAD', from: '+12627659843', segments: 1, test: false, createdAt: new Date() }); await C('bsReviews').insertOne({ _id: mid, cid: 'Nomadly:cust', to, seq: i, status: 'asked', at: new Date() }); return mid }
+  const mkReview = async (i, to) => { const mid = `m_na_${i}`; await C('bsMessages').insertOne({ _id: mid, cid: 'Nomadly:cust', to, direction: 'out', status: 'sent', esimId: 'ESIM-BAD', from: '+12627659843', segments: 1, test: false, createdAt: new Date() }); await C('bsReviews').insertOne({ _id: mid, cid: 'Nomadly:cust', to, seq: i, status: 'asked', at: new Date() }); return mid }
   try {
     const m1 = await mkReview(1, '+19294756822'); await B.reviewAnswer(m1, 'Nomadly:cust', 'arrived', 'n')
     ok((await C('bsEsims').findOne({ _id: 'ESIM-BAD' })).health === 'healthy', 'one complaint alone does not suspect the line')
@@ -46,8 +46,13 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     await C('bsTests').updateOne({ _id: dc._id }, { $set: { at: new Date(Date.now() - 6 * 60e3) } })
     alerts.length = 0; await B.checkTimeouts(await B.cfg())
     ok((await C('bsTests').findOne({ _id: dc._id })).result === 'no_delivery', 'the double-check miss is recorded')
-    ok(alerts.some(a => /Double-check FAILED: ESIM-BAD.*could not deliver even a plain SIM-to-SIM text/.test(a)), 'admin told the LINE itself is dead (not just content)', alerts.join(' | '))
+    ok(alerts.some(a => /Double-check FAILED: ESIM-BAD.*couldn't deliver a plain SIM-to-SIM text/.test(a)), 'admin told the LINE itself is dead (not just content)', alerts.join(' | '))
     ok((await C('bsEsims').findOne({ _id: 'ESIM-BAD' })).health === 'suspect', 'still suspect after a failed double-check')
+    // FAIL → the complaining customer is refunded $1 and told it's temporary congestion; then "try again" once a line is ready
+    const rf = await C('bsNotify').findOne({ chatId: 'cust', type: 'refund' })
+    ok(rf && rf.key === 'n_route_down' && rf.amount === SP, 'customer refunded the single SMS with a temporary-congestion message', JSON.stringify(rf && { k: rf.key, a: rf.amount }))
+    const ready = await C('bsNotify').findOne({ chatId: 'cust', key: 'n_retry_ready' })
+    ok(!!ready, 'customer told to try again now that a working line (ESIM-OK) is ready')
     // PASS branch: a fresh double-check that DOES round-trip → "content filtering" verdict, still out of the pool
     await B.startPeerDoubleCheck(await C('bsEsims').findOne({ _id: 'ESIM-BAD' }), 'Nomadly:cust')
     const dc2 = await C('bsTests').findOne({ esimId: 'ESIM-BAD', kind: 'customer_peer', result: 'pending' }, { sort: { at: -1 } })
