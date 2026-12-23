@@ -723,8 +723,9 @@ const monitorLine = () => C('bsEsims').findOne({ role: 'monitor', status: { $in:
 const birdCheck = (c) => !!(c.birdCheckNumber && require('../bird').enabled())
 async function startBirdCheck(e, kind, round, c) {
   const code = crypto.randomBytes(3).toString('hex'), auto = P.dry() && process.env.BULK_ESIM_FAKE_CHECKS !== 'manual'
-  await C('bsTests').insertOne({ esimId: e._id, peer: null, receiver: 'bird', to: c.birdCheckNumber, type: 'check', kind, code, ...(round ? { round } : {}), legs: { out: auto }, result: auto ? 'passed' : 'pending', at: new Date(), ...(auto ? { at2: new Date() } : {}) })
-  await C('bsMessages').insertOne(msgDoc({ cid: 'system:health', to: c.birdCheckNumber, body: checkText(code, 'ping'), priority: 2, esimId: e._id, system: true }))
+  const md = msgDoc({ cid: 'system:health', to: c.birdCheckNumber, body: checkText(code, 'ping'), priority: 2, esimId: e._id, system: true })
+  await C('bsTests').insertOne({ esimId: e._id, peer: null, receiver: 'bird', to: c.birdCheckNumber, msgId: md._id, type: 'check', kind, code, ...(round ? { round } : {}), legs: { out: auto }, result: auto ? 'passed' : 'pending', at: new Date(), ...(auto ? { at2: new Date() } : {}) })
+  await C('bsMessages').insertOne(md)
   if (auto) { await checkPassed(e, { kind, round }); return 'passed' }
   return 'pending'
 }
@@ -761,7 +762,7 @@ async function checkPassed(e, bt) {
   await C('bsEsims').updateOne({ _id: e._id }, { $set: { recvMiss: 0, sendMiss: 0, lastCheckOkAt: new Date(), checkedSubmitted: e.stats?.submitted || 0, awaitCheck: null, reconnectMiss: 0 } })
   if (e.health !== 'suspect') await checkAlert(e, bt, 'passed')
   if (bt.round) await finishRound()
-  if (e.health === 'suspect') { await C('bsEsims').updateOne({ _id: e._id, health: 'suspect' }, { $set: { health: 'healthy', failRun: 0, noSvcRun: 0, undeliveredStreak: 0, undeliveredTo: [] }, $unset: { suspectAt: '', failPause: '' } }); alert(`✅ ${e._id} ${e.msisdn}: re-check passed — back to sending.`) }
+  if (e.health === 'suspect') { await C('bsEsims').updateOne({ _id: e._id, health: 'suspect' }, { $set: { health: 'healthy', failRun: 0, noSvcRun: 0, undeliveredStreak: 0, undeliveredTo: [] }, $unset: { suspectAt: '', failPause: '' } }); alert(`✅ ${e._id} ${e.msisdn}: re-check ${passWhy(bt)} — back to sending.`) }
   // A new / replaced line that just passed joins the pool immediately, instead of waiting for the next health check.
   const fresh = await C('bsEsims').findOne({ _id: e._id })
   if (fresh?.status === 'testing' && fresh.msisdn && await C('bsTests').findOne({ esimId: e._id, type: 'check', kind: 'pre_use', result: 'passed' })) {
@@ -778,7 +779,11 @@ async function pollBirdChecks() {
   if (birdPollBusy) return; birdPollBusy = true
   try {
     const c = await cfg(); if (!birdCheck(c)) return
-    const pend = await C('bsTests').find({ type: 'check', receiver: 'bird', result: 'pending' }).toArray(); if (!pend.length) return
+    let pend = await C('bsTests').find({ type: 'check', receiver: 'bird', result: 'pending', failNow: { $ne: true } }).toArray(); if (!pend.length) return
+    // The phone refused to send the check text: fail it now with the phone's reason instead of waiting out the timeout.
+    const bad = await C('bsMessages').find({ _id: { $in: pend.map(t => t.msgId).filter(Boolean) }, status: 'failed' }, { projection: { failureReason: 1 } }).toArray()
+    for (const m of bad) await C('bsTests').updateOne({ msgId: m._id, result: 'pending' }, { $set: { failNow: true, sendError: m.failureReason || 'send failed' } })
+    if (bad.length) { await checkTimeouts(c); await finishRound(); pend = pend.filter(t => !bad.some(m => m._id === t.msgId)); if (!pend.length) return }
     const since = new Date(Math.min(...pend.map(t => new Date(t.at).getTime())) - 60e3)
     const msgs = await require('../bird').inboundSms(c.birdCheckNumber, since)
     for (const m of msgs) for (const code of checkCodes(m.text)) {
@@ -880,14 +885,15 @@ async function checkTimeouts(c) {
   // retiring lines and buying new ones in a loop; re-register the webhook and tell the admin.
   // Phones deliver in seconds, so a check that hasn't come back in phoneCheckTimeoutMin has missed (Spenza keeps 10 min).
   const tmo = c.route === 'phones' ? (c.phoneCheckTimeoutMin ?? 4) * MIN : 10 * MIN
-  const due = await C('bsTests').find({ type: 'check', result: 'pending', $or: [{ at: { $lt: new Date(Date.now() - tmo) } }, { kind: 'reconnect', at: { $lt: new Date(Date.now() - (c.reconnectCheckMin ?? 4) * MIN) } }] }).toArray()
-  if (due.length && !(await C('bsWebhooks').countDocuments({ at: { $gt: new Date(Date.now() - 6 * HOUR) } }, { limit: 1 }))) {
-    await C('bsTests').updateMany({ _id: { $in: due.map(t => t._id) } }, { $set: { result: 'inbound_down', voided: true } })
+  const due = await C('bsTests').find({ type: 'check', result: 'pending', $or: [{ failNow: true }, { at: { $lt: new Date(Date.now() - tmo) } }, { kind: 'reconnect', at: { $lt: new Date(Date.now() - (c.reconnectCheckMin ?? 4) * MIN) } }] }).toArray()
+  const loop = due.filter(t => t.receiver !== 'bird') // Bird checks are read from Bird, not the phones' inbound feed
+  if (loop.length && !(await C('bsWebhooks').countDocuments({ at: { $gt: new Date(Date.now() - 6 * HOUR) } }, { limit: 1 }))) {
+    await C('bsTests').updateMany({ _id: { $in: loop.map(t => t._id) } }, { $set: { result: 'inbound_down', voided: true } })
     if (await once(`inbounddown:${new Date().toISOString().slice(0, 13)}`)) {
       const r = process.env.SELF_URL && !P.dry() ? await registerWebhook(process.env.SELF_URL).then(() => 're-registered').catch(e => `re-registration failed: ${e.message}`) : 'SELF_URL not set'
       alert(c.route === 'phones' ? '📭 No incoming texts have come from the gateway phones for 6 h, so line checks can\'t pass — lines are NOT retired meanwhile. Check the phones are connected (/bulkphones) and chat features (RCS) are OFF in Google Messages.' : `📭 No incoming texts have reached the platform for 6 h, so line checks can't pass — lines are NOT retired or replaced meanwhile. Webhook ${r}. If this continues, check SELF_URL and /bulkwebhook.`); incident('inbound_down', { checks: due.length })
     }
-    return
+    due.splice(0, due.length, ...due.filter(t => t.receiver === 'bird'))
   }
   for (const t of due) {
     const result = t.legs?.out ? 'no_return' : 'no_delivery'
@@ -922,7 +928,7 @@ async function checkTimeouts(c) {
     // Silent death guard: the check text never left this line → stop sending from it now (texts move to other lines) and re-check at once.
     else if (result === 'no_delivery' && e && USABLE.includes(e.status) && e.health === 'healthy' && (e.sendMiss || 0) < 2) {
       await C('bsEsims').updateOne({ _id: e._id, health: 'healthy' }, { $set: { health: 'suspect', suspectAt: new Date() } })
-      alert(`🟠 ${e._id} ${e.msisdn || ''}${await testerHandoff(e, c)}: a check text didn't arrive — paused from sending and re-checking now. A second miss retires and replaces it.${P.isGw(e.account) && (e.campaignSent || 0) < c.phoneLineBudget ? ` To keep it sending the rest of its ${c.phoneLineBudget}: /bulkforce ${e._id}` : ''}`)
+      alert(`🟠 ${e._id} ${e.msisdn || ''}${await testerHandoff(e, c)}: ${t.receiver === 'bird' ? `check text ${missWhy(t)}` : "a check text didn't arrive"} — paused from sending and re-checking now. A second miss retires and replaces it.${P.isGw(e.account) && (e.campaignSent || 0) < c.phoneLineBudget ? ` To keep it sending the rest of its ${c.phoneLineBudget}: /bulkforce ${e._id}` : ''}`)
       incident('line_suspect', { esimId: e._id, kind: t.kind })
       await startCheck(e, 'recheck')
     } else if (e) await checkAlert(e, t, result)
@@ -943,10 +949,15 @@ async function checkTimeouts(c) {
 const ago = (d) => { if (!d) return 'never'; const m = Math.round((Date.now() - new Date(d).getTime()) / 60000); return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago` }
 // Every finished delivery check (pass or miss) reaches the admin as it happens; turn off with checkAlerts=false.
 const CHECK_KIND = { pre_use: 'before use', volume: 'during sending', spike: 'after failures', periodic: 'periodic', idle: 'idle', reconnect: 'after reconnect', warmup: 'warm-up', recheck: 're-check' }
+const birdWhy = (t) => t.sendError ? `the phone couldn't send it (${esc(t.sendError)})` : `it was sent but never reached Bird ${t.to}`
+const missWhy = (t, res) => t?.receiver === 'bird' ? `NOT delivered to Bird — ${birdWhy(t)}` : res === 'no_return' ? 'reply never came back' : 'check text never arrived'
+const passWhy = (t) => `${t?.receiver === 'bird' ? `delivered to Bird ${t.to}` : 'passed'}${t?.at2 ? ` in ${Math.max(1, Math.round((new Date(t.at2) - new Date(t.at)) / 1000))}s` : ''}`
 async function checkAlert(e, t, result) {
   if (t?.round || (await cfg()).checkAlerts === false) return // round checks are reported together by finishRound
-  const ok = result === 'passed', why = result === 'no_return' ? 'reply never came back' : 'text never arrived'
-  alert(`${ok ? '✅' : '⚠️'} Check ${ok ? 'passed' : `missed (${why})`} · ${e._id} ${e.msisdn || ''} (${e.role || 'service'}) · ${CHECK_KIND[t?.kind] || t?.kind || 'check'}`)
+  const ok = result === 'passed'
+  const who = `${e._id} ${e.msisdn || ''} (${e.role || 'service'})`, kd = CHECK_KIND[t?.kind] || t?.kind || 'check'
+  if (t?.receiver === 'bird') return alert(`${ok ? '✅' : '❌'} ${who} · ${ok ? passWhy(t) : missWhy(t, result)} · ${kd}`)
+  alert(`${ok ? '✅' : '⚠️'} Check ${ok ? 'passed' : `missed (${result === 'no_return' ? 'reply never came back' : 'text never arrived'})`} · ${who} · ${kd}`)
 }
 // Check round: every usable line is delivery-checked at the same time (every testEveryHours, or when a customer opens BulkSMS
 // and the test line is due) and the admin gets ONE combined result, so the whole pool's state is seen at a glance.
@@ -1016,8 +1027,8 @@ async function finishRound() {
   let pass = 0, miss = 0
   for (const e of lines) {
     const t = tests.find(x => x.esimId === e._id), res = t?.result || r.skipped?.[e._id], who = `${e._id} ${e.msisdn || ''} (${e.role || 'service'})`
-    if (res === 'passed') { pass++; rows.push(`✅ ${who} · passed${t.at2 ? ` in ${Math.max(1, Math.round((new Date(t.at2) - new Date(t.at)) / 1000))}s` : ''}`) }
-    else if (['no_delivery', 'no_return'].includes(res)) { miss++; rows.push(`⚠️ ${who} · missed — ${res === 'no_return' ? 'reply never came back' : 'check text never arrived'}${e.health === 'suspect' ? ' · paused from sending, re-checking now' : ''}`) }
+    if (res === 'passed') { pass++; rows.push(`✅ ${who} · ${passWhy(t)}`) }
+    else if (['no_delivery', 'no_return'].includes(res)) { miss++; rows.push(`${t?.receiver === 'bird' ? '❌' : '⚠️'} ${who} · ${t?.receiver === 'bird' ? '' : 'missed — '}${missWhy(t, res)}${e.health === 'suspect' ? ' · paused from sending, re-checking now' : ''}`) }
     else if (res === 'pending') rows.push(`⏳ ${who} · no answer yet after 12 min`)
     else if (res === 'busy') rows.push(`⏳ ${who} · already mid-check — result comes separately`)
     else if (res === 'no_peer') rows.push(`❔ ${who} · no other line to check against`)
@@ -1027,7 +1038,7 @@ async function finishRound() {
     else rows.push(`⏸ ${who} · not counted (${String(res || 'not started').replace(/_/g, ' ')})`)
   }
   const ready = await C('bsEsims').countDocuments({ _id: { $in: r.ids }, status: { $in: USABLE }, health: 'healthy' })
-  const head = `🩺 Line check round · ${r.why === 'admin' ? 'asked by admin' : r.why === 'customer' ? 'customer opened BulkSMS' : `every ${(await cfg()).testEveryHours}h`} · ${pass}/${lines.length} passed`
+  const head = `🩺 Line check round${tests.some(t => t.receiver === 'bird') ? ` via Bird ${tests.find(t => t.receiver === 'bird').to}` : ''} · ${r.why === 'admin' ? 'asked by admin' : r.why === 'customer' ? 'customer opened BulkSMS' : `every ${(await cfg()).testEveryHours}h`} · ${pass}/${lines.length} passed`
   alert(`${head}\n\n${rows.join('\n')}\n\n${miss ? '⚠️' : '✅'} ${ready}/${lines.length} line${lines.length > 1 ? 's' : ''} ready to send now.`)
 }
 async function checkDigest(c) {
