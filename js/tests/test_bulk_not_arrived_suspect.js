@@ -13,7 +13,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
   const alerts = []; await B.init({ db, log: () => {}, notifyAdmin: (x) => alerts.push(String(x)) })
   const C = (n) => db.collection(n), inbox = [], SP = B.SINGLE_TEXT_PRICE
   bird.inboundSms = async () => inbox.slice()
-  await B.setConfig({ birdCheckNumber: '+18882116196', quietStart: 0, quietEnd: 24 }, 'test')
+  await B.setConfig({ birdCheckNumber: '+18882116196', twoStepChecks: false, quietStart: 0, quietEnd: 24 }, 'test')
   process.env.BULK_ESIM_FAKE_CHECKS = 'manual' // checks stay pending until we feed Bird's inbox
   await C('bsConfig').updateOne({ _id: 'route' }, { $set: { value: 'phones' } }, { upsert: true })
   const GW = B.gateway, DEV = 'GW-NA'
