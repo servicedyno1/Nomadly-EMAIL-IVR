@@ -1540,3 +1540,7 @@ See CALL_TEST_POINTS_AUDIT_2026-12-01.md. All test points connect on all 4 brand
 - Root cause: onWebhook resolved the sender by findOne({msisdn}) with no status filter; +15022489518 has ESIM-0987 (replaced) + ESIM-0988 (live) → matched the replaced one → code not found on its tests.
 - Fix: back/out legs now match the test against ALL records with that number (esimId $in), checkPassed gets the test's own line, the reply goes from the test's peer (live) line. Back-leg findOneAndUpdate returnDocument 'after' (timing in alerts). SIM-to-SIM pass alert now: "✅ ESIM-X · SIM-to-SIM: delivered to ESIM-Y +num and it replied in Ns".
 - New tests/test_bulk_dup_number_check.js 6/0. Regression: check_digest 12, check_round 10, edge 14, not_arrived 20, phone_gateway 34, sim_change 20, reply_routing 11, bird 29, engine 60, tester_handoff 9, lone_line 9.
+
+## 2026-12-23 (l) — DO audit (read-only, no changes)
+- New in last 24h: vps-mxzid8312l (tor1, $21) = Reseller API key "@onarrival1 reseller" (rsk_live_cdc3f78, owner=admin wallet 5590563715). i65737-verify2 droplet + i65737-dr-snap + i66018-image snapshots + REBUILD of dynopay-prod-ams3 (15:19 UTC) — not from Nomadly code; made directly with the DO token (other job/person). DO API doesn't name the actor.
+- cPanel/WHM healthy (tunnel-only firewall by design). @olamicool0003 (1276717660) "cp inactive" has NO hosting record. DR monitor alerts: bozzmail Mongo backup stale ~26 days (DUMP_FAIL). No SSH-down alert source found in Nomadly logs.
