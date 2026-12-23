@@ -464,9 +464,9 @@ function checkNewLines() {
     await syncInventory(GW.ID)
     const c = await cfg()
     for (const e of await C('bsEsims').find({ account: GW.ID, status: 'testing', msisdn: { $ne: null }, health: { $in: [...GOOD_HEALTH, 'unknown'] } }).toArray()) {
-      if (await preUse(e, c) !== 'passed') continue
+      const v = await preUse(e, c); if (v !== 'passed' && v !== 'unchecked') continue
       await setEsim(e._id, 'available', { health: 'healthy', lastOkAt: new Date() })
-      alert(`✅ ${e._id} ${e.msisdn}${AUX.includes(e.role) ? ` (${e.role} line)` : ''} passed checks and joined the pool.`)
+      if (v === 'passed') alert(`✅ ${e._id} ${e.msisdn}${AUX.includes(e.role) ? ` (${e.role} line)` : ''} passed checks and joined the pool.`)
     }
     await reconcilePhoneTester(c)
   }).catch(err => S.log(`[BulkESIM] new-line check failed: ${err.message}`))
@@ -506,13 +506,26 @@ async function reconcilePhoneTester(c) {
   if (c.route !== 'phones') return null
   const live = { status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }
   if (await C('bsEsims').findOne({ account: GW.ID, role: 'tester', ...live })) return null // already have a healthy test line
-  const cand = await C('bsEsims').findOne({ account: GW.ID, role: { $ne: 'tester' }, ...live }, { sort: { activationDate: -1 } })
+  // A line that passed a delivery check comes first (newest of those), then any other working line.
+  const cand = await C('bsEsims').findOne({ account: GW.ID, role: { $ne: 'tester' }, ...live, lastCheckOkAt: { $ne: null } }, { sort: { lastCheckOkAt: -1, activationDate: -1 } })
+    || await C('bsEsims').findOne({ account: GW.ID, role: { $ne: 'tester' }, ...live }, { sort: { activationDate: -1 } })
   if (!cand) return null // no eligible line — testing stays off until a SIM returns and passes its check
+  const prev = await C('bsEsims').findOne({ account: GW.ID, role: 'tester', _id: { $ne: cand._id } }, { sort: { updatedAt: -1 }, projection: { msisdn: 1 } })
   await C('bsEsims').updateMany({ account: GW.ID, role: 'tester', _id: { $ne: cand._id }, status: { $nin: GONE } }, { $set: { role: 'service' } })
   await C('bsEsims').updateOne({ _id: cand._id }, { $set: { role: 'tester', promotedAt: new Date(), promotedFrom: 'health_reconcile' } })
-  incident('tester_promoted', { to: cand._id, reason: 'health_reconcile' })
-  if (await once(`phone-tester:${cand._id}:${today()}`)) alert(`🧪 Test line moved to ${cand._id} ${cand.msisdn} — the previous test line stopped passing checks. ✅ Campaign testing is back ON for all customers.`)
+  incident('tester_promoted', { to: cand._id, from: prev?._id || null, reason: 'health_reconcile' })
+  const proof = cand.lastCheckOkAt ? `it passed its delivery check at ${fmtEt(cand.lastCheckOkAt)}` : 'it has not passed a delivery check yet — re-checked automatically'
+  if (await once(`phone-tester:${cand._id}:${today()}`)) alert(`🧪 <b>Test line moved to ${cand._id} ${cand.msisdn}</b>${prev ? ` (was ${prev._id} ${prev.msisdn || ''}, which stopped passing checks)` : ''} — ${proof}. ✅ Campaign testing stays ON for all customers.`)
   return cand
+}
+// Phone test line went down: give the test-line role to a working line (one that passed its check first) BEFORE telling the
+// admin, so the alert says testing continues instead of "testing OFF" when a replacement exists. Spenza: unchanged wording.
+async function testerHandoff(e, c) {
+  if (e.role !== 'tester') return roleTag(e)
+  if (!P.isGw(e.account) || c.route !== 'phones') return roleTag(e)
+  await reconcilePhoneTester(c)
+  const t = await C('bsEsims').findOne({ account: GW.ID, role: 'tester', _id: { $ne: e._id }, status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } })
+  return t ? ` (was the test line — 🧪 ${t._id} ${t.msisdn} is the test line now, campaign testing stays ON)` : roleTag(e)
 }
 // A line that loses its number can't receive replies any more: list the campaigns that paid for replies and texted from it
 // within the reply window (sessionHours) so the admin can reach out / refund.
@@ -565,7 +578,7 @@ async function replaceEsim(eid, reason, by, { keepOnFail = false } = {}) {
   // Per-order line: the order sweep rebuys it under the customer's dedication. Pool/aux line: order a fresh one here.
   if (e.orderBooking) { await C('bsReplacements').insertOne({ oldEsimId: eid, reason, providerRef: e.iccid, status: 'per_order_resweep', by: by || 'system', at: new Date() }); audit('replace', { esimId: eid, reason, by, perOrder: true }); return { ok: true, perOrder: true } }
   const bought = await orderOrQueue(`replacement of ${eid} (${reason})`, by || 'system', e.role || 'service', e.account, eid)
-  if (!bought.queued) alert(bought.ok ? `🆕 New ${e.role === 'tester' ? 'tester ' : ''}line ${bought.esimId} ordered on ${acctLabel(bought.account)} to replace ${eid} ${e.msisdn || ''}${roleTag(e)} — it joins the pool after its delivery check.` : `❌ ${eid} ${e.msisdn || ''}${roleTag(e)} is retired (${reason}) and ordering a replacement failed: ${esc(bought.error || 'unknown')} — ${e.role === 'tester' ? '⚠️ Campaign testing stays OFF until a new test line is bought. Run /bulkprovision to retry.' : 'the pool is one line short. Run /bulkprovision to retry.'}`)
+  if (!bought.queued) alert(bought.ok ? `🆕 New ${e.role === 'tester' ? 'tester ' : ''}line ${bought.esimId} ordered on ${acctLabel(bought.account)} to replace ${eid} ${e.msisdn || ''}${nt ? ' (test line handed over)' : roleTag(e)} — it joins the pool after its delivery check.` : `❌ ${eid} ${e.msisdn || ''}${nt ? ` (was the test line — ${nt._id} took over)` : roleTag(e)} is retired (${reason}) and ordering a replacement failed: ${esc(bought.error || 'unknown')} — ${e.role === 'tester' && !nt ? '⚠️ Campaign testing stays OFF until a new test line is bought. Run /bulkprovision to retry.' : 'the pool is one line short. Run /bulkprovision to retry.'}`)
   await C('bsReplacements').insertOne({ oldEsimId: eid, reason, providerRef: e.iccid, status: bought.ok ? 'new_line' : bought.queued ? 'queued' : 'buy_failed', boughtEsimId: bought?.esimId || null, by: by || 'system', at: new Date() })
   audit('replace', { esimId: eid, reason, by, bought: bought?.esimId || bought?.error || null })
   return { ok: !!(bought.ok || bought.queued), bought: bought.ok ? bought.esimId : null, buyError: bought.error || null, queued: !!bought.queued }
@@ -650,11 +663,11 @@ async function healthCheck() {
       continue
     }
     if (e.status === 'testing' && health === 'healthy' && e.msisdn) {
-      const v = await preUse(e, c); if (v !== 'passed') { await C('bsEsims').updateOne({ _id: e._id }, { $set: set }); continue }
-      await setEsim(e._id, 'available', set); alert(`✅ ${e._id} ${e.msisdn}${AUX.includes(e.role) ? ` (${e.role} line)` : ''} passed checks and joined the pool.${e.role === 'tester' ? ' ✅ Campaign testing is back ON for all customers.' : ''}`); continue
+      const v = await preUse(e, c); if (v !== 'passed' && v !== 'unchecked') { await C('bsEsims').updateOne({ _id: e._id }, { $set: set }); continue }
+      await setEsim(e._id, 'available', set); if (v === 'passed') alert(`✅ ${e._id} ${e.msisdn}${AUX.includes(e.role) ? ` (${e.role} line)` : ''} passed checks and joined the pool.${e.role === 'tester' ? ' ✅ Campaign testing is back ON for all customers.' : ''}`); continue
     }
     if (USABLE.includes(e.status) && health === 'healthy') await dueCheck(e, c)
-    if (['suspended', 'technically_failed', 'sending_failure', 'provider_restricted'].includes(health) && e.health !== health) { alert(`⚠️ ${e._id} ${e.msisdn || ''}${e.role === 'tester' ? ' — ⚠️ Campaign testing is now OFF (test line unhealthy). A replacement will be ordered automatically.' : ''}: ${health.replace(/_/g, ' ')}${err ? ` (${esc(err.message)})` : ''}. New sends avoid this line.\n\nCheck status: /bulktest`); incident('esim_health', { esimId: e._id, health }) }
+    if (['suspended', 'technically_failed', 'sending_failure', 'provider_restricted'].includes(health) && e.health !== health) { if (e.role === 'tester' && P.isGw(e.account)) await C('bsEsims').updateOne({ _id: e._id }, { $set: { health } }); const tn = e.role !== 'tester' ? '' : P.isGw(e.account) ? await testerHandoff(e, c) : ' — ⚠️ Campaign testing is now OFF (test line unhealthy). A replacement will be ordered automatically.'; alert(`⚠️ ${e._id} ${e.msisdn || ''}${tn}: ${health.replace(/_/g, ' ')}${err ? ` (${esc(err.message)})` : ''}. New sends avoid this line.\n\nCheck status: /bulktest`); incident('esim_health', { esimId: e._id, health }) }
     await C('bsEsims').updateOne({ _id: e._id }, { $set: set })
     if ((['suspended', 'provider_restricted', 'sending_failure'].includes(health) || (health === 'technically_failed' && apiFails >= c.apiFailsToReplace)) && [...USABLE, 'suspended'].includes(e.status)) { if (e.status !== 'suspended') await setEsim(e._id, 'suspended', { note: health }); await autoReplace({ ...e, ...set }, health.replace(/_/g, ' '), c) }
     else if (e.status === 'suspended' && health === 'healthy' && !e.replacedBy) { await setEsim(e._id, 'available', { note: 'provider lifted the suspension' }); alert(`✅ ${e._id} ${e.msisdn || ''}: suspension lifted by the provider — back in the pool.`) }
@@ -782,7 +795,7 @@ async function preUse(e, c) {
   const r = await startCheck(e, 'pre_use')
   if (r === 'no_peer') {
     S.log(`[BulkESIM] no_peer ${e._id}: ${JSON.stringify(await C('bsEsims').find({ _id: { $ne: e._id }, status: { $nin: GONE } }).project({ account: 1, role: 1, status: 1, health: 1 }).limit(10).toArray())}`)
-    if (await once(`nopeer:${e._id}`)) alert(`⚠️ ${e._id} ${e.msisdn}: no other line to check delivery against — joined the pool unchecked.`); return 'passed'
+    if (await once(`nopeer:${e._id}`)) alert(`⚠️ ${e._id} ${e.msisdn}: no other line to check delivery against — joined the pool UNCHECKED (it is checked as soon as another SIM is in the phone).`); return 'unchecked'
   }
   return r
 }
@@ -865,7 +878,7 @@ async function checkTimeouts(c) {
     // Silent death guard: the check text never left this line → stop sending from it now (texts move to other lines) and re-check at once.
     else if (result === 'no_delivery' && e && USABLE.includes(e.status) && e.health === 'healthy' && (e.sendMiss || 0) < 2) {
       await C('bsEsims').updateOne({ _id: e._id, health: 'healthy' }, { $set: { health: 'suspect', suspectAt: new Date() } })
-      alert(`🟠 ${e._id} ${e.msisdn || ''}${roleTag(e)}: a check text didn't arrive — paused from sending and re-checking now. A second miss retires and replaces it.${P.isGw(e.account) && (e.campaignSent || 0) < c.phoneLineBudget ? ` To keep it sending the rest of its ${c.phoneLineBudget}: /bulkforce ${e._id}` : ''}`)
+      alert(`🟠 ${e._id} ${e.msisdn || ''}${await testerHandoff(e, c)}: a check text didn't arrive — paused from sending and re-checking now. A second miss retires and replaces it.${P.isGw(e.account) && (e.campaignSent || 0) < c.phoneLineBudget ? ` To keep it sending the rest of its ${c.phoneLineBudget}: /bulkforce ${e._id}` : ''}`)
       incident('line_suspect', { esimId: e._id, kind: t.kind })
       await startCheck(e, 'recheck')
     } else if (e) await checkAlert(e, t, result)
