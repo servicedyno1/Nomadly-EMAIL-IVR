@@ -852,12 +852,30 @@ async function preUse(e, c) {
 }
 // Active line: re-checked every testEveryHours whether it sent anything or not (so an idle/dead SIM is caught before it is
 // ever picked), and at once when failures spike (3+ in an hour) or after checkEveryTexts texts since its last pass.
+// Phone line that passed its check and has sent nothing since: not re-tested on a timer — it is checked right before its next
+// campaign use (beforeUse). The test line and lines that are sending keep their regular checks.
+const idleLine = (e, c) => c.route === 'phones' && P.isGw(e.account) && e.role !== 'tester' && !!e.lastCheckOkAt && (e.stats?.submitted || 0) - (e.checkedSubmitted || 0) <= 0
+const useCheckDue = (e, c) => idleLine(e, c) && Date.now() - new Date(e.lastCheckOkAt).getTime() > c.warmStaleMin * MIN
+const useChecking = (e) => e.useCheckAt && Date.now() - new Date(e.useCheckAt).getTime() < 6 * MIN && !(e.lastCheckOkAt && new Date(e.lastCheckOkAt) >= new Date(e.useCheckAt))
+// Campaign text about to use idle lines: those whose last pass is older than warmStaleMin sit out and are checked now; they
+// join the sending the moment the check passes (the other lines keep sending meanwhile).
+async function useHold(pool, c) {
+  const held = new Set()
+  for (const e of pool) {
+    if (!useCheckDue(e, c)) continue
+    held.add(e._id)
+    if (useChecking(e)) continue
+    await C('bsEsims').updateOne({ _id: e._id }, { $set: { useCheckAt: new Date() } })
+    await startCheck(e, 'before_use')
+  }
+  return held
+}
 async function dueCheck(e, c) {
   const since = (e.stats?.submitted || 0) - (e.checkedSubmitted || 0), sentSince = AUX.includes(e.role) || since > 0, stale = Date.now() - new Date(e.lastCheckOkAt || 0).getTime() > c.testEveryHours * HOUR
   if (since >= (e.noDlr ? c.checkEveryTextsNoDlr : c.checkEveryTexts)) return startCheck(e, 'volume')
   const spike = await C('bsMessages').countDocuments({ esimId: e._id, status: 'failed', submittedAt: { $gt: new Date(Date.now() - HOUR) } }, { limit: 3 }) >= 3
   if (spike && Date.now() - new Date(e.lastCheckOkAt || 0).getTime() > 30 * MIN) return startCheck(e, 'spike')
-  if (stale) return checkRound(c, 'scheduled') // one line due → every line is checked together, idle ones too
+  if (stale && !idleLine(e, c)) return checkRound(c, 'scheduled') // one line due → every non-idle line is checked together
 }
 // Canary: while sending, every line texts the monitor after each checkEveryTexts texts → a silently filtered line is caught in ~15 min.
 async function volumeChecks(c) {
@@ -950,7 +968,7 @@ async function checkTimeouts(c) {
 // routine passes, not only the failures. Failures still alert immediately as they happen.
 const ago = (d) => { if (!d) return 'never'; const m = Math.round((Date.now() - new Date(d).getTime()) / 60000); return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago` }
 // Every finished delivery check (pass or miss) reaches the admin as it happens; turn off with checkAlerts=false.
-const CHECK_KIND = { pre_use: 'before use', volume: 'during sending', spike: 'after failures', periodic: 'periodic', idle: 'idle', reconnect: 'after reconnect', warmup: 'warm-up', recheck: 're-check' }
+const CHECK_KIND = { before_use: 'before its next campaign use', pre_use: 'before use', volume: 'during sending', spike: 'after failures', periodic: 'periodic', idle: 'idle', reconnect: 'after reconnect', warmup: 'warm-up', recheck: 're-check' }
 const birdWhy = (t) => t.sendError ? `the phone couldn't send it (${esc(t.sendError)})` : `it was sent but never reached Bird ${t.to}`
 const missWhy = (t, res) => t?.receiver === 'bird' ? `NOT delivered to Bird — ${birdWhy(t)}` : res === 'no_return' ? 'reply never came back' : 'check text never arrived'
 const passWhy = (t) => `${t?.receiver === 'bird' ? `delivered to Bird ${t.to}` : 'passed'}${t?.at2 ? ` in ${Math.max(1, Math.round((new Date(t.at2) - new Date(t.at)) / 1000))}s` : ''}`
@@ -974,6 +992,8 @@ async function checkRound(c, why) {
   const byAdmin = why === 'admin'
   // Admin: new lines still under their first check are included too (they join the pool the moment they pass).
   const lines = await C('bsEsims').find({ ...routeQ(c), status: { $in: byAdmin ? [...USABLE, 'testing'] : USABLE }, health: byAdmin ? { $in: [...GOOD_HEALTH, 'suspect', 'unknown'] } : 'healthy', msisdn: { $ne: null } }).toArray()
+  const idle = byAdmin ? [] : lines.filter(e => idleLine(e, c)) // idle passed lines: checked before their next use instead
+  if (idle.length) lines.splice(0, lines.length, ...lines.filter(e => !idle.includes(e)))
   if (!lines.length) return null
   // Admin wants an answer NOW: a check already waiting on a line is dropped (not counted) and a fresh one is sent.
   if (byAdmin) await C('bsTests').updateMany({ esimId: { $in: lines.map(e => e._id) }, type: 'check', result: 'pending' }, { $set: { result: 'void_admin_restart', voided: true } })
@@ -981,7 +1001,7 @@ async function checkRound(c, why) {
   // Rounds are spaced by testEveryHours (scheduled) / warmStaleMin (customer) even when a check didn't pass — misses are
   // followed up by the suspect re-check, so an outage or a lone line never makes every line re-text every 10 min.
   const gap = byAdmin ? 0 : Math.max(ROUND_GAP, why === 'scheduled' ? c.testEveryHours * HOUR : c.warmStaleMin * MIN)
-  try { await C('bsConfig').updateOne({ _id: 'checkRound', $or: [{ at: { $lt: new Date(Date.now() - gap) } }, { at: null }] }, { $set: { id, at: new Date(), why, ids: lines.map(e => e._id), skipped: {}, done: false } }, { upsert: true }) } catch (e) { if (e.code === 11000) return null; throw e }
+  try { await C('bsConfig').updateOne({ _id: 'checkRound', $or: [{ at: { $lt: new Date(Date.now() - gap) } }, { at: null }] }, { $set: { id, at: new Date(), why, ids: lines.map(e => e._id), idle: idle.length, skipped: {}, done: false } }, { upsert: true }) } catch (e) { if (e.code === 11000) return null; throw e }
   const skipped = {}; let started = 0
   for (const e of lines) { if (P.isGw(e.account) && !(await simInPhone(e))) { skipped[e._id] = 'sim_out'; continue }
     if (e.status === 'testing' && !(await simReady(e))) { skipped[e._id] = 'registering'; continue }
@@ -1047,7 +1067,7 @@ async function finishRound() {
   }
   const ready = await C('bsEsims').countDocuments({ _id: { $in: r.ids }, status: { $in: USABLE }, health: 'healthy' })
   const head = `🩺 Line check round${tests.some(t => t.receiver === 'bird') ? ` via Bird ${tests.find(t => t.receiver === 'bird').to}` : ''} · ${r.why === 'admin' ? 'asked by admin' : r.why === 'customer' ? 'customer opened BulkSMS' : `every ${(await cfg()).testEveryHours}h`} · ${pass}/${lines.length} passed`
-  alert(`${head}\n\n${rows.join('\n')}\n\n${miss ? '⚠️' : '✅'} ${ready}/${lines.length} line${lines.length > 1 ? 's' : ''} ready to send now.`)
+  alert(`${head}\n\n${rows.join('\n')}${r.idle ? `\n💤 ${r.idle} idle line(s) not re-tested — each is checked right before its next campaign use.` : ''}\n\n${miss ? '⚠️' : '✅'} ${ready}/${lines.length} line${lines.length > 1 ? 's' : ''} ready to send now.`)
 }
 async function checkDigest(c) {
   const everyMs = Math.max(1, c.checkDigestHours || 24) * HOUR
@@ -2125,7 +2145,8 @@ async function pickEsim(m, c, skipSession = false) {
   // Phones: least busy phone first (not sending now, fewest texts today), then its least-used line; each phone has its own daily cap.
   const devToday = c.route === 'phones' ? await phoneToday(d) : null, devOn = c.route === 'phones' ? await onlinePhones() : null
   const spentFor = (e) => c.route === 'phones' && m.campaignId && !m.test && (e.campaignSent || 0) >= c.phoneLineBudget // used-up eSIM: singles + replies only
-  const fits = (e) => lineFits(e) && !spentFor(e) && !e.awaitCheck && (!devOn || !devOf(e) || devOn.has(devOf(e))) && (!devToday || !devOf(e) || (devToday[devOf(e)] || 0) < c.phoneDeviceDailyLimit)
+  const held = c.route === 'phones' && m.campaignId && !m.test ? await useHold(pool, c) : new Set()
+  const fits = (e) => lineFits(e) && !spentFor(e) && !e.awaitCheck && !held.has(e._id) && (!devOn || !devOf(e) || devOn.has(devOf(e))) && (!devToday || !devOf(e) || (devToday[devOf(e)] || 0) < c.phoneDeviceDailyLimit)
   if (devToday) pool.sort((x, y) => (inflightDev.has(devOf(x)) - inflightDev.has(devOf(y))) || ((devToday[devOf(x)] || 0) - (devToday[devOf(y)] || 0)) || ((used[`${x._id}:${d}`] || 0) - (used[`${y._id}:${d}`] || 0)) || ((x.stats?.submitted || 0) - (y.stats?.submitted || 0)))
   // Campaigns fall back to a shared line rather than stall (an ambiguous reply is held for admin review).
   const avoid = new Set(m.avoid || []) // a retried text goes out on another line; its failed line only if nothing else fits
@@ -2304,7 +2325,14 @@ async function holdSpent(c) {
   // Limit raised again: lines back under it lose their used-up / warned marks, so the next crossing alerts at once.
   if (c.route === 'phones') { await C('bsEsims').updateMany({ account: GW.ID, spentAt: { $ne: null }, campaignSent: { $lt: c.phoneLineBudget } }, { $set: { spentAt: null } }); await C('bsEsims').updateMany({ account: GW.ID, warnedAt: { $ne: null }, campaignSent: { $lt: c.phoneLineWarnAt } }, { $set: { warnedAt: null } }) }
   const st = await C('bsConfig').findOne({ _id: 'spentHold' }), wait = c.route === 'phones' && !(await freshSenders(c)).length // used up, phone offline / no internet, or all full today
-  if (!wait) return st?.at ? C('bsConfig').updateOne({ _id: 'spentHold' }, { $unset: { at: 1 } }) : null
+  if (!wait) {
+    if (!st?.at) return null
+    await C('bsConfig').updateOne({ _id: 'spentHold' }, { $unset: { at: 1 } })
+    // Campaigns were on hold (eSIM used up, line unhealthy, phone offline or all full) and a line can send again: tell the admin.
+    const waiting = await C('bsMessages').countDocuments({ direction: 'out', status: 'queued', campaignId: { $ne: null }, test: { $ne: true } })
+    if (waiting) { const fr = await freshSenders(c), camps = await C('bsCampaigns').countDocuments({ status: 'running' }); alert(`▶️ BulkSMS sending resumed after ${ago(st.at).replace(/ ago$/, '')} on hold — ${fr.length} line(s) sending (${fr.map(e => `${e._id} ${e.msisdn}`).join(', ')}). ${waiting} campaign text(s) still to go${camps ? ` across ${camps} running campaign(s)` : ''}. The texts continue where they stopped.`) }
+    return null
+  }
   const nowD = new Date(), ms = st?.at ? nowD - new Date(st.at) : 0
   await C('bsConfig').updateOne({ _id: 'spentHold' }, { $set: { at: nowD } }, { upsert: true })
   if (ms > 0) await C('bsMessages').updateMany({ prepaid: true, status: 'queued', campaignId: { $ne: null } }, [{ $set: { expireAt: { $add: ['$expireAt', ms] } } }])
@@ -2335,7 +2363,7 @@ async function noSenderRemind(c) {
     if (st?.at) {
       await C('bsConfig').updateOne({ _id: 'noSenderRemind' }, { $unset: { at: 1 } })
       // Campaigns were on hold and a line can send again: tell the admin it is ongoing and how much is left.
-      if (fresh && waiting) { const camps = await C('bsCampaigns').countDocuments({ status: 'running' }); alert(`▶️ BulkSMS sending resumed — ${fresh} line(s) sending. ${waiting} campaign text(s) still to go${camps ? ` across ${camps} running campaign(s)` : ''}. The texts continue where they stopped.`) }
+      // (the "sending resumed" alert comes from holdSpent, which covers every kind of hold)
     }
     return
   }
@@ -2360,13 +2388,24 @@ async function expireStale(c) {
   }
 }
 // Paid campaign done: SMS parts that failed or never went out go back to the wallet.
+// A text that failed because the NUMBER is bad (provider "invalid recipient", HTTP 400) — a landline, VoIP or non-existent number.
+// Cleaning these out is exactly what paid validation does, so it is only refunded when the customer paid for validation; without
+// it, the customer keeps the cost of their own bad numbers (our own failures — line down, rate, expired, opt-out — are still refunded).
+const BAD_NUMBER = { status: 'failed', $or: [{ failureStatus: 400 }, { failureKind: 'invalid' }, { failureReason: /invalid (recipient|number|destination|msisdn)|not a valid|unroutable|no route to/i }] }
+const paidValidation = (cp) => (cp.valFee || 0) > 0 || !!cp.validatedAt
 async function refundUnsent(cp) {
   const b = await C('bsBookings').findOne({ _id: cp.bookingId }); if (!b || b.paymentStatus !== 'paid' || b.refundedUnsent != null) return
-  const [g] = await C('bsMessages').aggregate([{ $match: { campaignId: cp._id, test: { $ne: true }, direction: 'out', status: { $in: ['failed', 'rejected', 'expired'] } } }, { $group: { _id: null, parts: { $sum: '$segments' } } }]).toArray()
+  const match = { campaignId: cp._id, test: { $ne: true }, direction: 'out', status: { $in: ['failed', 'rejected', 'expired'] } }
+  if (!paidValidation(cp)) match.$nor = [BAD_NUMBER] // no paid validation → the customer's own invalid numbers are not refunded
+  const [g] = await C('bsMessages').aggregate([{ $match: match }, { $group: { _id: null, parts: { $sum: '$segments' } } }]).toArray()
+  const [bad] = paidValidation(cp) ? [] : await C('bsMessages').aggregate([{ $match: { campaignId: cp._id, test: { $ne: true }, direction: 'out', ...BAD_NUMBER } }, { $group: { _id: null, n: { $sum: 1 }, parts: { $sum: '$segments' } } }]).toArray()
   const sentAny = await C('bsMessages').countDocuments({ campaignId: cp._id, test: { $ne: true }, direction: 'out', status: { $in: ['sent', 'delivered'] } }, { limit: 1 })
   const parts = Math.min(g?.parts || 0, b.volume), fee = !sentAny && b.replyFee ? b.replyFee : 0, amount = Math.round((parts * (b.unitPrice ?? b.price / b.volume) + fee) * 100) / 100
-  const r = await C('bsBookings').updateOne({ _id: b._id, refundedUnsent: null }, { $set: { refundedUnsent: amount, refundedParts: parts, refundedReplyFee: fee } })
-  if (r.modifiedCount && amount > 0) { await notify(cp.cid, 'refund', 'n_refund_unsent', [cp.name, parts, amount], { amount, bookingId: b._id, campaignId: cp._id, silent: true }); alert(`↩️ ${cp.cid} “${cp.name}” [${cp._id}]: ${parts} SMS failed or couldn’t be sent — $${amount} refunded to the customer’s wallet.`) }
+  const r = await C('bsBookings').updateOne({ _id: b._id, refundedUnsent: null }, { $set: { refundedUnsent: amount, refundedParts: parts, refundedReplyFee: fee, ...(bad?.n ? { badNumbersNotRefunded: bad.n } : {}) } })
+  if (r.modifiedCount) {
+    if (amount > 0) { await notify(cp.cid, 'refund', 'n_refund_unsent', [cp.name, parts, amount], { amount, bookingId: b._id, campaignId: cp._id, silent: true }); alert(`↩️ ${cp.cid} “${cp.name}” [${cp._id}]: ${parts} SMS failed or couldn’t be sent — $${amount} refunded to the customer’s wallet.`) }
+    if (bad?.n) alert(`ℹ️ “${cp.name}” [${cp._id}]: ${bad.n} text(s) failed on invalid numbers (landline/VoIP/non-existent) — NOT refunded (no paid validation). Paid validation would have removed and refunded these up front.`)
+  }
   return r.modifiedCount ? amount : 0
 }
 // A restart between "campaign completed" and its booking update left the booking 'processing' forever: close those.
@@ -2375,6 +2414,21 @@ async function healBookings() {
     const cp = await C('bsCampaigns').findOne({ _id: b.campaignId, status: 'completed' }, { projection: { completedAt: 1 } })
     if (cp) await setBooking(b._id, 'completed', { note: 'closed: campaign already completed', completedAt: cp.completedAt || new Date() })
   }
+}
+// Campaign has texts due now but nothing went out for stallMin while lines look able to send (a hold with no line is
+// reported by the hold alerts instead): tell the admin once, and again when it moves.
+async function stallWatch(cp, c) {
+  const last = await C('bsMessages').findOne({ campaignId: cp._id, test: false, submittedAt: { $ne: null } }, { sort: { submittedAt: -1 }, projection: { submittedAt: 1 } })
+  const quietFor = Date.now() - new Date(last?.submittedAt || cp.startedAt || Date.now()).getTime()
+  if (cp.stallAt) { if (last?.submittedAt && new Date(last.submittedAt) > new Date(cp.stallAt)) { await C('bsCampaigns').updateOne({ _id: cp._id }, { $unset: { stallAt: '' } }); alert(`▶️ “${cp.name}” [${cp._id}] is sending again.`) } return }
+  if (quietFor < (c.stallMin ?? 20) * MIN) return
+  const due = await C('bsMessages').countDocuments({ campaignId: cp._id, test: false, status: 'queued', nextAt: { $lte: new Date() } })
+  if (!due) return // waiting on purpose (recipients' quiet hours, schedule, pacing)
+  const fr = c.route === 'phones' ? await freshSenders(c) : null
+  if (fr && !fr.length) return // on hold: the hold alerts (Replace eSIM / sending on hold) already tell the admin
+  if (!(await C('bsCampaigns').updateOne({ _id: cp._id, stallAt: null }, { $set: { stallAt: new Date() } })).modifiedCount) return
+  alert(`⚠️ “${cp.name}” [${cp._id}] has sent nothing for ${Math.round(quietFor / MIN)} min — ${due} text(s) due now${fr ? `, ${fr.length} line(s) look ready (${fr.map(e => `${e._id} ${e.msisdn}`).join(', ')})` : ''}. Check /bulk (line checks, daily caps, phone connection).`)
+  incident('campaign_stalled', { campaignId: cp._id, due })
 }
 async function finishCampaigns() {
   const c0 = await cfg()
@@ -2406,9 +2460,12 @@ async function finishCampaigns() {
           const rate = elapsedMin > 0 ? sentN / elapsedMin : 0
           const eta = rate > 0 ? fmtEta(Math.ceil((total - sentN) / rate)) : null
           await notify(cp.cid, 'campaign', 'n_progress', [cp.name, Math.max(...hit), sentN, total, eta, cp.startedAt ? new Date(cp.startedAt).toISOString() : null], { campaignId: cp._id })
+          const fr = c0.route === 'phones' ? await freshSenders(c0) : null
+          alert(`📈 “${cp.name}” [${cp._id}] ${Math.max(...hit)}% — ${sentN}/${total} sent${eta ? ` · about ${eta} to go` : ''}${fr ? ` · ${fr.length} line(s) sending${fr.length ? ` (${fr.map(e => `${e._id} ${e.campaignSent || 0}/${c0.phoneLineBudget}`).join(', ')})` : ''}` : ''}`)
         }
       }
     }
+    if (started && open) await stallWatch(cp, c0)
     if (started && !open) { await C('bsCampaigns').updateOne({ _id: cp._id }, { $set: { status: 'completed', completedAt: new Date() } }); await setBooking(cp.bookingId, 'completed'); await orders.rest(cp._id, await cfg()); const refunded = await refundUnsent(cp), r = await report(cp._id); const sb = await skipBreakdown((await C('bsCampaigns').findOne({ _id: cp._id }, { projection: { skipped: 1 } }))?.skipped || []), allReplies = r.replies + (r.kept || 0); if (cp.valRemoved) await notify(cp.cid, 'campaign', 'n_saved', [cp.valRemoved, cp.valSaved || 0, cp.valFee || 0], { campaignId: cp._id }); await notify(cp.cid, 'campaign', 'n_done', [cp.name, r.sent, r.failed, r.rejected + (r.blocked || 0), allReplies, r.skipped, refunded || 0, sb.landline], { campaignId: cp._id }); await nextSteps(cp); alert(`✅ <b>Campaign completed</b>\n👤 ${await userTag(cp.cid)} (${cp.cid})\n📋 ${cp.name}\n🆔 <code>${cp._id}</code>\n📥 ${r.sent + r.failed + r.rejected + (r.blocked || 0) + r.skipped} numbers${r.skipped ? ` · 🚫 ${r.skipped} skipped (${[['landline', 'landlines'], ['voip', 'VoIP'], ['invalid', 'invalid'], ['other', 'other']].filter(([k]) => sb[k]).map(([k, l]) => `${sb[k]} ${l}`).join(', ')})` : ''}\n📊 ${r.sent} sent · ${r.failed} failed · ${allReplies} replies${r.kept ? ` (${r.kept} not forwarded — replies off)` : ''} · ⛔ ${r.optOuts} opt-outs${cp.valRemoved ? `\n✅ validation removed ${cp.valRemoved} numbers · saved the customer $${cp.valSaved || 0}` : ''}\n💵 cost $${r.cost}${r.costPerReply != null ? ` · $${r.costPerReply}/reply` : ''}${refunded ? `\n↩️ $${refunded} refunded` : ''}`); const total = r.sent + r.failed + r.rejected + (r.blocked || 0); if (!(cp.blockedVersions || []).length && !r.blocked && total && r.sent / total >= CHANNEL_MIN_RATE) await C('bsNotify').insertOne({ brand: 'Nomadly', type: 'channel_campaign', campaign: { id: String(cp._id), sent: r.sent, total: r.sent + r.failed + r.rejected + (r.blocked || 0), replies: allReplies, minutes: cp.startedAt ? (Date.now() - new Date(cp.startedAt).getTime()) / MIN : null }, sent: false, at: new Date() }).catch(() => {}); await C('bsReviews').insertOne({ _id: `cpr_${cp._id}`, kind: 'campaign', cid: cp.cid, campaignId: cp._id, name: cp.name, status: 'waiting', at: new Date(), dueAt: new Date() }).catch(() => {}) }
   }
 }
@@ -2834,4 +2891,4 @@ const db = () => S.db
 // Live (non-simulated) use needs the shared database so all bots use one pool and one Spenza rate limit.
 const configured = () => P.configured() && (P.dry() || !!process.env.BULK_ESIM_MONGO_URL)
 orders = require('./orders').createOrders({ C, P, DAY, HOUR, GONE, USABLE, lock, unlock, setEsim, setBooking, provisionOne, cancelBooking, notify, alert, audit, esc, userTag, planCost: () => planCost(), log: (m) => (S?.log || console.log)(m) })
-module.exports = { keptOf, unlockReplies, unlockQuote, againFrom, followUps, nextSteps, repliersOf, checkNewLines, reconcilePhoneTester, segs, lineFailed, recheckPaused, campaignsClosed, setCampaignsClosed, joinWaitlist, onWaitlist, waitlistCount, notifyWaitlist, phoneToday, recordStatus, setRoute, gateway: GW, REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, checkDigest, checkRound, finishRound, applySelfTest, simEsimMap, pollBirdChecks, spendLine, spentLines, spentRemind, noSenderRemind, forceToBudget, recentlyLive, holdSpent, pickEsim, syncAccount, freshSenders, phoneBack, awaitRetry, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
+module.exports = { birdCheckNumber: async () => { const c = await cfg(); return birdCheck(c) ? c.birdCheckNumber : null }, keptOf, unlockReplies, unlockQuote, againFrom, followUps, nextSteps, repliersOf, checkNewLines, reconcilePhoneTester, segs, lineFailed, recheckPaused, campaignsClosed, setCampaignsClosed, joinWaitlist, onWaitlist, waitlistCount, notifyWaitlist, phoneToday, recordStatus, setRoute, gateway: GW, REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, checkDigest, checkRound, finishRound, applySelfTest, simEsimMap, pollBirdChecks, spendLine, spentLines, spentRemind, noSenderRemind, forceToBudget, recentlyLive, holdSpent, pickEsim, syncAccount, freshSenders, phoneBack, awaitRetry, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }

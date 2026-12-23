@@ -8,6 +8,7 @@ const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
 ;(async () => {
   const cl = await MongoClient.connect(process.env.MONGO_URL), db = cl.db(process.env.DB_NAME), C = (n) => db.collection(n)
   await B.init({ db, log: () => {}, notifyAdmin: () => {} })
+  await B.setConfig({ birdCheckNumber: '' }, 'test') // SIM-to-SIM checks (Bird receiver off)
   const out = [], admin = (m) => BOT.admin('ADMIN', m, async (t) => out.push(t)), R = String(1000 + Math.floor(Math.random() * 8999))
   const prevRoute = (await C('bsConfig').findOne({ _id: 'route' }))?.value || 'spenza', prevRemind = (await B.cfg()).spentRemind
   const ids = [`ESIM-BA-${R}`, `ESIM-BB-${R}`, `ESIM-BT-${R}`]

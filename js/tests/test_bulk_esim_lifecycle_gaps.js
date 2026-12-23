@@ -12,6 +12,7 @@ const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log(`${
   const cl = await MongoClient.connect(process.env.MONGO_URL), db = cl.db(process.env.DB_NAME)
   for (const c of COLS) await db.collection(c).deleteMany({})
   const alerts = []; await B.init({ db, log: () => {}, notifyAdmin: (x) => alerts.push(x) })
+  await B.setConfig({ birdCheckNumber: '' }, 'test') // SIM-to-SIM checks (Bird receiver off)
   await B.bootstrap(); await B.healthCheck()
   const E = db.collection('bsEsims'), T = db.collection('bsTests'), tester = await E.findOne({ role: 'tester' })
   process.env.BULK_ESIM_FAKE_CHECKS = 'manual'

@@ -67,6 +67,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     alerts.length = 0; await B.noSenderRemind(c)
     ok(!recentAlert(/Campaign sending on hold/), 'reminder is rate-limited (no immediate duplicate)')
 
+    await B.holdSpent(c) // the worker runs holdSpent every minute too: the hold is stamped
     // --- the test line carries campaigns too: with the service line still down, a healthy tester sends the campaign (both SIMs send) ---
     await C('bsEsims').updateOne({ _id: T }, { $set: { status: 'available', health: 'healthy' } })
     const picked = await B.pickEsim({ cid: CID, campaignId: CP, to: `+1999${R}`, body: 'x' }, c)
@@ -75,7 +76,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     // --- hold clears once a fresh service line is back ---
     await C('bsEsims').updateOne({ _id: S }, { $set: { status: 'available', health: 'healthy', sendMiss: 0, campaignSent: 10 }, $unset: { suspectAt: '' } })
     ok((await B.freshSenders(c)).length >= 1, 'service line back as a fresh sender')
-    alerts.length = 0; await B.noSenderRemind(c)
+    alerts.length = 0; await B.holdSpent(c); await B.noSenderRemind(c)
     ok(!recentAlert(/Campaign sending on hold/), 'no hold reminder once a fresh line can send')
     ok(recentAlert(/sending resumed/i), 'admin gets a "sending resumed — N texts still to go" alert when the hold clears')
     ok(!(await C('bsConfig').findOne({ _id: 'noSenderRemind', at: { $ne: null } })), 'hold reminder stamp cleared when sending resumes')

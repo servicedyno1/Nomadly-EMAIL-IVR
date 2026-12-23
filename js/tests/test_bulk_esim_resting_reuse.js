@@ -12,6 +12,7 @@ const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
   const cl = await MongoClient.connect(process.env.MONGO_URL), db = cl.db(process.env.DB_NAME)
   const alerts = []
   await B.init({ db, log: () => {}, notifyAdmin: (t) => alerts.push(String(t)) })
+  await B.setConfig({ birdCheckNumber: '' }, 'test') // SIM-to-SIM checks (Bird receiver off)
   const X = B.db(), E = X.collection('bsEsims')
   await B.setConfig({ perOrderSims: true, textsPerSim: 500, monitorEsims: 0, testerEsims: 0,
     allocAheadHours: 100, autoProvision: true, restDays: 2, orderRebuyMax: 2,

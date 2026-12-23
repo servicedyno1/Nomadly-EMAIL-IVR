@@ -14,6 +14,7 @@ const nums = (n, from = 1000) => Array.from({ length: n }, (_, i) => `+1212555${
   for (const c of COLS) await db.collection(c).deleteMany({})
   const alerts = [], since = (n) => alerts.slice(n).join('\n')
   await B.init({ db, log: () => {}, notifyAdmin: (x) => alerts.push(x) })
+  await B.setConfig({ birdCheckNumber: '' }, 'test') // SIM-to-SIM checks (Bird receiver off)
   const E = db.collection('bsEsims'), L = btn('en'), CHAT = 880011
   // Bot harness: drives flow() directly and records the last message + keyboard.
   const st = { action: 'none', userLanguage: 'en' }; let last = null

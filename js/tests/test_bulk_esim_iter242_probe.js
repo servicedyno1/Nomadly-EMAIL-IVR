@@ -16,6 +16,7 @@ const nums = (n, from) => Array.from({ length: n }, (_, i) => `+1212555${String(
   for (const c of COLS) await db.collection(c).deleteMany({})
   const alerts = []
   await B.init({ db, log: () => {}, notifyAdmin: (t) => alerts.push(t) })
+  await B.setConfig({ birdCheckNumber: '' }, 'test') // SIM-to-SIM checks (Bird receiver off)
   await B.setConfig({ minCredit: 10, reserveBooking: true, monitorEsims: 1, rateMargin: 0, quietStart: 8, quietEnd: 21 }, 'test') // 8am–9pm window = 10 open UTC hours · LEGACY_DEFAULTS: this suite covers the floor / spare-reserve / monitor paths
   process.env.BULK_ESIM_WORKER = ''
   await B.claimWorker()

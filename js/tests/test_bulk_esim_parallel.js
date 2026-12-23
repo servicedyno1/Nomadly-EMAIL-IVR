@@ -8,6 +8,7 @@ const ok = (n, c, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
 ;(async () => {
   const cl = await MongoClient.connect(process.env.MONGO_URL), db = cl.db(process.env.DB_NAME)
   await B.init({ db, log: (x) => process.env.DBG && console.log(x), notifyAdmin: () => {} })
+  await B.setConfig({ birdCheckNumber: '' }, 'test') // SIM-to-SIM checks (Bird receiver off)
   process.env.BULK_ESIM_WORKER = ''
   const X = B.db(), E = X.collection('bsEsims'), M = X.collection('bsMessages')
   const lines = ['ESIM-PA1', 'ESIM-PA2', 'ESIM-PB1', 'ESIM-PC1'], camps = ['cp_parA', 'cp_parB', 'cp_parC']

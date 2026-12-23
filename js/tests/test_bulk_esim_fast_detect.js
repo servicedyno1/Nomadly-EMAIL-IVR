@@ -14,6 +14,7 @@ const MIN = 60000
   const cl = await MongoClient.connect(process.env.MONGO_URL), db = cl.db(process.env.DB_NAME)
   for (const c of COLS) await db.collection(c).deleteMany({})
   const alerts = []; await B.init({ db, log: () => {}, notifyAdmin: (x) => alerts.push(x) })
+  await B.setConfig({ birdCheckNumber: '' }, 'test') // SIM-to-SIM checks (Bird receiver off)
   await B.setConfig({ monitorEsims: 1, testerEsims: 1 }, 'qa'); await B.bootstrap()
   for (let i = 0; i < 2; i++) await B.provisionOne('qa', 'qa', 'service')
   await B.healthCheck(); await B.healthCheck()
