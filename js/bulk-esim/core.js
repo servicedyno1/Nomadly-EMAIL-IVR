@@ -764,7 +764,18 @@ async function checkPassed(e, bt) {
   await C('bsEsims').updateOne({ _id: e._id }, { $set: { recvMiss: 0, sendMiss: 0, lastCheckOkAt: new Date(), checkedSubmitted: e.stats?.submitted || 0, awaitCheck: null, reconnectMiss: 0 } })
   if (e.health !== 'suspect') await checkAlert(e, bt, 'passed')
   if (bt.round) await finishRound()
-  if (e.health === 'suspect') { await C('bsEsims').updateOne({ _id: e._id, health: 'suspect' }, { $set: { health: 'healthy', failRun: 0, noSvcRun: 0, undeliveredStreak: 0, undeliveredTo: [] }, $unset: { suspectAt: '', failPause: '' } }); alert(`✅ ${e._id} ${e.msisdn}: re-check ${passWhy(bt)} — back to sending.`) }
+  if (e.health === 'suspect') {
+    // Carrier-level filtering (customers say "not arrived") is INVISIBLE to a self-check: our Bird number and the SIM-to-SIM
+    // peer are not spam-filtered consumer handsets, so this check passing proves nothing about real delivery. A suspicion
+    // raised by real customers must NOT be cleared by it — only the admin (or a number/line replacement) can clear it.
+    if (e.suspectReason === 'customer_complaints') {
+      await C('bsEsims').updateOne({ _id: e._id }, { $set: { lastCheckOkAt: new Date() } })
+      if (await once(`cx-suspect-note:${e._id}`)) alert(`ℹ️ ${e._id} ${e.msisdn || ''}: its check text still reaches ${bt.receiver === 'bird' ? 'Bird' : 'its peer'}, but customers reported it NOT arriving — carrier filtering a self-check can't see. It stays OUT of the send pool until you replace the number/line or clear it.${e.role === 'tester' ? '' : ''}`)
+      await reconcilePhoneTester(await cfg()).catch(() => {}) // if it was the tester, hand the role to a line that passed
+      return
+    }
+    await C('bsEsims').updateOne({ _id: e._id, health: 'suspect' }, { $set: { health: 'healthy', failRun: 0, noSvcRun: 0, undeliveredStreak: 0, undeliveredTo: [] }, $unset: { suspectAt: '', failPause: '', suspectReason: '' } }); alert(`✅ ${e._id} ${e.msisdn}: re-check ${passWhy(bt)} — back to sending.`)
+  }
   // A new / replaced line that just passed joins the pool immediately, instead of waiting for the next health check.
   const fresh = await C('bsEsims').findOne({ _id: e._id })
   if (fresh?.status === 'testing' && fresh.msisdn && await C('bsTests').findOne({ esimId: e._id, type: 'check', kind: 'pre_use', result: 'passed' })) {
@@ -2060,7 +2071,11 @@ async function reviewAnswer(id, cid, field, value) {
       const complaints48h = await C('bsReviews').countDocuments({ esimId: e._id, arrived: 'no', arrivedAt: { $gt: new Date(Date.now() - 2 * DAY) } })
       if (complaints48h >= 2 && USABLE.includes(e.status) && GOOD_HEALTH.includes(e.health)) {
         await C('bsEsims').updateOne({ _id: e._id }, { $set: { health: 'suspect', suspectAt: new Date(), suspectReason: 'customer_complaints' } })
-        alert(`🚨 ${e._id} ${e.msisdn || ''}: ${complaints48h} customer "not arrived" complaints in 48 h — marked suspect (out of send pool). Internal health checks may still pass. Investigate carrier-level filtering or replace the line.`)
+        // Phone line: move the test-line role NOW to a line that passed its check, so campaigns/testing keep working on a trusted
+        // number while this one is out. A self-check can't clear this suspicion (carrier filtering), so admin must replace it.
+        let moved = ''
+        if (P.isGw(e.account)) { const t = await reconcilePhoneTester(await cfg()).catch(() => null); if (t && t._id !== e._id) moved = ` 🧪 Test line moved to ${t._id} ${t.msisdn || ''} (passed its check).` }
+        alert(`🚨 ${e._id} ${e.msisdn || ''}${e.role === 'tester' ? ' (was the test line)' : ''}: ${complaints48h} customer "not arrived" complaints in 48 h — marked suspect, OUT of the send pool.${moved} Its check text may still pass — a self-check CANNOT see carrier filtering, so it will NOT rejoin on its own. Replace the number/line.`)
         incident('customer_suspect', { esimId: e._id, complaints: complaints48h })
       }
     }
