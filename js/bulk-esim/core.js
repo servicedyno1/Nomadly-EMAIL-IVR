@@ -1040,6 +1040,7 @@ async function checkAlert(e, t, result) {
   const ok = result === 'passed'
   const who = `${e._id} ${e.msisdn || ''} (${e.role || 'service'})`, kd = CHECK_KIND[t?.kind] || t?.kind || 'check'
   if (t?.receiver === 'bird') return alert(`${ok ? '✅' : '❌'} ${who} · ${ok ? passWhy(t) : missWhy(t, result)} · ${kd}`)
+  if (ok && t?.peer) { const p = await C('bsEsims').findOne({ _id: t.peer }, { projection: { msisdn: 1 } }); return alert(`✅ ${who} · SIM-to-SIM: delivered to ${t.peer} ${p?.msisdn || ''} and it replied${t.at2 ? ` in ${Math.max(1, Math.round((new Date(t.at2) - new Date(t.at)) / 1000))}s` : ''} · ${kd}`) }
   alert(`${ok ? '✅' : '⚠️'} Check ${ok ? 'passed' : `missed (${result === 'no_return' ? 'reply never came back' : 'text never arrived'})`} · ${who} · ${kd}`)
 }
 // Check round: every usable line is delivery-checked at the same time (every testEveryHours, or when a customer opens BulkSMS
@@ -2605,19 +2606,22 @@ async function onWebhook(raw, headers, body, { verified = false } = {}) {
   const newStop = isStop && (await C('bsSuppression').updateOne({ cid: '*', phone: x.from }, { $setOnInsert: { reason: 'STOP', source: 'inbound', line: x.to, campaignId: lastOut?.campaignId || null, at: new Date() } }, { upsert: true })).upsertedCount
   const e = await C('bsEsims').findOne({ msisdn: x.to, status: { $ne: 'replaced' } })
   if (!e) { await C('bsWebhooks').updateOne({ _id: key }, { $set: { status: 'unmatched_number' } }); return { status: 200 } }
-  const peer = await C('bsEsims').findOne({ msisdn: x.from })
+  const peer = await C('bsEsims').findOne({ msisdn: x.from }, { sort: { status: 1 } })
   if (peer) {
     // Line-check round-trip between two of our own lines. Content is natural/varied; the only key is the 6-hex code, matched by DB state.
+    // A number can have several records (an old replaced/failed one + the live one) → match the test against ALL of them.
+    const ids = async (num) => (await C('bsEsims').find({ msisdn: num }, { projection: { _id: 1 } }).toArray()).map(r => r._id)
+    const [toIds, fromIds] = await Promise.all([ids(x.to), ids(x.from)])
     let handled = false
     for (const code of checkCodes(x.text)) {
       // Return leg: the receiving line (e) was the one under test → the loop is complete, check passed.
-      const back = await C('bsTests').findOneAndUpdate({ type: 'check', code, esimId: e._id, result: 'pending' }, { $set: { 'legs.back': true, result: 'passed', at2: new Date() } })
+      const back = await C('bsTests').findOneAndUpdate({ type: 'check', code, esimId: { $in: toIds }, result: 'pending' }, { $set: { 'legs.back': true, result: 'passed', at2: new Date() } }, { returnDocument: 'after' })
       const bt = back?.value !== undefined ? back.value : back
-      if (bt) { handled = true; await checkPassed(e, bt); break }
+      if (bt) { handled = true; await checkPassed((await C('bsEsims').findOne({ _id: bt.esimId })) || e, bt); break }
       // First leg: the sending line (peer) is the one under test → it arrived, so answer naturally to prove this line can receive too.
-      const out = await C('bsTests').findOneAndUpdate({ type: 'check', code, esimId: peer._id, result: 'pending' }, { $set: { 'legs.out': true } })
+      const out = await C('bsTests').findOneAndUpdate({ type: 'check', code, esimId: { $in: fromIds }, result: 'pending' }, { $set: { 'legs.out': true } })
       const ot = out?.value !== undefined ? out.value : out
-      if (ot) { handled = true; await C('bsMessages').insertOne(msgDoc({ cid: 'system:health', to: peer.msisdn, body: checkText(code, 'reply'), priority: 2, esimId: e._id, system: true })); break }
+      if (ot) { handled = true; await C('bsMessages').insertOne(msgDoc({ cid: 'system:health', to: x.from, body: checkText(code, 'reply'), priority: 2, esimId: ot.peer || e._id, system: true })); break }
     }
     await C('bsWebhooks').updateOne({ _id: key }, { $set: { status: handled ? 'health_test' : 'health_noise' } }); return { status: 200 }
   }
