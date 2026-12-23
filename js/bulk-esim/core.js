@@ -1118,12 +1118,15 @@ async function whenOptions(cid, campaignId) {
   const c = await cfg(), cp = await C('bsCampaigns').findOne({ _id: campaignId, cid }); if (!cp) return E('err_campaign')
   const win = await sendWindow()
   const unit = cp.withLinks ? c.priceLink : c.pricePlain, t = today(), h = nowSlot()?.hour ?? 24, { slots, dayFree, capacity: cap } = await availability(t), live = (await ready()).send
-  const fits = (from) => !!allocate(slots, from, cp.parts, dayFree), nowOk = live
-  // "Send now" is offered whenever a line is live. A batch bigger than today's capacity blasts immediately and the
-  // engine auto-orders more lines while sending (up to maxVolume). "Earliest today" still hints the cheaper scheduled rate.
-  const later = live && cap > 0 && !nowOk ? slots.find(s => s.hour > h && s.free > 0 && fits(s.hour)) : null
+  // Phone gateway set up (a phone is approved, even if offline right now): campaigns are ALWAYS accepted. "Send now" queues and
+  // the engine sends as soon as a line is ready (phone reconnects / tester auto-heals / a SIM is swapped in) — never refused.
+  const serving = c.route === 'phones' && !c.emergencyStop && (await GW.approvedCount().catch(() => 0)) > 0
+  const fits = (from) => !!allocate(slots, from, cp.parts, dayFree), nowOk = (live || serving) && win.open
+  // "Send now" is offered whenever a line is live (or the phone gateway is set up). A batch bigger than today's capacity blasts
+  // immediately and the engine auto-orders more lines while sending (up to maxVolume). "Earliest today" hints the cheaper rate.
+  const later = (live || serving) && cap > 0 && !nowOk ? slots.find(s => s.hour > h && s.free > 0 && fits(s.hour)) : null
   const fee = cp.replies ? c.replyFee : 0, r2 = (x) => Math.round((x + fee) * 100) / 100, full = priced(c, cp.parts, unit, new Date()), disc = priced(c, cp.parts, unit, new Date(Date.now() + c.scheduleMinHours * HOUR + MIN))
-  return { parts: cp.parts, replyFee: fee, now: nowOk ? { hour: etParts(Date.now()).hour, price: r2(full.price) } : null, later: later ? { hour: etParts(new Date(`${later.key}:00:00Z`)).hour, price: r2(full.price) } : null, lines: cap > 0, off: cap > 0 && !live, quiet: !win.open || (live && cap > 0 && !nowOk && !later && slots.slice(h).every(s => s.quiet || s.free === 0)), window: win, schedule: { pct: disc.pct, price: r2(disc.price), list: r2(disc.list), minHours: c.scheduleMinHours } }
+  return { parts: cp.parts, replyFee: fee, now: nowOk ? { hour: etParts(Date.now()).hour, price: r2(full.price) } : null, later: later ? { hour: etParts(new Date(`${later.key}:00:00Z`)).hour, price: r2(full.price) } : null, lines: cap > 0 || serving, off: cap > 0 && !live && !serving, queueing: serving && !live, quiet: !win.open && (live || serving || cap > 0), window: win, schedule: { pct: disc.pct, price: r2(disc.price), list: r2(disc.list), minHours: c.scheduleMinHours } }
 }
 // Today's BulkSMS campaign window in UTC (8am–9pm in every mainland US zone) and whether it is open now.
 async function sendWindow() {
@@ -1145,7 +1148,9 @@ const unlock = (key) => C('bsLocks').deleteOne({ _id: key })
 // Volume = SMS parts. Price = parts × (link/phone or plain rate). The day's allowance must have room for the whole booking.
 async function createBooking(cid, { date, hour, volume, type = 'paid', campaignId, now = false, et = false }) {
   if (await campaignsClosed()) return E('campaigns_closed')
-  if (now) { if (!(await ready()).send) return E('off_now'); if (!(await sendWindow()).open) return E('err_slot'); date = today(); hour = new Date().getUTCHours() }
+  // Phone gateway set up: campaigns are always accepted — a "send now" with no live line queues and sends when a line is ready.
+  const serving = (await cfg()).route === 'phones' && !(await cfg()).emergencyStop && (await GW.approvedCount().catch(() => 0)) > 0
+  if (now) { if (!(await ready()).send && !serving) return E('off_now'); if (!(await sendWindow()).open) return E('err_slot'); date = today(); hour = new Date().getUTCHours() }
   else if (et) { const u = /^\d{4}-\d{2}-\d{2}$/.test(String(date)) && Number.isInteger(Number(hour)) ? etToUtc(String(date), Number(hour)) : null; if (!u || u.getTime() + HOUR < Date.now() + 5 * MIN) return E('err_slot'); date = u.toISOString().slice(0, 10); hour = u.getUTCHours() }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || isNaN(Date.parse(date)) || !(Number.isInteger(Number(hour)) && hour !== null && hour !== '' && Number(hour) >= 0 && Number(hour) < 24)) return E('err_slot')
   const c = await cfg(), cu = await C('bsCustomers').findOne({ _id: cid }), cp = campaignId ? await C('bsCampaigns').findOne({ _id: campaignId, cid }) : null
@@ -1157,7 +1162,7 @@ async function createBooking(cid, { date, hour, volume, type = 'paid', campaignI
   if (!(v >= minV && v <= c.maxVolume)) return E('err_volume', minV, c.maxVolume)
   if (v > limit) return E('err_allowance_over', limit)
   if (type === 'free' && (!c.freeBookings || v > c.freeVolume)) return E('err_free')
-  if (!(await capacity(date, c)).perHour) { await unmet(cid, date, v); return E('err_no_lines') }
+  if (!(await capacity(date, c)).perHour && !serving) { await unmet(cid, date, v); return E('err_no_lines') }
   if (await creditShort(c, v)) return E('err_no_lines')
   const startAt = new Date(`${slotKey(date, hour)}:00:00Z`), used = (await C('bsDaily').findOne({ _id: `${cid}:${dayKey(startAt, c)}` }))?.used || 0
   if (used + v > limit) return E('err_allowance_day', Math.max(0, limit - used), dayKey(startAt, c))
@@ -2734,7 +2739,7 @@ function init({ db, log = console.log, notifyAdmin }) {
     ensureStatusWebhook().catch(e => log(`[BulkESIM] status webhook: ${e.message}`))
     setInterval(tick, 2000)
     every(2 * MIN, creditWatch, 'credit'); every(HOUR, followUps, 'followups'); every(5 * MIN, syncInventory, 'sync'); every(MIN, async () => { await finishCampaigns(); await expireHolds(); const c = await cfg(); await checkTimeouts(c); await finishRound(); await holdSpent(c); await spentRemind(c); await noSenderRemind(c); await dlrWatch(); await volumeChecks(c); await warmBookings(c); if (c.route === 'phones') { await GW.watch(alert, once, phoneBack); await awaitRetry(c) } }, 'campaigns')
-    every(10 * MIN, healthCheck, 'health'); every(30 * MIN, async () => checkDigest(await cfg()), 'checkDigest'); every(MIN, async () => recheckPaused(await cfg()), 'recheckPaused'); every(2 * MIN, provisionCheck, 'provisionCheck'); every(5 * MIN, dailyTesterRenumber, 'testerRenumber'); every(2 * MIN, processLineQueue, 'lineQueue'); every(30 * MIN, autoscale, 'autoscale'); every(HOUR, async () => cancelDead(await cfg()), 'cancelDead'); every(10 * MIN, async () => { const c = await cfg(); if (c.perOrderSims) await ensureRoles(c, { monitor: false }); await orders.sweep(c) }, 'orders'); every(10 * MIN, linkSweep, 'linkSweep')
+    every(10 * MIN, healthCheck, 'health'); every(30 * MIN, async () => checkDigest(await cfg()), 'checkDigest'); every(MIN, async () => recheckPaused(await cfg()), 'recheckPaused'); every(MIN, async () => reconcilePhoneTester(await cfg()).catch(() => {}), 'tester'); every(2 * MIN, provisionCheck, 'provisionCheck'); every(5 * MIN, dailyTesterRenumber, 'testerRenumber'); every(2 * MIN, processLineQueue, 'lineQueue'); every(30 * MIN, autoscale, 'autoscale'); every(HOUR, async () => cancelDead(await cfg()), 'cancelDead'); every(10 * MIN, async () => { const c = await cfg(); if (c.perOrderSims) await ensureRoles(c, { monitor: false }); await orders.sweep(c) }, 'orders'); every(10 * MIN, linkSweep, 'linkSweep')
     log(`[BulkESIM] engine ready (${P.dry() ? 'simulated provider' : 'live Spenza'}${url ? ', shared DB' : ''})`)
   })
 }
