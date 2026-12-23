@@ -102,6 +102,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     const rd = await B.ready()
     ok(!rd.send && rd.comingBack, 'phone offline / no internet → customers are told it is coming back shortly', JSON.stringify(rd))
     await C('bsGwDevices').updateOne({ _id: 'sp' }, { $set: { lastSeen: new Date() } })
+    await C('bsEsims').updateOne({ _id: L }, { $set: { campaignSent: 10, spentAt: null } }) // under budget again (the online/offline variable is what's under test here)
     ok((await B.ready()).send, 'phone back online → sending is offered again')
 
     // Swapped out (retired) → no more reminders, texts can expire again.

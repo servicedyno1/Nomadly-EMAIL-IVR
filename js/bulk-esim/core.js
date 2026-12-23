@@ -39,6 +39,9 @@ const PLAN_GONE = /SUBSCRIPTION_NOT_FOUND|No active or cancel-scheduled subscrip
 const GONE = ['replaced', 'failed', 'expired', 'retired', 'released']
 const AUX = ['monitor', 'tester']
 const SERVICE = { role: { $nin: AUX } }
+// Lines that carry campaign texts: on a phone gateway the tester sends campaigns too (both SIMs), so only the monitor is
+// excluded; on Spenza the tester/monitor are dedicated and never send. Used for customer-facing capacity and send-readiness.
+const SENDERS = (c) => (c.route === 'phones' ? { role: { $ne: 'monitor' } } : SERVICE)
 const TESTER_BUSY = ['purchasing', 'provisioning', 'testing', 'suspended', 'degraded', ...USABLE]
 const STOP = /^(stop|stop all|stopall|unsubscribe|cancel|end|quit|optout|opt out)$/
 const HELP = /^(help|info)$/
@@ -974,10 +977,10 @@ async function checkDigest(c) {
 // ---------- capacity + bookings ----------
 // Lines that can carry `date` with each one's cap that day: usable healthy lines, plus (from tomorrow) lines already bought/testing.
 async function fleet(date, c, pendingToo = daysAhead(date) >= 1) {
-  const rows = await C('bsEsims').find({ ...SERVICE, ...routeQ(c), $or: [{ status: { $in: USABLE }, health: { $in: GOOD_HEALTH } }, ...(pendingToo ? [{ status: { $in: ['purchasing', 'provisioning', 'testing'] } }] : [])] }, { projection: { _id: 1, activationDate: 1, createdAt: 1 } }).toArray()
+  const rows = await C('bsEsims').find({ ...SENDERS(c), ...routeQ(c), $or: [{ status: { $in: USABLE }, health: { $in: GOOD_HEALTH } }, ...(pendingToo ? [{ status: { $in: ['purchasing', 'provisioning', 'testing'] } }] : [])] }, { projection: { _id: 1, activationDate: 1, createdAt: 1 } }).toArray()
   // Resting lines that come back before this date ends count as future capacity — prevents buying duplicates
   const dateEnd = new Date(Date.parse(`${date}T00:00:00Z`) + DAY)
-  const resting = !c.reuseResting ? [] : await C('bsEsims').find({ ...SERVICE, ...routeQ(c), status: 'resting', health: { $in: GOOD_HEALTH }, msisdn: { $ne: null }, iccid: { $ne: null }, restUntil: { $ne: null, $lte: dateEnd }, _id: { $nin: rows.map(r => r._id) } }, { projection: { _id: 1, activationDate: 1, createdAt: 1 } }).toArray()
+  const resting = !c.reuseResting ? [] : await C('bsEsims').find({ ...SENDERS(c), ...routeQ(c), status: 'resting', health: { $in: GOOD_HEALTH }, msisdn: { $ne: null }, iccid: { $ne: null }, restUntil: { $ne: null, $lte: dateEnd }, _id: { $nin: rows.map(r => r._id) } }, { projection: { _id: 1, activationDate: 1, createdAt: 1 } }).toArray()
   return [...rows, ...resting].map(e => ({ id: e._id, cap: lineCap(c, lineAge(e.activationDate || e.createdAt, date)) }))
 }
 // Capacity for `date`: per hour (Spenza limit vs lines × per-line rate) and per day (sum of line caps). Dates at least
@@ -1073,7 +1076,10 @@ async function ready() {
   const phoneQ = c.route === 'phones' ? { awaitCheck: { $ne: true }, ...(await onlineLineQ()) } : {}
   const has = async (f) => !paused && !!(await C('bsEsims').countDocuments({ ...lineQ(c), ...f, ...phoneQ }, { limit: 1 }))
   // While the tester line is being bought, replaced or re-checked, tests stay off (they would not use the tester line).
-  const send = await has(SERVICE), tester = await has({ role: 'tester' }), testerBusy = !tester && !!(await C('bsEsims').countDocuments({ role: 'tester', status: { $in: TESTER_BUSY } }, { limit: 1 }))
+  // On a phone gateway the tester sends campaigns too, so "send" = any line that can carry campaign texts right now
+  // (freshSenders: non-monitor, healthy, phone online, under budget, room left) — matching what the engine actually sends with.
+  const send = c.route === 'phones' ? (!paused && (await freshSenders(c)).length > 0) : await has(SERVICE)
+  const tester = await has({ role: 'tester' }), testerBusy = !tester && !!(await C('bsEsims').countDocuments({ role: 'tester', status: { $in: TESTER_BUSY } }, { limit: 1 }))
   // Per-order eSIMs are bought for each order, so campaigns can always be sent; tests and single texts need a test line.
   if (c.perOrderSims) return { paused, send: !paused, one: tester, test: tester }
   // Phones: nothing is down for sale — when no line is delivering right now (phone offline/rebooting, SIM re-checking) but
