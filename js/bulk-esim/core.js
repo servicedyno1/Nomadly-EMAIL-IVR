@@ -762,13 +762,14 @@ async function startCheck(e, kind, round = null, opts = {}) {
 // Customer "not arrived" double-check: force a SIM-to-SIM delivery test from the suspect line to one of OUR other live lines —
 // a real mobile handset, a stronger proof than the Bird toll-free. Runs even in Bird mode. It NEVER clears the suspicion (a plain
 // check text can't carry the campaign's filtered content); it only tells the admin whether the line itself is dead or just filtered.
-async function startPeerDoubleCheck(e) {
+async function startPeerDoubleCheck(e, cid = null) {
   const c = await cfg(), ids = acctIds(c), onSet = c.route === 'phones' ? await onlinePhones() : null
   const usable = (x) => x && x._id !== e._id && x.msisdn && ids.includes(x.account) && (!onSet || !P.isGw(x.account) || onSet.has(devOf(x)))
   const mon = await monitorLine()
   const peer = (usable(mon) ? mon : null) || (await C('bsEsims').find({ _id: { $ne: e._id }, account: { $in: ids }, status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }).toArray()).find(usable)
   if (!peer) return null
   await startCheckWith(e, 'customer_peer', peer)
+  if (cid) await C('bsTests').updateOne({ esimId: e._id, kind: 'customer_peer', result: 'pending' }, { $set: { cid } }) // so a PASS can tell the customer who complained
   return peer
 }
 // A check passed: clear misses, un-pause a suspect line, let a new line join at once, keep a working test line.
@@ -782,7 +783,7 @@ async function checkPassed(e, bt) {
     // raised by real customers must NOT be cleared by it — only the admin (or a number/line replacement) can clear it.
     if (e.suspectReason === 'customer_complaints') {
       await C('bsEsims').updateOne({ _id: e._id }, { $set: { lastCheckOkAt: new Date() } })
-      if (bt.kind === 'customer_peer') alert(`✅ Double-check: ${e._id} ${e.msisdn || ''} CAN deliver a plain text to a real mobile (SIM-to-SIM to ${bt.peer} arrived). So the customer "not arrived" is most likely carrier filtering of the message CONTENT, not a dead line. It stays OUT of the pool — change the number or soften the wording.`)
+      if (bt.kind === 'customer_peer') { alert(`✅ Double-check: ${e._id} ${e.msisdn || ''} CAN deliver a plain text to a real mobile (SIM-to-SIM to ${bt.peer} arrived). So the customer "not arrived" is most likely carrier filtering of the message CONTENT, not a dead line. It stays OUT of the pool — change the number or soften the wording.`); if (bt.cid) await notify(bt.cid, 'delivery', 'n_route_ok', []) }
       else if (await once(`cx-suspect-note:${e._id}`)) alert(`ℹ️ ${e._id} ${e.msisdn || ''}: its check text still reaches ${bt.receiver === 'bird' ? 'Bird' : 'its peer'}, but customers reported it NOT arriving — carrier filtering a self-check can't see. It stays OUT of the send pool until you replace the number/line or clear it.`)
       await reconcilePhoneTester(await cfg()).catch(() => {}) // if it was the tester, hand the role to a line that passed
       return
@@ -2098,7 +2099,7 @@ async function reviewAnswer(id, cid, field, value) {
         // number while this one is out. A self-check can't clear this suspicion (carrier filtering), so admin must replace it.
         let moved = ''
         if (P.isGw(e.account)) { const t = await reconcilePhoneTester(await cfg()).catch(() => null); if (t && t._id !== e._id) moved = ` 🧪 Test line moved to ${t._id} ${t.msisdn || ''} (passed its check).` }
-        const dc = await startPeerDoubleCheck(await C('bsEsims').findOne({ _id: e._id })).catch(() => null)
+        const dc = await startPeerDoubleCheck(await C('bsEsims').findOne({ _id: e._id }), cid).catch(() => null)
         alert(`🚨 ${e._id} ${e.msisdn || ''}${e.role === 'tester' ? ' (was the test line)' : ''}: ${complaints48h} customer "not arrived" complaints in 48 h — marked suspect, OUT of the send pool.${moved} ${dc ? `Running a SIM-to-SIM double-check (→ ${dc._id} ${dc.msisdn}) to confirm whether the line is dead or just content-filtered; result follows.` : 'No second live line to double-check against — replace the number/line.'} Its own check text may still pass — that CANNOT see carrier filtering, so it will NOT rejoin on its own.`)
         incident('customer_suspect', { esimId: e._id, complaints: complaints48h })
       }

@@ -49,7 +49,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     ok(alerts.some(a => /Double-check FAILED: ESIM-BAD.*could not deliver even a plain SIM-to-SIM text/.test(a)), 'admin told the LINE itself is dead (not just content)', alerts.join(' | '))
     ok((await C('bsEsims').findOne({ _id: 'ESIM-BAD' })).health === 'suspect', 'still suspect after a failed double-check')
     // PASS branch: a fresh double-check that DOES round-trip → "content filtering" verdict, still out of the pool
-    await B.startPeerDoubleCheck(await C('bsEsims').findOne({ _id: 'ESIM-BAD' }))
+    await B.startPeerDoubleCheck(await C('bsEsims').findOne({ _id: 'ESIM-BAD' }), 'Nomadly:cust')
     const dc2 = await C('bsTests').findOne({ esimId: 'ESIM-BAD', kind: 'customer_peer', result: 'pending' }, { sort: { at: -1 } })
     const code = dc2.code, wh = (to, from) => B.onWebhook(JSON.stringify({}), {}, { data: { direction: 'inbound', to, from, text: `check ${code}`, messageId: `w_${code}_${to}` } })
     await wh('+12620000002', '+12627659843') // peer ESIM-OK receives (leg 1)
@@ -57,6 +57,8 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
     ok((await C('bsTests').findOne({ _id: dc2._id })).result === 'passed', 'the double-check round-trip passed (line can reach a real mobile)')
     ok((await C('bsEsims').findOne({ _id: 'ESIM-BAD' })).health === 'suspect', 'a PASSED double-check still does NOT bring the line back')
     ok(alerts.some(a => /CAN deliver a plain text to a real mobile.*content/i.test(a)), 'admin told the "not arrived" is likely content filtering, not a dead line', alerts.join(' | '))
+    const note = await C('bsNotify').findOne({ key: 'n_route_ok', chatId: 'cust' })
+    ok(!!note, 'the customer who complained is notified the route works + to soften the wording', JSON.stringify(note))
 
     // A Bird check now PASSES for ESIM-BAD (its SIM can still transmit) — it must NOT come back.
     // The complaints already queued customer_report Bird checks; use the latest pending one.
