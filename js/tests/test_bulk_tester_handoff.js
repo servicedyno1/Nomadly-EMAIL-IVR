@@ -12,7 +12,7 @@ const ok = (c, m, x = '') => { c ? pass++ : fail++; console.log(`${c ? '✅' : '
   const cli = await MongoClient.connect(process.env.MONGO_URL), db = cli.db('test_bse_tester_handoff'); await db.dropDatabase()
   const alerts = []; await B.init({ db, log: () => {}, notifyAdmin: (x) => alerts.push(String(x)) })
   process.env.BULK_ESIM_WORKER = ''; process.env.BULK_ESIM_FAKE_CHECKS = 'manual'
-  await B.setConfig({ quietStart: 0, quietEnd: 24, newSimGraceSec: 0 }, 'test')
+  await B.setConfig({ quietStart: 0, quietEnd: 24, newSimGraceSec: 0, birdCheckNumber: '' }, 'test') // SIM-to-SIM path
   await db.collection('bsConfig').updateOne({ _id: 'route' }, { $set: { value: 'phones' } }, { upsert: true })
   await db.collection('bsWebhooks').insertOne({ at: new Date() })
   const C = (n) => db.collection(n), GW = B.gateway, DEV = 'GW-HO', old = new Date(Date.now() - 40 * 86400e3)

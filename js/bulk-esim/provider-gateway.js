@@ -190,7 +190,8 @@ const http = {
     // New / returned SIM with another SIM in the phone: the phone texts each way between them — once BOTH have registered
     // (a test fired the second a fresh eSIM appears always fails: it isn't on the network yet).
     const want = gotSim || !!d.pairTestPending, ready2 = lines.filter(registered).length >= 2
-    const pairTest = want && ready2
+    const birdOn = !!(await require('./core').cfg()).birdCheckNumber && require('../bird').enabled() // Bird receives the checks — no SIM-to-SIM test
+    const pairTest = want && ready2 && !birdOn
     if (want !== !!d.pairTestPending || pairTest) await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { pairTestPending: want && !ready2 } })
     // Managed (QR-provisioned) phones update themselves silently and can be rebooted from the bot.
     const app = appInfo(), update = d.approved && app && Number(b.versionCode) < app.versionCode ? { versionCode: app.versionCode, url: apkUrl() } : null

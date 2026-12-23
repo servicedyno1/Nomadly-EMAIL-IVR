@@ -36,6 +36,7 @@ async function phone(token, log) {
 ;(async () => {
   const cli = await MongoClient.connect(process.env.MONGO_URL), db = cli.db(process.env.DB_NAME)
   await B.init({ db, log: () => {}, notifyAdmin: () => {} }); delete process.env.BULK_ESIM_WORKER
+  await B.setConfig({ birdCheckNumber: '' }, 'test') // these flows test SIM-to-SIM checks (Bird receiver off)
   const graceWas = (await B.cfg()).newSimGraceSec; await B.setConfig({ newSimGraceSec: 0 }, 'test') // these flows check a new SIM instantly
   const C = (n) => B.db().collection(n)
   await B.claimWorker()

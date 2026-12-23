@@ -28,6 +28,7 @@ async function phone(token, failSub) {
   const cli = await MongoClient.connect(process.env.MONGO_URL)
   const alerts = []
   await B.init({ db: cli.db(process.env.DB_NAME), log: () => {}, notifyAdmin: (m) => alerts.push(m) }); delete process.env.BULK_ESIM_WORKER
+  await B.setConfig({ birdCheckNumber: '' }, 'test') // these flows test SIM-to-SIM checks (Bird receiver off)
   const C = (n) => B.db().collection(n), G = B.gateway
   const prevRoute = (await C('bsConfig').findOne({ _id: 'route' }))?.value || 'spenza'
   let deviceId

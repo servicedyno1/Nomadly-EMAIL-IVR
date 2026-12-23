@@ -10,6 +10,7 @@ const R = String(1000 + Math.floor(Math.random() * 8999)), A = `+1202555${R}`, B
 ;(async () => {
   const cli = await MongoClient.connect(process.env.MONGO_URL), db = cli.db(process.env.DB_NAME), alerts = []
   await B.init({ db, log: () => {}, notifyAdmin: (x) => alerts.push(x) }); delete process.env.BULK_ESIM_WORKER
+  await B.setConfig({ birdCheckNumber: '' }, 'test') // these flows test SIM-to-SIM checks (Bird receiver off)
   const graceWas = (await B.cfg()).newSimGraceSec; await B.setConfig({ newSimGraceSec: 0 }, 'test') // these flows check a new SIM instantly
   const C = (n) => db.collection(n), G = B.gateway, since = (n) => alerts.slice(n).join('\n')
   const prevRoute = (await C('bsConfig').findOne({ _id: 'route' }))?.value || 'spenza'
