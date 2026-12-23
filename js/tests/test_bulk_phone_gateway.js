@@ -36,6 +36,7 @@ async function phone(token, log) {
 ;(async () => {
   const cli = await MongoClient.connect(process.env.MONGO_URL), db = cli.db(process.env.DB_NAME)
   await B.init({ db, log: () => {}, notifyAdmin: () => {} }); delete process.env.BULK_ESIM_WORKER
+  const graceWas = (await B.cfg()).newSimGraceSec; await B.setConfig({ newSimGraceSec: 0 }, 'test') // these flows check a new SIM instantly
   const C = (n) => B.db().collection(n)
   await B.claimWorker()
   const prevRoute = (await C('bsConfig').findOne({ _id: 'route' }))?.value || 'spenza'
@@ -153,6 +154,7 @@ async function phone(token, log) {
     await C('bsEsims').updateMany({ _id: { $in: ids } }, { $set: { status: 'replaced', note: 'gateway test cleanup' } })
     await C('bsMessages').updateMany({ esimId: { $in: ids }, status: 'queued' }, { $set: { status: 'expired', note: 'gateway test cleanup' } })
     await C('bsGwDevices').updateMany({ model: 'Pixel 7a', name: 'Pixel-1' }, { $set: { removed: true, approved: false } })
+    await B.setConfig({ newSimGraceSec: graceWas ?? 75 }, 'test')
     console.log(`\n${pass} passed, ${fail} failed`); await cli.close(); process.exit(fail ? 1 : 0)
   }
 })()

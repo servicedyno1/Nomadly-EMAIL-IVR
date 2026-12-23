@@ -158,6 +158,8 @@ async function auth(req) {
   return t ? C('bsGwDevices').findOne({ tokenHash: hash(t), removed: { $ne: true } }) : null
 }
 const deny = { status: 401, body: { error: 'unknown device' } }
+// A SIM is ready for texting once the phone reports its number on a real network (not "No service"/emergency/searching).
+const registered = (l) => !!(l && l.number && !/no service|emergency|searching|sim not|absent/i.test(l.carrier || '')) // no carrier reported (older app) = assume registered
 const KIND = { 1: 'temporary', 2: 'temporary', 4: 'temporary', 5: 'rate', 100: 'temporary' } // Android SmsManager result codes; 100 = SIM gone or number changed (app refused to send)
 const http = {
   // No login: the phone announces itself, then waits until an admin approves it (/bulkphones approve GW-…).
@@ -182,9 +184,14 @@ const http = {
     const gotSim = simChange(d, lines)
     await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { lines, ...(lines.length ? { lastLines: lines } : {}), lastSeen: new Date(), battery: Number(b.battery ?? -1), charging: !!b.charging, signal: lines.reduce((m, l) => (l.signal != null && (m == null || l.signal > m) ? l.signal : m), null), diag: cleanDiag(b.diag), ...(b.selfTest ? { selfTest: cleanSelfTest(b.selfTest) } : {}), appVersion: String(b.appVersion || '').slice(0, 20), versionCode: Number(b.versionCode) || null, managed: !!b.managed, limitControl: !!b.limitControl, smsLimit: b.smsLimit ?? null }, ...(d.rebootReq || d.selfTestReq ? { $unset: { ...(d.rebootReq ? { rebootReq: 1 } : {}), ...(d.selfTestReq ? { selfTestReq: 1 } : {}) } } : {}) })
     if (b.selfTest) { const t = cleanSelfTest(b.selfTest); const ids = await require('./core').simEsimMap(d._id).catch(() => ({})); require('./core').adminAlert(selfTestText({ ...d, lines }, t, ids)); if (d.approved) await require('./core').applySelfTest({ ...d, lines }, t).catch(() => {}) }
-    if (gotSim && d.approved) require('./core').checkNewLines()
-    // New / returned SIM with another numbered SIM in the phone: the phone texts each way between them right now.
-    const pairTest = gotSim && lines.filter(l => l.number).length >= 2
+    // New SIM: check it as soon as it has registered on the network (each heartbeat while a line on this phone is under test).
+    const testing = d.approved && await C('bsEsims').countDocuments({ account: ID, iccid: { $regex: `^gw-${d._id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-` }, status: 'testing' }, { limit: 1 })
+    if ((gotSim || testing) && d.approved) require('./core').checkNewLines()
+    // New / returned SIM with another SIM in the phone: the phone texts each way between them — once BOTH have registered
+    // (a test fired the second a fresh eSIM appears always fails: it isn't on the network yet).
+    const want = gotSim || !!d.pairTestPending, ready2 = lines.filter(registered).length >= 2
+    const pairTest = want && ready2
+    if (want !== !!d.pairTestPending || pairTest) await C('bsGwDevices').updateOne({ _id: d._id }, { $set: { pairTestPending: want && !ready2 } })
     // Managed (QR-provisioned) phones update themselves silently and can be rebooted from the bot.
     const app = appInfo(), update = d.approved && app && Number(b.versionCode) < app.versionCode ? { versionCode: app.versionCode, url: apkUrl() } : null
     const smsLimit = Number((await require('./core').cfg()).phoneSmsLimit) || 0
@@ -263,4 +270,4 @@ async function watch(alert, once, onBack) {
   return { approved: approved.length, online: up.length }
 }
 
-module.exports = { selfTestText, cleanSelfTest, tag, appInfo, apkUrl, whyNoLines, watch, ID, isGw, bind, online, onlineLineCount, approvedCount, lineId, deviceOf, deviceIdOf, setDevice, status, http, name: 'phones', MAX_ACCOUNTS: 1, dry, configured: () => true, sharedMain: () => false, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription: ok, credit, plan, provision, replaceNumber, setSms: ok, assign: ok, registerWebhook, norm }
+module.exports = { selfTestText, cleanSelfTest, tag, appInfo, apkUrl, whyNoLines, watch, ID, isGw, bind, online, onlineLineCount, approvedCount, lineId, deviceOf, deviceIdOf, setDevice, status, http, name: 'phones', MAX_ACCOUNTS: 1, dry, configured: () => true, sharedMain: () => false, accounts, smsRate, sendSms, listSims, getSim, serviceState, subscription, cancelSubscription: ok, credit, plan, provision, replaceNumber, setSms: ok, assign: ok, registerWebhook, norm, registered }

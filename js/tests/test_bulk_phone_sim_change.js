@@ -10,6 +10,7 @@ const R = String(1000 + Math.floor(Math.random() * 8999)), A = `+1202555${R}`, B
 ;(async () => {
   const cli = await MongoClient.connect(process.env.MONGO_URL), db = cli.db(process.env.DB_NAME), alerts = []
   await B.init({ db, log: () => {}, notifyAdmin: (x) => alerts.push(x) }); delete process.env.BULK_ESIM_WORKER
+  const graceWas = (await B.cfg()).newSimGraceSec; await B.setConfig({ newSimGraceSec: 0 }, 'test') // these flows check a new SIM instantly
   const C = (n) => db.collection(n), G = B.gateway, since = (n) => alerts.slice(n).join('\n')
   const prevRoute = (await C('bsConfig').findOne({ _id: 'route' }))?.value || 'spenza'
   const hb = (tok, lines) => G.http.heartbeat({ headers: { authorization: `Bearer ${tok}` }, body: { lines, appVersion: '1.7', versionCode: 8 } })
@@ -92,6 +93,7 @@ const R = String(1000 + Math.floor(Math.random() * 8999)), A = `+1202555${R}`, B
   } catch (e) { fail++; console.log('❌ crashed', e.stack) } finally {
     await B.setRoute(prevRoute).catch(() => {})
     if (dev) { await C('bsGwDevices').deleteOne({ _id: dev }); const ids = (await C('bsEsims').find({ iccid: new RegExp(`^gw-${dev}-`) }).toArray()).map(x => x._id); await C('bsEsims').deleteMany({ _id: { $in: ids } }); await C('bsTests').deleteMany({ esimId: { $in: ids } }); await C('bsMessages').deleteMany({ esimId: { $in: ids } }) }
+    await B.setConfig({ newSimGraceSec: graceWas ?? 75 }, 'test')
     console.log(`\n${pass} passed, ${fail} failed`); await cli.close(); process.exit(fail ? 1 : 0)
   }
 })()
