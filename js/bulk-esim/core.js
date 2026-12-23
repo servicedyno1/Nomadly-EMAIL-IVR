@@ -759,6 +759,18 @@ async function startCheck(e, kind, round = null, opts = {}) {
   if (!peer) return startCheckWith(e, kind, aux, round)
   return startCheckWith(e, kind, peer, round)
 }
+// Customer "not arrived" double-check: force a SIM-to-SIM delivery test from the suspect line to one of OUR other live lines —
+// a real mobile handset, a stronger proof than the Bird toll-free. Runs even in Bird mode. It NEVER clears the suspicion (a plain
+// check text can't carry the campaign's filtered content); it only tells the admin whether the line itself is dead or just filtered.
+async function startPeerDoubleCheck(e) {
+  const c = await cfg(), ids = acctIds(c), onSet = c.route === 'phones' ? await onlinePhones() : null
+  const usable = (x) => x && x._id !== e._id && x.msisdn && ids.includes(x.account) && (!onSet || !P.isGw(x.account) || onSet.has(devOf(x)))
+  const mon = await monitorLine()
+  const peer = (usable(mon) ? mon : null) || (await C('bsEsims').find({ _id: { $ne: e._id }, account: { $in: ids }, status: { $in: USABLE }, health: { $in: GOOD_HEALTH }, msisdn: { $ne: null } }).toArray()).find(usable)
+  if (!peer) return null
+  await startCheckWith(e, 'customer_peer', peer)
+  return peer
+}
 // A check passed: clear misses, un-pause a suspect line, let a new line join at once, keep a working test line.
 async function checkPassed(e, bt) {
   await C('bsEsims').updateOne({ _id: e._id }, { $set: { recvMiss: 0, sendMiss: 0, lastCheckOkAt: new Date(), checkedSubmitted: e.stats?.submitted || 0, awaitCheck: null, reconnectMiss: 0 } })
@@ -770,7 +782,8 @@ async function checkPassed(e, bt) {
     // raised by real customers must NOT be cleared by it — only the admin (or a number/line replacement) can clear it.
     if (e.suspectReason === 'customer_complaints') {
       await C('bsEsims').updateOne({ _id: e._id }, { $set: { lastCheckOkAt: new Date() } })
-      if (await once(`cx-suspect-note:${e._id}`)) alert(`ℹ️ ${e._id} ${e.msisdn || ''}: its check text still reaches ${bt.receiver === 'bird' ? 'Bird' : 'its peer'}, but customers reported it NOT arriving — carrier filtering a self-check can't see. It stays OUT of the send pool until you replace the number/line or clear it.${e.role === 'tester' ? '' : ''}`)
+      if (bt.kind === 'customer_peer') alert(`✅ Double-check: ${e._id} ${e.msisdn || ''} CAN deliver a plain text to a real mobile (SIM-to-SIM to ${bt.peer} arrived). So the customer "not arrived" is most likely carrier filtering of the message CONTENT, not a dead line. It stays OUT of the pool — change the number or soften the wording.`)
+      else if (await once(`cx-suspect-note:${e._id}`)) alert(`ℹ️ ${e._id} ${e.msisdn || ''}: its check text still reaches ${bt.receiver === 'bird' ? 'Bird' : 'its peer'}, but customers reported it NOT arriving — carrier filtering a self-check can't see. It stays OUT of the send pool until you replace the number/line or clear it.`)
       await reconcilePhoneTester(await cfg()).catch(() => {}) // if it was the tester, hand the role to a line that passed
       return
     }
@@ -928,6 +941,16 @@ async function checkTimeouts(c) {
   }
   for (const t of due) {
     const result = t.legs?.out ? 'no_return' : 'no_delivery'
+    // Customer "not arrived" SIM-to-SIM double-check: diagnose only, never run it through the generic suspect/retire/recheck path
+    // (the line is already suspect from the complaints). A miss here means the line itself isn't delivering, not just content.
+    if (t.kind === 'customer_peer') {
+      await C('bsTests').updateOne({ _id: t._id }, { $set: { result } })
+      if (t.round) await finishRound()
+      const e = await C('bsEsims').findOne({ _id: t.esimId })
+      incident('customer_peer_failed', { esimId: t.esimId, peer: t.peer, result })
+      if (e) alert(`⛔ Double-check FAILED: ${e._id} ${e.msisdn || ''} could not deliver even a plain SIM-to-SIM text to our own line ${t.peer} — the LINE itself is not delivering (not just message content). Replace the number/line. It is already out of the pool.`)
+      continue
+    }
     // The partner is a brand-new SIM that hasn't proven itself: a miss says nothing about this (proven) line — void it, no miss.
     const pr = t.peer ? await C('bsEsims').findOne({ _id: t.peer }, { projection: { status: 1, lastCheckOkAt: 1 } }) : null, me = await C('bsEsims').findOne({ _id: t.esimId }, { projection: { status: 1 } })
     if (pr && pr.status === 'testing' && me && me.status !== 'testing') { await C('bsTests').updateOne({ _id: t._id }, { $set: { result: 'void_peer_unproven', voided: true } }); if (t.round) await finishRound(); continue }
@@ -2075,7 +2098,8 @@ async function reviewAnswer(id, cid, field, value) {
         // number while this one is out. A self-check can't clear this suspicion (carrier filtering), so admin must replace it.
         let moved = ''
         if (P.isGw(e.account)) { const t = await reconcilePhoneTester(await cfg()).catch(() => null); if (t && t._id !== e._id) moved = ` 🧪 Test line moved to ${t._id} ${t.msisdn || ''} (passed its check).` }
-        alert(`🚨 ${e._id} ${e.msisdn || ''}${e.role === 'tester' ? ' (was the test line)' : ''}: ${complaints48h} customer "not arrived" complaints in 48 h — marked suspect, OUT of the send pool.${moved} Its check text may still pass — a self-check CANNOT see carrier filtering, so it will NOT rejoin on its own. Replace the number/line.`)
+        const dc = await startPeerDoubleCheck(await C('bsEsims').findOne({ _id: e._id })).catch(() => null)
+        alert(`🚨 ${e._id} ${e.msisdn || ''}${e.role === 'tester' ? ' (was the test line)' : ''}: ${complaints48h} customer "not arrived" complaints in 48 h — marked suspect, OUT of the send pool.${moved} ${dc ? `Running a SIM-to-SIM double-check (→ ${dc._id} ${dc.msisdn}) to confirm whether the line is dead or just content-filtered; result follows.` : 'No second live line to double-check against — replace the number/line.'} Its own check text may still pass — that CANNOT see carrier filtering, so it will NOT rejoin on its own.`)
         incident('customer_suspect', { esimId: e._id, complaints: complaints48h })
       }
     }
@@ -2906,4 +2930,4 @@ const db = () => S.db
 // Live (non-simulated) use needs the shared database so all bots use one pool and one Spenza rate limit.
 const configured = () => P.configured() && (P.dry() || !!process.env.BULK_ESIM_MONGO_URL)
 orders = require('./orders').createOrders({ C, P, DAY, HOUR, GONE, USABLE, lock, unlock, setEsim, setBooking, provisionOne, cancelBooking, notify, alert, audit, esc, userTag, planCost: () => planCost(), log: (m) => (S?.log || console.log)(m) })
-module.exports = { birdCheckNumber: async () => { const c = await cfg(); return birdCheck(c) ? c.birdCheckNumber : null }, keptOf, unlockReplies, unlockQuote, againFrom, followUps, nextSteps, repliersOf, checkNewLines, reconcilePhoneTester, segs, lineFailed, recheckPaused, campaignsClosed, setCampaignsClosed, joinWaitlist, onWaitlist, waitlistCount, notifyWaitlist, phoneToday, recordStatus, setRoute, gateway: GW, REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, checkDigest, checkRound, finishRound, applySelfTest, simEsimMap, pollBirdChecks, spendLine, spentLines, spentRemind, noSenderRemind, forceToBudget, recentlyLive, holdSpent, pickEsim, syncAccount, freshSenders, phoneBack, awaitRetry, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
+module.exports = { startPeerDoubleCheck, birdCheckNumber: async () => { const c = await cfg(); return birdCheck(c) ? c.birdCheckNumber : null }, keptOf, unlockReplies, unlockQuote, againFrom, followUps, nextSteps, repliersOf, checkNewLines, reconcilePhoneTester, segs, lineFailed, recheckPaused, campaignsClosed, setCampaignsClosed, joinWaitlist, onWaitlist, waitlistCount, notifyWaitlist, phoneToday, recordStatus, setRoute, gateway: GW, REPLY_PRICE, replyBill, dutyTester, resumeEmail, verifiedEmail: (cid) => orders.verifiedEmail(cid), setEmail: (cid, email) => orders.setEmail(cid, email), orderSweep: async () => orders.sweep(await cfg()), restOrder: async (id) => orders.rest(id, await cfg()), etParts, etToUtc, fmtEt, etToday, etAvailability, provisionCheck, applyValidation, saveList, savedLists, renameList, VAL_RATE, orderOrQueue, processLineQueue, replaceEsim, altLine, promoteTester, lineUsage, dailyTesterRenumber, aiTips, testFeedback, testBarred, oneGuardList, oneGuardSet, adminAlert: alert, dueReviews, reviewAnswer, singleTextMode, savePendingText, clearPendingText, duePendingTexts, claimPendingText, releasePendingText, dueWinbacks, winbackTake, winbackGive, WINBACK, SINGLE_TEXT_PRICE, SINGLE_TEXT_MIN_BALANCE, warmUp, volumeChecks, warmBookings, checkTimeouts, checkDigest, checkRound, finishRound, applySelfTest, simEsimMap, pollBirdChecks, spendLine, spentLines, spentRemind, noSenderRemind, forceToBudget, recentlyLive, holdSpent, pickEsim, syncAccount, freshSenders, phoneBack, awaitRetry, ready, lineReady, acctOpen, linksIn: (t) => [...linkToks(t), ...(String(t).match(PHONE_G) || []).filter(hasPhone)], screenContent, linkSweep, onlyLinkOrPhone, splitVersions, checkNumbers, setLookup, swapIn, OPT, MAX_PARTS, testOffer, testQuota, testCheck, testStatus, creditStatus, contentHash, bodyOf, aiVariants, setReplies, replyImpact, claimWorker, whenOptions, sendWindow, oneLeft, onStatus, dlrWatch, undeliveredSwap, replyRoute, numberBusy, discountFor, acctRoom, adviseAccounts, ratePerMin, acctMaxLines, setAccount, paceByHeaders, stuckLines, nextFreeDay, cancelDead, ensureRoles, roleCount, bootstrap, startCheck, preUse, dueCheck, monitorLine, monitorCount, plan, demandModel, maxLines, dayCeiling, lineHistory, lineLog, provisionFor, capacity, linesShort, lineCap, lineAge, forecast, provisionMany, autoReplace, unmetDemand, checkContent, hasLinkOrPhone, refundUnsent, expireStale, init, db, configured, cfg, DEFAULTS, cidOf, customer, usage, createCampaign, parseContacts, testSend, createBooking, confirmBooking, cancelBooking, availability, sendOne, onWebhook, registerWebhook, report, overview, setConfig, setCustomer, provisionOne, healthCheck, syncInventory, creditWatch, pause, closed, closedCached, resume, state, addEsim, setEsim, tick, autoscale, finishCampaigns, segs, normPhone, backfillIdentity }
