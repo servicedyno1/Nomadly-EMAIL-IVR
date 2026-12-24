@@ -764,8 +764,18 @@ async function verifyAntibotIPFix(results) {
 /**
  * Add a root redirect to .htaccess (only when we're sure about the target)
  */
+// Percent-encode a '/'-delimited path so it is a single safe token in a
+// RewriteRule target. A literal space (or other whitespace) would otherwise
+// be read by Apache as the flags separator and corrupt the rule — folders
+// like "/First Financial Bank/processing/" must become "/First%20Financial%20Bank/processing/".
+function encodeRedirectTarget(p) {
+  return String(p).split('/').map(seg => encodeURIComponent(seg)).join('/')
+}
+
 async function addRootRedirect(cpUsername, targetPath) {
   if (!whmApi) throw new Error('WHM not configured')
+
+  targetPath = encodeRedirectTarget(targetPath)
 
   // Read current .htaccess
   const readRes = await whmApi.get('/cpanel', {

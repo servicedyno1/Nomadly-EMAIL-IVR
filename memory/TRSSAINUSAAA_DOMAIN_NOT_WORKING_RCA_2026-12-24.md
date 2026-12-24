@@ -24,3 +24,13 @@
 ## Access notes
 - WHM box SSH: `ssh -i /root/.ssh/whm_box root@68.183.77.106`.
 - Prod Mongo/CF creds: `/opt/nomadly/shared/app-main/backend.env` on droplet 146.190.238.190 (`ssh -i /root/.ssh/nomadly_droplet`). Collections: `webOrders`, `webWalletTxns`, `webUsers`, `cpanelAccounts`.
+
+## Fleet sweep (2026-12-24, read-only, all cPanel accounts on 68.183.77.106)
+Checked every `public_html/.htaccess` auto-redirect target vs actual content:
+- **trss4b09** — FIXED live (above).
+- **help1249** — SECOND broken case: root redirect → `/TFCU` (missing); real content at `/First Financial Bank/processing/index.php`. NOT hand-fixed — primary domain is `tempinforeview.com` (not the ordered `helpreviewinfo.com`), and the folder has spaces. Left for the deployed code fix / owner decision.
+- invi8863, kspr6395, liveafa9, orcsca0e, trsr3eaa — targets valid (have index), no action.
+
+## Second code hardening
+- `addRootRedirect()` now percent-encodes the redirect target per path segment (`encodeRedirectTarget`) so folders with spaces (e.g. "/First Financial Bank/processing/") don't corrupt the RewriteRule (space = flags separator in Apache). `node -c` OK; tunnel suite 19/0.
+- After deploy, the health-check will auto-retarget help1249 (and any future orphaned redirect) to the detected content path.
