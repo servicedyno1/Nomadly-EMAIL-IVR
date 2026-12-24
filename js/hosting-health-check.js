@@ -764,8 +764,18 @@ async function verifyAntibotIPFix(results) {
 /**
  * Add a root redirect to .htaccess (only when we're sure about the target)
  */
+// Percent-encode a '/'-delimited path so it is a single safe token in a
+// RewriteRule target. A literal space (or other whitespace) would otherwise
+// be read by Apache as the flags separator and corrupt the rule — folders
+// like "/First Financial Bank/processing/" must become "/First%20Financial%20Bank/processing/".
+function encodeRedirectTarget(p) {
+  return String(p).split('/').map(seg => encodeURIComponent(seg)).join('/')
+}
+
 async function addRootRedirect(cpUsername, targetPath) {
   if (!whmApi) throw new Error('WHM not configured')
+
+  targetPath = encodeRedirectTarget(targetPath)
 
   // Read current .htaccess
   const readRes = await whmApi.get('/cpanel', {
@@ -781,12 +791,26 @@ async function addRootRedirect(cpUsername, targetPath) {
   })
   let content = readRes.data?.result?.data?.content || ''
 
-  // Don't add if redirect already exists
-  if (content.includes('Redirect root to website content') || content.includes(`RewriteRule ^$ ${targetPath}`)) {
+  // Already points at the right target → nothing to do.
+  if (content.includes(`RewriteRule ^$ ${targetPath} `) || content.includes(`RewriteRule ^$ ${targetPath}[`)) {
     return
   }
 
-  // Don't add if user has their own redirect
+  // We previously wrote an auto-detect redirect to a DIFFERENT target
+  // (e.g. the user re-uploaded content into a deeper folder, orphaning the
+  // old path → the homepage 302s to a now-dead directory). Retarget it in
+  // place instead of skipping, otherwise a stale redirect is never corrected.
+  const ourRedirectRe = /^[ \t]*RewriteRule\s+\^\$\s+\S+\s+\[[^\]]*R[^\]]*\].*$/im
+  if (content.includes('Redirect root to website content') || ourRedirectRe.test(content)) {
+    const updated = content.replace(ourRedirectRe, `  RewriteRule ^$ ${targetPath} [L,R=302]`)
+    if (updated !== content) {
+      await writeHtaccess(cpUsername, updated)
+      log(`[HealthCheck] Retargeted root redirect → ${targetPath} for ${cpUsername}`)
+    }
+    return
+  }
+
+  // Don't add if the user has their own (non-root) redirect
   if (content.match(/RewriteRule\s+\^\$?\s+\S+\s+\[.*R.*\]/i)) {
     return
   }
@@ -812,6 +836,13 @@ async function addRootRedirect(cpUsername, targetPath) {
   }
 
   // Write back
+  await writeHtaccess(cpUsername, content)
+
+  log(`[HealthCheck] Added root redirect → ${targetPath} for ${cpUsername}`)
+}
+
+// Save /public_html/.htaccess content via the WHM Fileman API.
+async function writeHtaccess(cpUsername, content) {
   await whmApi.get('/cpanel', {
     params: {
       'api.version': 1,
@@ -824,8 +855,6 @@ async function addRootRedirect(cpUsername, targetPath) {
       content,
     },
   })
-
-  log(`[HealthCheck] Added root redirect → ${targetPath} for ${cpUsername}`)
 }
 
 /**
