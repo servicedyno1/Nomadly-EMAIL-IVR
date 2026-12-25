@@ -37,6 +37,9 @@ const USABLE = ['active', 'available', 'allocated']
 const GOOD_HEALTH = ['healthy', 'degraded']
 const PLAN_GONE = /SUBSCRIPTION_NOT_FOUND|No active or cancel-scheduled subscription/i
 const GONE = ['replaced', 'failed', 'expired', 'retired', 'released']
+// A conclusively-failed gateway line (SIM sat in the phone and never delivered) gets at most this many automatic second
+// chances before it stops being auto-revived every sync. Prevents the test→fail→retire→revive loop on a dead line.
+const REVIVE_MAX = 1
 const AUX = ['monitor', 'tester']
 const SERVICE = { role: { $nin: AUX } }
 // Lines that carry campaign texts: on a phone gateway the tester sends campaigns too (both SIMs), so only the monitor is
@@ -452,11 +455,15 @@ async function syncAccount(sims, account, c0) {
     await C('bsEsims').updateOne({ _id: e._id }, { $set: set })
     if (e.status === 'provisioning' && msisdn) await setEsim(e._id, 'testing')
     // A phone SIM put back after it failed its checks (e.g. SIM-to-SIM era) gets a fresh chance too — unless its budget is used up.
-    const back = e.status === 'retired' || (P.isGw(account) && e.status === 'failed' && (e.campaignSent || 0) < c0.phoneLineBudget)
+    // But a failed line whose SIM never actually left the phone must NOT be revived on every sync: that loops forever
+    // (test → fail → retire → revive → …). Allow at most REVIVE_MAX automatic second chances; after that it is conclusively
+    // dead and only an explicit admin /bulkdc can retest it. Genuine SIM removal→return goes through the 'retired' path below.
+    const failedRevivable = P.isGw(account) && e.status === 'failed' && (e.campaignSent || 0) < c0.phoneLineBudget && (e.reviveTries || 0) < REVIVE_MAX
+    const back = e.status === 'retired' || failedRevivable
     if (back && msisdn) {
       // A returning line proves itself again: earlier passes don't count, old health is cleared so the instant check picks it up.
       await C('bsTests').updateMany({ esimId: e._id, type: 'check', kind: 'pre_use', result: { $in: ['passed', 'no_delivery', 'no_return'] } }, { $set: { result: 'superseded' } })
-      await setEsim(e._id, 'testing', { note: 'account re-connected', recvMiss: 0, sendMiss: 0, apiFails: 0, health: 'unknown' }); alert(`♻️ ${e._id} ${msisdn} is back (${P.isGw(account) ? `its SIM is in the phone again${e.status === 'failed' ? ' — it failed its check before' : ''}` : `Spenza ${acctLabel(account)} re-connected`}) — re-checking it${birdCheck(c0) ? ` via Bird ${c0.birdCheckNumber}` : ''} before use.`) }
+      await setEsim(e._id, 'testing', { note: 'account re-connected', recvMiss: 0, sendMiss: 0, apiFails: 0, health: 'unknown', ...(failedRevivable ? { reviveTries: (e.reviveTries || 0) + 1 } : { reviveTries: 0 }) }); alert(`♻️ ${e._id} ${msisdn} is back (${P.isGw(account) ? `its SIM is in the phone again${e.status === 'failed' ? ' — it failed its check before' : ''}` : `Spenza ${acctLabel(account)} re-connected`}) — re-checking it${birdCheck(c0) ? ` via Bird ${c0.birdCheckNumber}` : ''} before use.`) }
   }
   if (P.isGw(account)) await retireMissing(sims, account)
 }
