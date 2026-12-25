@@ -1594,22 +1594,25 @@ const generateOriginCACert = async (hostnames, validityDays = 5475) => {
     try { fs.unlinkSync(opensslConf) } catch (_) {}
 
     // 2. Submit CSR to Cloudflare Origin CA API
-    // Note: Cloudflare's Origin CA endpoint has stricter auth than the rest
-    // of the API. Some accounts (especially older ones or multi-user orgs)
-    // require the "X-Auth-User-Service-Key" (Origin CA Key from the CF
-    // dashboard → API Tokens → "Origin CA Key") instead of the Global API Key.
-    // Symptom without it: API replies "zone-name X is not part of your account"
-    // even for zones the same key just created — because CF checks a different
-    // account graph for origin certs.
-    // See 2026-07-08 chatId 8011229362 incident: every new addon domain got
-    // logged as [CF] generateOriginCACert skipped (post-flight) ... not part
-    // of your account. Fix: prefer the User Service Key when configured.
-    const originHeaders = process.env.CLOUDFLARE_ORIGIN_CA_KEY
+    // Cloudflare DEPRECATED the Origin CA Key / "X-Auth-User-Service-Key" auth on
+    // 2026-03-19 (EOL 2026-09-30) — the endpoint now answers it with HTTP 403
+    // "User service key authentication is no longer supported. Use an API token
+    // instead." The supported method is an API Token (Zone → SSL and Certificates →
+    // Edit) sent as a Bearer header. We prefer CLOUDFLARE_API_TOKEN; the old
+    // CLOUDFLARE_ORIGIN_CA_KEY path is kept only as a legacy fallback for accounts
+    // not yet migrated. Without a token, the request would fall back to the Global
+    // API Key, which the Origin CA endpoint rejects as "zone not part of your account".
+    const originHeaders = process.env.CLOUDFLARE_API_TOKEN
       ? {
-          'X-Auth-User-Service-Key': process.env.CLOUDFLARE_ORIGIN_CA_KEY,
+          Authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,
           'Content-Type': 'application/json',
         }
-      : cfHeaders()
+      : process.env.CLOUDFLARE_ORIGIN_CA_KEY
+        ? {
+            'X-Auth-User-Service-Key': process.env.CLOUDFLARE_ORIGIN_CA_KEY,
+            'Content-Type': 'application/json',
+          }
+        : cfHeaders()
     const res = await axios.post(`${CF_BASE_URL}/certificates`, {
       csr,
       hostnames,
@@ -1635,18 +1638,19 @@ const generateOriginCACert = async (hostnames, validityDays = 5475) => {
     return { success: false, error: errMsg }
   } catch (err) {
     const errMsg = err.response?.data?.errors?.[0]?.message || err.message
-    // Fix #10 (defensive): if the API still tells us the zone isn't ours
-    // (e.g. apex was a multi-label TLD we couldn't detect), warn-log + return
-    // a structured no-success result instead of an ERROR-level log.
-    if (/not part of your account/i.test(errMsg) || /zone-name/i.test(errMsg)) {
+    // Fix #10 (defensive): if the API tells us the zone isn't ours, OR rejects the
+    // legacy service-key auth (deprecated 2026-03-19), warn-log + return a structured
+    // no-success result instead of an ERROR-level log.
+    if (/not part of your account/i.test(errMsg) || /zone-name/i.test(errMsg) || /service key authentication is no longer supported/i.test(errMsg)) {
       // Fire a one-shot actionable warning (throttled globally so we don't spam).
       const now = Date.now()
       if (!global.__cf_origin_ca_warn_at || (now - global.__cf_origin_ca_warn_at) > 6 * 60 * 60 * 1000) {
         global.__cf_origin_ca_warn_at = now
         log(`[CF] ⚠️  ORIGIN CA API REJECTED (${errMsg}). ` +
             `Every new addon domain will ship WITHOUT an origin CA cert (weaker CF↔origin TLS). ` +
-            `Fix: set CLOUDFLARE_ORIGIN_CA_KEY env var to your account's Origin CA Key ` +
-            `(Cloudflare dashboard → My Profile → API Tokens → API Keys → Origin CA Key → View).`)
+            `Fix: set CLOUDFLARE_API_TOKEN env var to a Cloudflare API Token with the ` +
+            `"Zone → SSL and Certificates → Edit" permission (Cloudflare dashboard → My Profile → ` +
+            `API Tokens → Create Token). The legacy Origin CA Key / service-key auth was deprecated 2026-03-19.`)
       } else {
         log(`[CF] generateOriginCACert skipped (post-flight) for ${hostnames.join(', ')}: ${errMsg}`)
       }
