@@ -42,6 +42,12 @@ const GONE = ['replaced', 'failed', 'expired', 'retired', 'released']
 const REVIVE_MAX = 1
 const AUX = ['monitor', 'tester']
 const SERVICE = { role: { $nin: AUX } }
+// A conclusively SEND-dead line: it can no longer send, but if its SIM is still in a phone and on a network it can still
+// RECEIVE. Such a line is reused only as the RECEIVE end of a two-way check (a lone healthy line is still provable: its text
+// reaching the dead line proves it can send). The dead line is never scored by that check and never rejoins the sending pool.
+const SEND_DEAD_STATUS = ['failed', 'suspended', 'retired', 'released']
+const SEND_DEAD_HEALTH = ['suspended', 'technically_failed', 'provider_restricted', 'sending_failure', 'plan_missing']
+const sendDead = (x) => !!x && (SEND_DEAD_STATUS.includes(x.status) || SEND_DEAD_HEALTH.includes(x.health))
 // Lines that carry campaign texts: on a phone gateway the tester sends campaigns too (both SIMs), so only the monitor is
 // excluded; on Spenza the tester/monitor are dedicated and never send. Used for customer-facing capacity and send-readiness.
 const SENDERS = (c) => (c.route === 'phones' ? { role: { $ne: 'monitor' } } : SERVICE)
@@ -794,7 +800,20 @@ async function checkPeer(e, opts = {}) {
   // …then any other line still under test: two new lines prove each other instead of joining unchecked.
   const aux = peer ? null : await C('bsEsims').findOne({ _id: { $ne: e._id }, ...acc, role: { $in: AUX }, status: { $in: [...USABLE, 'testing'] }, health: { $in: [...HEALTH, 'unknown'] }, msisdn: { $ne: null } })
     || await C('bsEsims').findOne({ _id: { $ne: e._id }, ...acc, status: 'testing', health: { $in: [...HEALTH, 'unknown'] }, msisdn: { $ne: null } })
-  return peer || aux || null
+  return peer || aux || await recvOnlyPeer(e, ids, onSet) || null
+}
+// Last-resort check partner: no healthy/unproven line is free. A conclusively send-dead line whose SIM is still in a phone and
+// on a network can still RECEIVE, so it serves as the receive-end — the tested line's text reaching it proves the tested line
+// can send. Gateway lines ONLY: there we can confirm the SIM is present + registered (so it genuinely receives) and never risk
+// blaming the tested line for a partner that can't receive. The dead line itself is not scored and stays out of the send pool.
+async function recvOnlyPeer(e, ids, onSet) {
+  const cands = await C('bsEsims').find({ _id: { $ne: e._id }, account: { $in: ids }, msisdn: { $ne: null }, $or: [{ status: { $in: SEND_DEAD_STATUS } }, { health: { $in: SEND_DEAD_HEALTH } }] }).toArray()
+  for (const x of cands) {
+    if (!P.isGw(x.account)) continue
+    if (onSet && !onSet.has(devOf(x))) continue
+    if ((await simState(x)).ok) return x
+  }
+  return null
 }
 // Customer "not arrived" double-check: force a SIM-to-SIM delivery test from the suspect line to one of OUR other live lines —
 // a real mobile handset, a stronger proof than the Bird toll-free. Runs even in Bird mode. It NEVER clears the suspicion (a plain
@@ -810,7 +829,7 @@ async function startPeerDoubleCheck(e, cid = null, refund = 0, kind = 'customer_
   const cands = []
   for (const x of found) if ((await simState(x)).ok) cands.push(x) // never a SIM pulled from the phone or without mobile service
   cands.sort((a, b) => (a.status === 'testing') - (b.status === 'testing'))
-  const peer = (usable(mon) ? mon : null) || cands.find(x => x.health !== 'suspect') || cands[0]
+  const peer = (usable(mon) ? mon : null) || cands.find(x => x.health !== 'suspect') || cands[0] || await recvOnlyPeer(e, ids, onSet)
   if (!peer) return null
   await startCheckWith(e, kind, peer, null, pair)
   if (cid) await C('bsTests').updateOne({ esimId: e._id, kind, result: 'pending' }, { $set: { cid, refund: refund || 0 } }) // so a PASS can tell the customer, a FAIL can refund them
@@ -1003,8 +1022,9 @@ const checkText = (code, leg) => { const pool = leg === 'reply' ? CHECK_REPLY : 
 const checkCodes = (text) => [...new Set((String(text || '').toLowerCase().match(/[0-9a-f]{6}/g) || []))]
 async function startCheckWith(e, kind, peer, round = null, pair = null) {
   const code = crypto.randomBytes(3).toString('hex'), auto = P.dry() && process.env.BULK_ESIM_FAKE_CHECKS !== 'manual'
+  const recvOnly = sendDead(peer) // partner can only RECEIVE — its arrival alone proves this line can send; no reply is expected
   const md = msgDoc({ cid: 'system:health', to: peer.msisdn, body: checkText(code, 'ping'), priority: 2, esimId: e._id, system: true })
-  await C('bsTests').insertOne({ esimId: e._id, peer: peer._id, msgId: md._id, type: 'check', kind, code, ...(round ? { round } : {}), ...(pair && !auto ? { pair } : {}), legs: { out: auto, back: auto }, result: auto ? 'passed' : 'pending', at: new Date(), ...(auto ? { at2: new Date() } : {}) })
+  await C('bsTests').insertOne({ esimId: e._id, peer: peer._id, msgId: md._id, type: 'check', kind, code, ...(round ? { round } : {}), ...(pair && !auto ? { pair } : {}), ...(recvOnly ? { recvOnly: true } : {}), legs: { out: auto, back: auto }, result: auto ? 'passed' : 'pending', at: new Date(), ...(auto ? { at2: new Date() } : {}) })
   await C('bsMessages').insertOne(md)
   if (auto) { await C('bsEsims').updateOne({ _id: e._id }, { $set: { recvMiss: 0, sendMiss: 0, lastCheckOkAt: new Date(), checkedSubmitted: e.stats?.submitted || 0, awaitCheck: null, reconnectMiss: 0 } }); await checkAlert(e, { kind, round }, 'passed'); return 'passed' }
   return 'pending'
@@ -1111,6 +1131,14 @@ async function checkTimeouts(c) {
     due.splice(0, due.length, ...due.filter(t => t.receiver === 'bird'))
   }
   for (const t of due) {
+    // Receive-only partner: its arrival (out leg) is the whole proof — the tested line can send. No reply is ever expected, so a
+    // timeout with the out leg already in is a PASS, not a "reply never came back". (Normally handled live by the webhook; this
+    // is the safety net.) If the out leg never arrived, it stays a real no_delivery below — the tested line genuinely couldn't send.
+    if (t.recvOnly && t.legs?.out) {
+      await C('bsTests').updateOne({ _id: t._id }, { $set: { result: 'passed', soloPass: true, ...(t.at2 ? {} : { at2: new Date() }) } })
+      const e0 = await C('bsEsims').findOne({ _id: t.esimId }); if (e0) await checkPassed(e0, { ...t, result: 'passed' })
+      if (t.round) await finishRound(); continue
+    }
     const result = t.legs?.out ? 'no_return' : 'no_delivery'
     // The SIM was taken out of the phone while its check was waiting: nothing to conclude and nothing to tell — a "failed"
     // result about a SIM that is no longer there only confuses the admin. Not counted, no alert.
@@ -1218,7 +1246,7 @@ async function stepsText(t) {
     const p = await C('bsEsims').findOne({ _id: x.peer }, { projection: { msisdn: 1, status: 1, health: 1 } })
     // SIM-to-SIM miss while THIS line's own send path (Bird) passed and the partner is down → blame the partner, not this line.
     const partnerDown = FAILED.includes(x.result) && birdOk && (await partnerBad(x))
-    parts.push(`SIM-to-SIM → ${x.peer} ${p?.msisdn || ''} ${ok ? `✅${secs(x)}` : pend ? '⏳ waiting' : partnerDown ? `⚠️ inconclusive — partner ${x.peer} is down (this line's own send passed)` : FAILED.includes(x.result) ? `❌ ${x.sendError ? `the phone couldn't send it (${esc(x.sendError)})` : x.result === 'no_return' ? 'arrived, but the reply never came back' : 'text never arrived'}` : `⏸ not counted (${VOID_WHY[x.result] || String(x.result).replace(/_/g, ' ')})`}`)
+    parts.push(`SIM-to-SIM → ${x.peer} ${p?.msisdn || ''} ${ok ? `✅${secs(x)}${x.recvOnly ? ' (partner receive-only — this line\u2019s send proven)' : ''}` : pend ? '⏳ waiting' : partnerDown ? `⚠️ inconclusive — partner ${x.peer} is down (this line's own send passed)` : FAILED.includes(x.result) ? `❌ ${x.sendError ? `the phone couldn't send it (${esc(x.sendError)})` : x.result === 'no_return' ? 'arrived, but the reply never came back' : 'text never arrived'}` : `⏸ not counted (${VOID_WHY[x.result] || String(x.result).replace(/_/g, ' ')})`}`)
   }
   if (all.length === 1 && all[0].receiver === 'bird') parts.push('SIM-to-SIM — no second line to test with')
   return parts.join(' · ')
@@ -1240,7 +1268,7 @@ async function checkAlert(e, t, result, force = false) {
   const who = `${e._id} ${e.msisdn || ''} (${e.role || 'service'})`, kd = CHECK_KIND[t?.kind] || t?.kind || 'check'
   if (t?.pair) return alert(`${await stepsIcon(t)} ${who} · 2-step: ${await stepsText(t)} · ${kd}`)
   if (t?.receiver === 'bird') return alert(`${ok ? '✅' : '❌'} ${who} · ${ok ? passWhy(t) : missWhy(t, result)} · ${kd}`)
-  if (ok && t?.peer) { const p = await C('bsEsims').findOne({ _id: t.peer }, { projection: { msisdn: 1 } }); return alert(`✅ ${who} · SIM-to-SIM: delivered to ${t.peer} ${p?.msisdn || ''} and it replied${t.at2 ? ` in ${Math.max(1, Math.round((new Date(t.at2) - new Date(t.at)) / 1000))}s` : ''} · ${kd}`) }
+  if (ok && t?.peer) { const p = await C('bsEsims').findOne({ _id: t.peer }, { projection: { msisdn: 1 } }); return alert(`✅ ${who} · SIM-to-SIM: delivered to ${t.peer} ${p?.msisdn || ''}${t.recvOnly ? ' (receive-only partner — this line\u2019s send proven)' : ' and it replied'}${t.at2 ? ` in ${Math.max(1, Math.round((new Date(t.at2) - new Date(t.at)) / 1000))}s` : ''} · ${kd}`) }
   alert(`${ok ? '✅' : '⚠️'} Check ${ok ? 'passed' : `missed (${result === 'no_return' ? 'reply never came back' : 'text never arrived'})`} · ${who} · ${kd}`)
 }
 // Check round: every usable line is delivery-checked at the same time (every testEveryHours, or when a customer opens BulkSMS
@@ -2826,7 +2854,18 @@ async function onWebhook(raw, headers, body, { verified = false } = {}) {
       // First leg: the sending line (peer) is the one under test → it arrived, so answer naturally to prove this line can receive too.
       const out = await C('bsTests').findOneAndUpdate({ type: 'check', code, esimId: { $in: fromIds }, result: 'pending' }, { $set: { 'legs.out': true } })
       const ot = out?.value !== undefined ? out.value : out
-      if (ot) { handled = true; await C('bsMessages').insertOne(msgDoc({ cid: 'system:health', to: x.from, body: checkText(code, 'reply'), priority: 2, esimId: ot.peer || e._id, system: true })); break }
+      if (ot) {
+        handled = true
+        if (ot.recvOnly) {
+          // The partner can only receive (send-dead): its arrival alone proves the tested line can send. Pass now — no reply is
+          // expected back, and the dead partner is not scored and not rejoined to the pool.
+          await C('bsTests').updateOne({ _id: ot._id }, { $set: { result: 'passed', soloPass: true, at2: new Date() } })
+          await checkPassed((await C('bsEsims').findOne({ _id: ot.esimId })) || e, { ...ot, result: 'passed', 'legs': { ...ot.legs, out: true } })
+        } else {
+          await C('bsMessages').insertOne(msgDoc({ cid: 'system:health', to: x.from, body: checkText(code, 'reply'), priority: 2, esimId: ot.peer || e._id, system: true }))
+        }
+        break
+      }
     }
     await C('bsWebhooks').updateOne({ _id: key }, { $set: { status: handled ? 'health_test' : 'health_noise' } }); return { status: 200 }
   }
